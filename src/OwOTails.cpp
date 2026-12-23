@@ -1,0 +1,676 @@
+// OwOTails: puts tails on characters in the 1.12.1 (5875) client.
+//
+// A tail is a model of its own, attached to the character's model as a child, the way the client attaches
+// helmets and weapons (0x4798E1). No player model has an attachment point at the tailbone, so the tail uses one
+// every player model has, and our hook on CM2Model::Animate places it on the waist bone instead: the tail's
+// attachment index is "none" while the body is animated, so the client skips it, and once the body's bones are
+// done we animate the tail ourselves and put the index back (without one it isn't drawn). The hook walks down from the outermost model, because weirdperformance.dll animates attached
+// models (a rider on a mount, too) without going through 0x714260 again.
+//
+// The tail is looked up on the character each time instead of being remembered: the client frees and rebuilds
+// character models whenever it likes, and the character's model owns the tail.
+//
+// Some offsets come from VanillaHelpers (https://github.com/isfir/VanillaHelpers) and WeirdUtils. MIT license.
+
+#define NOMINMAX
+#include <windows.h>
+#include <share.h>
+
+#include <cmath>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+
+#include <unordered_map>
+
+#include "MinHook.h"
+#include "body.h"
+#include "look.h"
+#include "tailsim.h"
+
+namespace {
+
+template <typename T> T rd(uintptr_t p) { return *reinterpret_cast<T*>(p); }
+bool valid(uintptr_t p) { return p > 0x10000 && p < 0xFFFF0000; }
+
+// ---------------------------------------------------------------------------------------------- client
+const auto pCreateModel = reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t scene, const char* path, int flags)>(0x707350);
+const auto pTexFlags = reinterpret_cast<uint32_t*(__thiscall*)(void*, uint32_t filter, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)>(0x58A980);
+const auto pTextureCreate = reinterpret_cast<uintptr_t(__fastcall*)(const char* path, void* status, uint32_t flags, int, int)>(0x449D90);
+const auto pTextureRelease = reinterpret_cast<void(__fastcall*)(uintptr_t tex)>(0x41AED0);
+const auto pSetTexture = reinterpret_cast<void(__thiscall*)(uintptr_t model, int type, uintptr_t tex)>(0x710EC0);
+const auto pAttach = reinterpret_cast<void(__thiscall*)(uintptr_t child, uintptr_t parent, int id)>(0x712F70);
+const auto pDetach = reinterpret_cast<void(__fastcall*)(uintptr_t child)>(0x713020);  // drops the parent's reference
+const auto pRelease = reinterpret_cast<void(__fastcall*)(uintptr_t model)>(0x7103A0);
+void* const kItemStatus = reinterpret_cast<void*>(0xB424F0);  // the CStatus the client's item code passes
+
+const auto pEnumVisible = reinterpret_cast<bool(__fastcall*)(bool(__fastcall*)(void*, void*, uint64_t), void*)>(0x468380);
+const auto pObjectPtr = reinterpret_cast<uintptr_t(__fastcall*)(uint32_t mask, const char*, uint64_t guid, int)>(0x468460);
+const auto pActivePlayer = reinterpret_cast<uint64_t(__fastcall*)()>(0x468550);
+const auto pGuidFromName = reinterpret_cast<uint64_t(__fastcall*)(const char*)>(0x515970);
+
+const auto pPlayerName = reinterpret_cast<const char*(__thiscall*)(uintptr_t unit, int)>(0x609210);
+
+const auto pPlay = reinterpret_cast<void(__thiscall*)(uintptr_t model, int bone, int id, int variation, int ms, float speed, int, int)>(0x7121A0);
+const auto pGeosetsChanged = reinterpret_cast<void(__thiscall*)(uintptr_t model)>(0x711880);
+const auto pRegister = reinterpret_cast<void(__fastcall*)(const char*, uintptr_t)>(0x704120);
+const auto pIsNumber = reinterpret_cast<int(__fastcall*)(void*, int)>(0x6F34D0);
+const auto pToNumber = reinterpret_cast<double(__fastcall*)(void*, int)>(0x6F3620);
+const auto pIsString = reinterpret_cast<int(__fastcall*)(void*, int)>(0x6F3510);
+const auto pToString = reinterpret_cast<const char*(__fastcall*)(void*, int)>(0x6F3690);
+const auto pPushNumber = reinterpret_cast<void(__fastcall*)(void*, double)>(0x6F3810);
+const auto pPushNil = reinterpret_cast<void(__fastcall*)(void*)>(0x6F37F0);
+const auto pType = reinterpret_cast<int(__fastcall*)(void*, int)>(0x6F3400);
+const auto pRawGetI = reinterpret_cast<void(__fastcall*)(void*, int, int)>(0x6F3BC0);
+const auto pToUserdata = reinterpret_cast<uintptr_t(__fastcall*)(void*, int)>(0x6F3740);
+const auto pSetTop = reinterpret_cast<void(__fastcall*)(void*, int)>(0x6F3080);
+const auto pExecute = reinterpret_cast<bool(__fastcall*)(const char* script, const char* name)>(0x704CD0);
+const auto pPushString = reinterpret_cast<void(__fastcall*)(void*, const char*)>(0x6F3890);
+
+enum : uint32_t {
+  UnitModel = 0xD8, UnitPos = 0x9B8, FrameModel = 0x318,
+  MLoaded = 0x10, MUniform = 0x19C, MScale = 0x1A0, MPos = 0x1AC, MScene = 0x2C, MShared = 0x30, MFrame = 0x40, MBones = 0x94, MView = 0xFC, MParent = 0x1CC, MAttachId = 0x1D0,
+  MAttachIndex = 0x1D4, MFirstChild = 0x1DC, MNextSibling = 0x1E4,
+  SceneTime = 0x0C, SceneView = 0x9C, SceneInvView = 0xDC,
+  SPath = 0x20, SHeader = 0x130, SSkin = 0x138,
+};
+constexpr uint32_t kPlayer = 0x10;
+constexpr int kAttachId = 35;   // on every player model, and not one that gear or spell effects are known to use
+constexpr uint32_t kNoIndex = 0xFFFF;
+
+// ------------------------------------------------------------------------------------------------ state
+CRITICAL_SECTION g_cs;
+FILE* g_log = nullptr;
+// After a fault: the lock may still be held by this thread.
+void unlockAfterFault() { while (g_cs.OwningThread == reinterpret_cast<HANDLE>(static_cast<uintptr_t>(GetCurrentThreadId()))) LeaveCriticalSection(&g_cs); }
+using look::Look;
+struct Choice { bool on = true; Look look; };
+std::map<uint64_t, Choice> g_show;               // players who chose (a tail, or none)
+std::map<std::string, Look> g_defaults;          // tails of players who did not, by name
+bool g_all = false; Look g_allLook;              // every player (test switch)
+struct FrameTail { Look look; double wind = 0; };
+std::map<uintptr_t, FrameTail> g_frames;         // UI model frames whose character gets a tail
+const char kDir[] = "Interface\\AddOns\\OwOTails\\";   // the client reads loose files here without an MPQ
+std::vector<uint8_t> g_masks;                    // patterns.bin
+bool g_uiRun = false;                            // the embedded Lua has run in this Lua state
+// Test measurements, per tail (OwOTailStat).
+struct Stat { int frames = 0, meshChecks = 0, clipped = 0; double clip = 0, lean = 0, jerk = 0, gap = 9, ground = 9, body[4] = {}; tail::V3 prev[2], pose[2]; };
+bool g_measure = false;
+struct Tune { float fwd = 0, up = 0, side = 0, pitch = 0, scale = 1; } g_tune;
+std::map<std::string, body::Info> g_bodies;   // by character model path
+struct Live { Look look; bool dead = false; double low = 0, rest = 0; std::string shown; double wind = 0; Stat stat; tail::State sim; uintptr_t body = 0; uint32_t ms = 0; DWORD seen = 0; };
+std::unordered_map<uintptr_t, Live> g_live;    // by tail model
+tail::Tuning g_phys;
+bool g_physOn = true;
+// Viewing limits, set by the options (OwOTailView). Frames in the UI are not limited.
+struct View { bool show = true, others = true; int most = 15; double range = 40, move = 40; } g_view;
+int g_wanted = 0, g_shown = 0;                 // other players' tails, for OwOTailInfo
+LONGLONG g_simTicks = 0; int g_simRuns = 0;
+float g_lean = 0;                              // how far the last tail's tip was from its pose, for tests
+int g_attached = 0, g_detached = 0, g_placed = 0, g_faults = 0;
+
+void logf(const char* f, ...) {
+  if (!g_log) return;
+  SYSTEMTIME t; GetLocalTime(&t);
+  fprintf(g_log, "%02d:%02d:%02d ", t.wHour, t.wMinute, t.wSecond);
+  va_list a; va_start(a, f); vfprintf(g_log, f, a); va_end(a);
+  fputc('\n', g_log); fflush(g_log);
+}
+
+const char* pathOf(uintptr_t model) {
+  uintptr_t sh = model ? rd<uintptr_t>(model + MShared) : 0;
+  return valid(sh) ? reinterpret_cast<const char*>(sh + SPath) : "";
+}
+bool isTail(uintptr_t model) {
+  const char* p = pathOf(model); size_t n = strlen(p);
+  for (size_t i = 0; i + 14 <= n; ++i) if (!_strnicmp(p + i, "OwOTails\\Tail_", 14)) return true;
+  return false;
+}
+bool isPlayerBody(uintptr_t model) { return _strnicmp(pathOf(model), "character\\", 10) == 0; }
+
+uintptr_t findTail(uintptr_t body) {
+  int n = 0;
+  for (uintptr_t c = rd<uintptr_t>(body + MFirstChild); valid(c) && n < 64; c = rd<uintptr_t>(c + MNextSibling), ++n)
+    if (isTail(c)) return c;
+  return 0;
+}
+
+// -------------------------------------------------------------------------------------------- placement
+// Under the lock.
+const body::Info& bodyInfo(uintptr_t model) {
+  const char* path = pathOf(model);
+  auto it = g_bodies.find(path);
+  if (it == g_bodies.end()) {
+    uintptr_t sh = rd<uintptr_t>(model + MShared), h = rd<uintptr_t>(sh + SHeader), skin = rd<uintptr_t>(sh + SSkin);
+    it = g_bodies.emplace(path, valid(h) && valid(skin) ? body::read(h, skin, 0) : body::Info()).first;
+    const body::Info& n = it->second;
+    logf("body %s: %s waist %d anchor %.3f %.3f %.3f size %.2f limbs %d", path, n.ok ? "ok" : "none", n.waist, n.anchor.x, n.anchor.y, n.anchor.z, n.size, n.limbs);
+    for (int i = 0; i < n.limbs; ++i) logf("  limb %d: bone %d radius %.3f", i, n.limb[i].bone, n.limb[i].r);
+  }
+  return it->second;
+}
+
+// out = (scale, pitch, move to the anchor) * bone matrix; row vectors, as the client uses
+bool placement(uintptr_t tail, float* out) {
+  uintptr_t body = rd<uintptr_t>(tail + MParent);
+  if (!valid(body) || !rd<uint32_t>(body + MLoaded)) return false;
+  uintptr_t mats = rd<uintptr_t>(body + MBones);
+  if (!valid(mats)) return false;
+  EnterCriticalSection(&g_cs);
+  const body::Info a = bodyInfo(body); Tune t = g_tune; ++g_placed;
+  auto lv = g_live.find(tail);
+  if (lv != g_live.end()) { const float* v = lv->second.look.v; t.scale *= v[0]; t.up += v[2]; t.fwd -= v[3]; t.pitch -= v[4] * 0.0174533f; }
+  LeaveCriticalSection(&g_cs);
+  if (!a.ok) return false;
+  float s = a.size * t.scale, c = cosf(t.pitch) * s, n = sinf(t.pitch) * s;
+  const float L[4][3] = {{c, 0, n}, {0, s, 0}, {-n, 0, c}, {a.anchor.x + t.fwd, a.anchor.y + t.side, a.anchor.z + t.up}};
+  const float* b = reinterpret_cast<const float*>(mats + a.waist * 0x40);
+  for (int r = 0; r < 4; ++r)
+    for (int k = 0; k < 4; ++k) out[r * 4 + k] = L[r][0] * b[k] + L[r][1] * b[4 + k] + L[r][2] * b[8 + k] + (r == 3 ? b[12 + k] : 0);
+  return true;
+}
+bool placementSafe(uintptr_t tail, float* out) {
+  __try { return rd<int>(tail + MAttachId) == kAttachId && valid(rd<uintptr_t>(tail + MParent)) && isTail(tail) && placement(tail, out); }
+  __except (EXCEPTION_EXECUTE_HANDLER) { unlockAfterFault(); ++g_faults; return false; }
+}
+
+// --------------------------------------------------------------------------------------------- physics
+tail::V3 apply(tail::V3 p, const float* m) {
+  return {p.x * m[0] + p.y * m[4] + p.z * m[8] + m[12], p.x * m[1] + p.y * m[5] + p.z * m[9] + m[13], p.x * m[2] + p.y * m[6] + p.z * m[10] + m[14]};
+}
+tail::V3 turn(tail::V3 p, const float* m) {
+  return {p.x * m[0] + p.y * m[4] + p.z * m[8], p.x * m[1] + p.y * m[5] + p.z * m[9], p.x * m[2] + p.y * m[6] + p.z * m[10]};
+}
+tail::V3 vec(body::P3 p) { return {p.x, p.y, p.z}; }
+
+struct Widths { double r[tail::kPts] = {}; };
+const Widths& widths(uintptr_t tailModel, uintptr_t h) {
+  static std::map<std::string, Widths> known;
+  auto it = known.find(pathOf(tailModel));
+  if (it != known.end()) return it->second;
+  using namespace tail;
+  Widths& w = known[pathOf(tailModel)]; double n[kPts] = {}; V3 p[kPts]; uintptr_t bones = rd<uintptr_t>(h + 0x38);
+  for (int k = 0; k < kSeg; ++k) p[k] = vec(rd<body::P3>(bones + (k + 1) * 0x6C + 0x60));
+  p[kSeg] = p[kSeg - 1] * 2 - p[kSeg - 2];
+  for (uint32_t i = 0; i < rd<uint32_t>(h + 0x44); ++i) {
+    V3 v = vec(rd<body::P3>(rd<uintptr_t>(h + 0x48) + i * 0x30)); int best = 0; double d = 1e9;
+    for (int k = 0; k < kPts; ++k) if (len(v - p[k]) < d) d = len(v - p[k]), best = k;
+    double across = 1e9; for (int k = 1; k < kPts; ++k) across = std::min(across, len(v - closest({p[k - 1], p[k], 0}, v)));
+    w.r[best] += across; ++n[best];
+  }
+  for (int k = 0; k < kPts; ++k) w.r[k] = n[k] ? w.r[k] / n[k] : k ? w.r[k - 1] : .02;
+  return w;
+}
+
+// Test measurements for one tail and frame. `clip` checks the visible body: how deep its vertices reach into the
+// tail, away from the root, whatever the collision shapes say.
+void measure(Live& l, const tail::Input& in, const body::Info& info, uintptr_t body, const float* inv, double dt, double scale) {
+  using namespace tail;
+  Stat& s = l.stat; const V3* x = l.sim.x;
+  s.lean = std::max(s.lean, len(x[kSeg] - in.pose[kSeg]));
+  // Sudden changes of the tip's movement, beyond those the body itself made in the last frames (dances do flips).
+  s.body[s.frames & 3] = s.frames > 2 ? len((in.pose[kSeg] - s.pose[0]) - (s.pose[0] - s.pose[1])) : 0;
+  if (s.frames > 6 && dt > 0) s.jerk = std::max(s.jerk, len((x[kSeg] - s.prev[0]) - (s.prev[0] - s.prev[1])) - *std::max_element(s.body, s.body + 4));
+  s.prev[1] = s.prev[0]; s.prev[0] = x[kSeg]; s.pose[1] = s.pose[0]; s.pose[0] = in.pose[kSeg];
+  if (in.ground) for (int k = 2; k < kPts; ++k) s.ground = std::min(s.ground, x[k].z - in.groundZ);
+  if (s.frames++ % 3) return;
+  uintptr_t sh = rd<uintptr_t>(body + MShared), h = rd<uintptr_t>(sh + SHeader), skin = rd<uintptr_t>(sh + SSkin), mats = rd<uintptr_t>(body + MBones);
+  uint32_t nv = rd<uint32_t>(h + 0x44), ns = rd<uint32_t>(skin + 0x18); uintptr_t verts = rd<uintptr_t>(h + 0x48), sub = rd<uintptr_t>(skin + 0x1C), list = rd<uintptr_t>(skin + 4);
+  int first = 2; while (first < kPts && len(x[first] - x[0]) < 2.2 * in.r[first] + .06 * scale) ++first;   // where the tail is clear of its root
+  double deepest = -9, gap = 9;   // deepest: 1 = the body reaches the middle of the tail
+  for (uint32_t g = 0; g < ns; ++g) {
+    uintptr_t q = sub + g * 0x20; int id = rd<uint16_t>(q);
+    if (id != 0 && id != 501 && id != 1301) continue;    // skin, bare feet, bare legs
+    for (uint32_t v = rd<uint16_t>(q + 4), e = v + rd<uint16_t>(q + 6); v < e; ++v) {
+      uint32_t i = rd<uint16_t>(list + v * 2); if (i >= nv) continue;
+      uintptr_t p = verts + i * 0x30; V3 m = vec(rd<body::P3>(p)), w;
+      for (int b = 0; b < 4; ++b) if (uint8_t a = rd<uint8_t>(p + 12 + b)) w = w + apply(m, reinterpret_cast<const float*>(mats + rd<uint8_t>(p + 16 + b) * 0x40)) * (a / 255.);
+      w = apply(w, inv); gap = std::min(gap, len(w - x[0]));
+      if (rd<uint8_t>(p + 16) < info.arm.size() && info.arm[rd<uint8_t>(p + 16)]) continue;   // hands brush past
+      for (int k = first; k < kPts; ++k) deepest = std::max(deepest, 1 - len(w - closest({x[k - 1], x[k], 0}, w)) / in.r[k]);
+    }
+  }
+  ++s.meshChecks; s.clip = std::max(s.clip, deepest); s.clipped += deepest > .75; s.gap = std::min(s.gap, gap / scale);
+}
+
+// Swings the tail: reads the pose the client has just animated and moves its bone matrices (bone -> view space).
+void simulate(uintptr_t tailModel) {
+  using namespace tail;
+  uintptr_t scene = rd<uintptr_t>(tailModel + MScene), body = rd<uintptr_t>(tailModel + MParent), h = rd<uintptr_t>(rd<uintptr_t>(tailModel + MShared) + SHeader);
+  float* mats = rd<float*>(tailModel + MBones);
+  if (!valid(reinterpret_cast<uintptr_t>(mats)) || !valid(h) || rd<uint32_t>(h + 0x34) != kPts) return;
+  const float *view = reinterpret_cast<const float*>(scene + SceneView), *inv = reinterpret_cast<const float*>(scene + SceneInvView);
+  uintptr_t bones = rd<uintptr_t>(h + 0x38);
+  auto pivot = [&](int i) { return vec(rd<body::P3>(bones + i * 0x6C + 0x60)); };
+  // point k is the pivot of bone k + 1; the last one is the tip
+  V3 pv[kPts]; Input in;
+  for (int k = 0; k < kSeg; ++k) pv[k] = apply(pivot(k + 1), mats + (k + 1) * 16);
+  pv[kSeg] = apply(pivot(kSeg) * 2 - pivot(kSeg - 1), mats + kSeg * 16);
+  if (len(pv[0]) > g_view.move) return;   // from the camera
+  for (int k = 0; k < kPts; ++k) in.pose[k] = apply(pv[k], inv);
+
+  LARGE_INTEGER t0, t1; QueryPerformanceCounter(&t0);
+  V3 out[kPts]; bool on; double thick = 1;
+  EnterCriticalSection(&g_cs);
+  const body::Info& info = bodyInfo(body);
+  uintptr_t bm = rd<uintptr_t>(body + MBones);
+  double scale = len(turn({0, 0, 1}, reinterpret_cast<const float*>(body + MView)));
+  Live& l = g_live[tailModel];
+  thick = l.look.v[1] / l.look.v[0];
+  // the tail's thickness along its length, from its mesh
+  const Widths& wide = widths(tailModel, h);
+  double grown = len(pv[1] - pv[0]) / std::max(1e-6, len(pivot(2) - pivot(1))) * thick;
+  for (int k = 0; k < kPts; ++k) in.r[k] = .85 * wide.r[k] * grown;
+  for (int i = 0; i < info.limbs; ++i) {
+    const float* m = reinterpret_cast<const float*>(bm + info.limb[i].bone * 0x40);
+    in.cap[in.caps++] = {apply(apply(vec(info.limb[i].a), m), inv), apply(apply(vec(info.limb[i].b), m), inv), info.limb[i].r * scale};
+  }
+  // The ground is where the outermost model (the mount, if any) stands. Not while it is tilted, as when swimming.
+  uintptr_t root = body;
+  for (int n = 0; n < 8 && valid(rd<uintptr_t>(root + MParent)); ++n) root = rd<uintptr_t>(root + MParent);
+  const float* rv = reinterpret_cast<const float*>(root + MView);
+  V3 up = turn(turn({0, 0, 1}, rv), inv);
+  in.ground = up.z > .9 * len(up);
+  in.groundZ = apply(apply({0, 0, 0}, rv), inv).z;
+
+  uint32_t ms = rd<uint32_t>(scene + SceneTime);
+  if (l.body != body || GetTickCount() - l.seen > 500) l.sim.init = false, l.low = l.rest = 0;
+  double dt = (int32_t)(ms - l.ms) * .001;
+  // Sitting or lying: the hips stay close to the ground for a moment.
+  if (info.hips >= 0 && in.caps == info.limbs) {
+    const Capsule& hc = in.cap[info.hips]; V3 hips = lerp(hc.a, hc.b, .5), legs{};
+    bool low = in.ground && l.look.rest && !l.dead && hips.z - in.groundZ < .42 * info.limb[info.hips].a.z * scale;
+    l.low = low ? l.low + std::clamp(dt, 0., .1) : 0;
+    l.rest = std::clamp(l.rest + (l.low > .3 ? 1 : -1) * std::clamp(dt, 0., .1) * 1.8, 0., 1.);
+    for (int k = 0; k < info.hips; ++k) legs = legs + (in.cap[k].b - hips) * (1. / info.hips);
+    bool lying = info.torso >= 0 && std::fabs(unit(in.cap[info.torso].b - in.cap[info.torso].a, {0, 0, 1}).z) < .5;
+    V3 across = hc.a - hc.b;   // towards the right side
+    curl(in, hips, across, legs, lying, l.look.rest == 1 ? 1 : -1, l.rest * l.rest * (3 - 2 * l.rest));
+  }
+
+  if (l.rest < 1) {
+    Input clear = in; clearPose(clear, unit(turn(turn({-1, 0, 0}, reinterpret_cast<const float*>(body + MView)), inv), {-1, 0, 0}));
+    double k = 1 - l.rest;
+    for (int i = 1; i < kPts; ++i) in.pose[i] = in.pose[i] + (clear.pose[i] - in.pose[i]) * k;
+  }
+  if (l.wind != 0) in.wind = unit(turn(turn({-1, 0, 0}, rv), inv), {}) * l.wind;
+
+  on = g_physOn;
+  Tuning feel = g_phys;
+  double stiff = std::pow(1.6, 1 - 2 * l.look.v[5]) * (l.look.shape >= 8 ? 2 : 1);   // stubby tails barely swing
+  feel.freqRoot *= stiff; feel.freqTip *= stiff; feel.damping *= 1.5 - l.look.v[5];
+  if (on) step(l.sim, in, dt, feel); else l.sim.init = false;
+  l.ms = ms; l.body = body; l.seen = GetTickCount();
+  for (int k = 0; k < kPts && on; ++k) out[k] = l.sim.x[k];
+  if (g_measure && on) measure(l, in, info, body, inv, dt, scale);
+  if (on) g_lean = (float)len(out[kSeg] - in.pose[kSeg]);
+  if (g_live.size() > 200)
+    for (auto it = g_live.begin(); it != g_live.end();) it = it->second.body && GetTickCount() - it->second.seen > 60000 ? g_live.erase(it) : std::next(it);
+  QueryPerformanceCounter(&t1); g_simTicks += t1.QuadPart - t0.QuadPart; ++g_simRuns;
+  LeaveCriticalSection(&g_cs);
+  if (!on) for (int k = 0; k < kPts; ++k) out[k] = in.pose[k];
+
+  V3 at = pv[0], ex{1, 0, 0}, ey{0, 1, 0}, ez{0, 0, 1};
+  // Each bone starts from the turn of the one before it, so a tail that is curled right round doesn't twist.
+  auto turned = [&](V3 p) { return ex * p.x + ey * p.y + ez * p.z; };
+  for (int k = 0; k < kSeg; ++k) {
+    // turn bone k + 1 about its pivot, from the posed direction to the simulated one, in view space
+    V3 seg = pv[k + 1] - pv[k], u0 = unit(seg, {0, 0, -1}), u = turned(u0), d = unit(turn(out[k + 1] - out[k], view), u), ax = cross(u, d);
+    double c = dot(u, d), f = c > -.999 ? 1 / (1 + c) : 0;
+    auto swing = [&](V3 p) { return p * c + cross(ax, p) + ax * (dot(ax, p) * f); };
+    ex = swing(ex); ey = swing(ey); ez = swing(ez);
+    auto rot = [&](V3 p) { return turned(p * thick + u0 * (dot(p, u0) * (1 - thick))); };   // thicker across, not along
+    float* m = mats + (k + 1) * 16;
+    for (int row = 0; row < 4; ++row) {
+      V3 p{m[row * 4], m[row * 4 + 1], m[row * 4 + 2]};
+      p = row < 3 ? rot(p) : rot(p - pv[k]) + at;
+      m[row * 4] = (float)p.x, m[row * 4 + 1] = (float)p.y, m[row * 4 + 2] = (float)p.z;
+    }
+    at = at + d * len(seg);
+  }
+}
+
+typedef void(__fastcall* AnimateFn)(uintptr_t, void*, const float*, void*, void*, float);
+AnimateFn oAnimate = nullptr;
+template <typename F> void eachChild(uintptr_t model, F f) {
+  int n = 0;
+  for (uintptr_t c = rd<uintptr_t>(model + MFirstChild); valid(c) && n < 64; c = rd<uintptr_t>(c + MNextSibling), ++n) f(c);
+}
+bool ours(uintptr_t c) { return rd<int>(c + MAttachId) == kAttachId && isTail(c); }
+
+void hideTails(uintptr_t model, int depth) {
+  eachChild(model, [depth](uintptr_t c) {
+    if (ours(c)) *reinterpret_cast<uint32_t*>(c + MAttachIndex) = kNoIndex;
+    else if (depth < 4) hideTails(c, depth + 1);
+  });
+}
+uint32_t attachIndex(uintptr_t body) {
+  uintptr_t h = rd<uintptr_t>(rd<uintptr_t>(body + MShared) + SHeader);
+  return rd<uint32_t>(h + 0x10C) > kAttachId ? rd<uint16_t>(rd<uintptr_t>(h + 0x110) + kAttachId * 2) : kNoIndex;
+}
+// Animate itself skips a model it has already done this frame.
+void animateTails(uintptr_t model, int depth) {
+  eachChild(model, [model, depth](uintptr_t c) {
+    float m[16];
+    if (!ours(c)) { if (depth < 4) animateTails(c, depth + 1); return; }
+    if (!placementSafe(c, m)) return;
+    uint32_t stamp = rd<uint32_t>(c + MFrame);
+    oAnimate(c, nullptr, m, reinterpret_cast<void*>(model + MScale), reinterpret_cast<void*>(model + MPos), rd<float>(model + MUniform));
+    *reinterpret_cast<uint32_t*>(c + MAttachIndex) = attachIndex(model);
+    if (rd<uint32_t>(c + MLoaded) && rd<uint32_t>(c + MFrame) != stamp) simulate(c);   // animated just now, not already done
+  });
+}
+void tailsSafe(void (*f)(uintptr_t, int), uintptr_t model) { __try { f(model, 0); } __except (EXCEPTION_EXECUTE_HANDLER) { unlockAfterFault(); ++g_faults; } }
+
+void __fastcall hkAnimate(uintptr_t self, void* edx, const float* parent, void* scale, void* pos, float uni) {
+  bool any = g_attached && valid(self);
+  if (any) tailsSafe(&hideTails, self);
+  oAnimate(self, edx, parent, scale, pos, uni);
+  if (any) tailsSafe(&animateTails, self);
+}
+
+// ------------------------------------------------------------------------------------------- attaching
+std::string gamePath(const std::string& p) { char b[MAX_PATH]; GetModuleFileNameA(nullptr, b, MAX_PATH); *(strrchr(b, '\\') + 1) = 0; return b + p; }
+
+std::string readFile(const std::string& path) {
+  std::string s; FILE* f = nullptr;
+  if (fopen_s(&f, path.c_str(), "rb") || !f) return s;
+  char b[65536]; while (size_t n = fread(b, 1, sizeof b, f)) s.append(b, n);
+  fclose(f); return s;
+}
+
+// The fur texture for a look, made the first time it is needed.
+std::string furTexture(const Look& l) {
+  std::string rel = std::string(kDir) + "fur\\" + look::textureKey(l) + ".blp", full = gamePath(rel);
+  if (GetFileAttributesA(full.c_str()) != INVALID_FILE_ATTRIBUTES) return rel;
+  if (g_masks.empty()) {
+    std::string m = readFile(gamePath(std::string(kDir) + "patterns.bin")); g_masks.assign(m.begin(), m.end());
+    if (g_masks.size() != look::kPatterns * look::kW * look::kH * 3) logf("patterns.bin: %u bytes, unusable", (unsigned)g_masks.size()), g_masks.assign(1, 0);
+  }
+  if (g_masks.size() < 2) return "";
+  CreateDirectoryA(gamePath(std::string(kDir) + "fur").c_str(), nullptr);
+  std::string blp = look::makeBlp(&g_masks[l.pattern * look::kW * look::kH * 3], l); FILE* f = nullptr;
+  if (fopen_s(&f, full.c_str(), "wb") || !f) { logf("cannot write %s", full.c_str()); return ""; }
+  fwrite(blp.data(), 1, blp.size(), f); fclose(f);
+  return rel;
+}
+
+void dress(uintptr_t tail, const Look& l) {
+  std::string path = furTexture(l);
+  if (path.empty()) return;
+  uint32_t flags = 0;
+  pTexFlags(&flags, 3, 0, 0, 0, 0, 0, 1, 0);
+  if (uintptr_t tex = pTextureCreate(path.c_str(), kItemStatus, flags, 1, 1))   // last 1: loose files allowed
+    { pSetTexture(tail, 2, tex); pTextureRelease(tex); }
+}
+
+// Hides the tail a body has by itself (tauren) while it wears one of ours. The client keeps a switch per mesh piece
+// (+0x98; +0x9C for its second skin) and sets them again when gear changes, so this runs on every update.
+void hideOwnTail(uintptr_t body, bool hide) {
+  struct Skins { std::vector<int> piece[2]; };
+  static std::map<std::string, Skins> known;        // by path: addresses get reused
+  static std::map<uintptr_t, uintptr_t> hidden;     // body -> its header
+  auto was = hidden.find(body);
+  if (!hide && was == hidden.end()) return;
+  uintptr_t sh = rd<uintptr_t>(body + MShared), h = rd<uintptr_t>(sh + SHeader);
+  if (!hide && was->second != h) { hidden.erase(was); return; }   // another model lives there now
+  auto it = known.find(pathOf(body));
+  if (it == known.end()) {
+    it = known.insert({pathOf(body), {}}).first;
+    if (valid(rd<uintptr_t>(sh + SSkin))) it->second.piece[0] = body::ownTail(h, rd<uintptr_t>(sh + SSkin), 0);
+    if (valid(rd<uintptr_t>(h + 0x50))) it->second.piece[1] = body::ownTail(h, rd<uintptr_t>(h + 0x50), 0);
+    if (!it->second.piece[0].empty()) logf("%s has a tail of its own (%u pieces)", pathOf(body), (unsigned)it->second.piece[0].size());
+  }
+  bool changed = false;
+  for (int k = 0; k < 2; ++k) {
+    int* on = rd<int*>(body + 0x98 + k * 4);
+    if (!valid(reinterpret_cast<uintptr_t>(on))) continue;
+    for (int i : it->second.piece[k]) if ((on[i] != 0) == hide) on[i] = !hide, changed = true;
+  }
+  if (!hide) hidden.erase(was); else if (changed) hidden[body] = h;
+  if (changed) pGeosetsChanged(body);
+}
+
+// Makes the body's tail match: none (null), or this look. Main thread only.
+void setTail(uintptr_t body, const Look* want, double wind, bool dead = false) {
+  if (want && !isPlayerBody(body)) want = nullptr;
+  uintptr_t tail = findTail(body);
+  if (tail && want) {   // another shape needs another model
+    const char* p = strstr(pathOf(tail), "ail_"); 
+    if (!p || _stricmp(p + 4, look::kShapes[want->shape].file)) { pDetach(tail); tail = 0; ++g_detached; }
+  }
+  if (tail && !want) { pDetach(tail); ++g_detached; }
+  hideOwnTail(body, want != nullptr);
+  if (!want) return;
+  bool fresh = !tail;
+  if (fresh) {
+    tail = pCreateModel(rd<uintptr_t>(body + MScene), (std::string("OwOTails\\Tail_") + look::kShapes[want->shape].file + ".m2").c_str(), 0);
+    if (!tail) return;
+    if (!isTail(tail)) {   // files missing: the client hands out its error cube
+      pRelease(tail);
+      static bool told = false; if (!told) { told = true; logf("tail models missing: Data\\OwOTails"); }
+      return;
+    }
+  }
+  EnterCriticalSection(&g_cs);
+  Live& l = g_live[tail];
+  if (fresh) l = Live();
+  l.look = *want; l.wind = wind; l.dead = dead; std::string key = look::textureKey(*want); bool same = l.shown == key; l.shown = key;
+  LeaveCriticalSection(&g_cs);
+  if (!same) dress(tail, *want);
+  if (!fresh) return;
+  pAttach(tail, body, kAttachId);
+  pRelease(tail);   // the body holds the only reference now
+  if (g_attached++ < 60) logf("attached %s to %s (index %d)", pathOf(tail), pathOf(body), rd<int>(tail + MAttachIndex));
+}
+
+bool __fastcall collect(void* ctx, void*, uint64_t guid) { static_cast<std::vector<uint64_t>*>(ctx)->push_back(guid); return true; }
+
+void update() {
+  if (!pActivePlayer()) return;
+  uint64_t me = pActivePlayer(); uintptr_t self = pObjectPtr(kPlayer, nullptr, me, 0);
+  struct Other { uintptr_t body; const Look* look; bool dead; double far2; };
+  std::vector<Other> others; std::vector<uint64_t> guids;
+  pEnumVisible(&collect, &guids);
+  for (uint64_t g : guids) {
+    uintptr_t u = pObjectPtr(kPlayer, nullptr, g, 0);
+    if (!valid(u)) continue;
+    uintptr_t body = rd<uintptr_t>(u + UnitModel);
+    if (!valid(body) || !rd<uint32_t>(body + MLoaded)) continue;
+    auto it = g_show.find(g);
+    const Look* want = g_all ? &g_allLook : nullptr;
+    if (it != g_show.end()) want = it->second.on ? &it->second.look : nullptr;
+    else if (!g_defaults.empty())
+      if (const char* name = pPlayerName(u, 0)) { auto d = g_defaults.find(name); if (d != g_defaults.end()) want = &d->second; }
+    uintptr_t fields = rd<uintptr_t>(u + 0x110);   // health: the dead don't curl up
+    bool dead = valid(fields) && rd<int>(fields + 0x58) <= 0;
+    if (g == me || !want) { setTail(body, g_view.show ? want : nullptr, 0, dead); continue; }
+    double d2 = 0;
+    if (valid(self)) for (int k = 0; k < 3; ++k) { double d = rd<float>(u + UnitPos + k * 4) - rd<float>(self + UnitPos + k * 4); d2 += d * d; }
+    if (findTail(body)) d2 *= .8;   // who has one keeps it a little longer, so tails at the limit don't flicker
+    others.push_back({body, want, dead, d2});
+  }
+  // The nearest ones within the limits; the rest is taken off, which costs nothing.
+  std::sort(others.begin(), others.end(), [](const Other& a, const Other& b) { return a.far2 < b.far2; });
+  int shown = 0;
+  for (const Other& o : others) {
+    bool on = g_view.show && g_view.others && shown < g_view.most && o.far2 <= g_view.range * g_view.range;
+    shown += on; setTail(o.body, on ? o.look : nullptr, 0, o.dead);
+  }
+  g_wanted = (int)others.size(); g_shown = shown;
+}
+void updateFrames() {
+  for (auto& f : g_frames) {
+    uintptr_t body = rd<uintptr_t>(f.first + FrameModel);
+    if (valid(body) && rd<uint32_t>(body + MLoaded)) setTail(body, &f.second.look, f.second.wind);
+  }
+}
+int updateSafe(bool units) { __try { if (units) update(); updateFrames(); return 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return 1; } }
+
+// The menu and the tester: Lua embedded as resources, run once per Lua state, when the game world is up.
+void runUi() {
+  g_uiRun = true;
+  HMODULE self = nullptr;
+  GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(&runUi), &self);
+  for (const char* name : {"PRESETS_LUA", "MENU_LUA", "OPTIONS_LUA", "TESTER_LUA"})
+    if (HRSRC res = FindResourceA(self, name, MAKEINTRESOURCEA(10))) {
+      std::string code(static_cast<const char*>(LockResource(LoadResource(self, res))), SizeofResource(self, res));
+      logf("%s: %u bytes, %s", name, (unsigned)code.size(), pExecute(code.c_str(), name) ? "run" : "FAILED");
+    }
+}
+
+// CCamera::OnFrame: once per frame on the main thread, before the world is animated.
+typedef uint32_t(__fastcall* OnFrameFn)(uint32_t, uint32_t);
+OnFrameFn oOnFrame = nullptr;
+uint32_t __fastcall hkOnFrame(uint32_t unused, uint32_t cam) {
+  uint32_t r = oOnFrame(unused, cam);
+  static DWORD last = 0; DWORD now = GetTickCount();
+  bool units = now - last >= 50; if (units) last = now;
+  if (!g_uiRun && pActivePlayer()) runUi();
+  if (updateSafe(units)) { unlockAfterFault(); if (g_faults++ < 10) logf("fault in update"); }
+  return r;
+}
+
+// ------------------------------------------------------------------------------------------------- Lua
+std::string str(void* L, int i) { return pIsString(L, i) ? pToString(L, i) : ""; }
+uintptr_t frameArg(void* L) {   // the C++ frame behind a Lua frame
+  if (pType(L, 1) != 5) return 0;
+  pRawGetI(L, 1, 0); uintptr_t f = pToUserdata(L, -1); pSetTop(L, -2);
+  return valid(f) ? f : 0;
+}
+// OwOTail(unit | "all", code | 1 | 0 | "default"): 1 is a snow leopard's, 0 none whatever the default, "default" unset
+int __fastcall luaTail(void* L) {
+  std::string u = str(L, 1), c = str(L, 2); Look l; bool on = c != "0";
+  if (c == "default") { g_show.erase(pGuidFromName(u.c_str())); return 0; }
+  if (u.empty() || (on && !c.empty() && c != "1" && !look::parse(c.c_str(), l))) return 0;
+  if (u == "all") { g_all = on; g_allLook = l; pPushNumber(L, 1); return 1; }
+  uint64_t g = pGuidFromName(u.c_str());
+  if (!g) return 0;
+  g_show[g] = {on, l};
+  pPushNumber(L, 1); return 1;
+}
+int __fastcall luaDefault(void* L) { Look l; if (look::parse(str(L, 2).c_str(), l)) g_defaults[str(L, 1)] = l; return 0; }   // (name, code)
+// OwOTailFrame(modelFrame, code | 1 | 0 [, headwind]): the frame must be a Model (PlayerModel, DressUpModel...)
+int __fastcall luaFrame(void* L) {
+  uintptr_t f = frameArg(L); std::string c = str(L, 2); Look l;
+  if (!f || (c != "0" && c != "1" && !look::parse(c.c_str(), l))) return 0;
+  if (c == "0") {
+    g_frames.erase(f); uintptr_t b = rd<uintptr_t>(f + FrameModel);
+    if (valid(b) && rd<uint32_t>(b + MLoaded)) setTail(b, nullptr, 0);
+  } else g_frames[f] = {l, pIsNumber(L, 3) ? pToNumber(L, 3) : 0};
+  pPushNumber(L, 1); return 1;
+}
+// OwOTailStat(frame | unit | nil, reset): what the tail did since the last reset. nil, 1|0 switches measuring.
+int __fastcall luaStat(void* L) {
+  uintptr_t body = 0;
+  if (uintptr_t f = frameArg(L)) body = rd<uintptr_t>(f + FrameModel);
+  else if (pIsString(L, 1)) { uintptr_t u = pObjectPtr(kPlayer, nullptr, pGuidFromName(pToString(L, 1)), 0); if (valid(u)) body = rd<uintptr_t>(u + UnitModel); }
+  else { g_measure = pIsNumber(L, 2) && pToNumber(L, 2) != 0; return 0; }
+  uintptr_t t = valid(body) && rd<uint32_t>(body + MLoaded) ? findTail(body) : 0;
+  if (!t) { pPushString(L, "no tail"); return 1; }
+  EnterCriticalSection(&g_cs);
+  Stat s = g_live[t].stat; if (pIsNumber(L, 2)) g_live[t].stat = Stat();
+  LeaveCriticalSection(&g_cs);
+  char b[400]; snprintf(b, sizeof b, "%s frames=%d checks=%d clipped=%d clip=%.3f lean=%.3f jerk=%.3f gap=%.3f ground=%.3f", pathOf(body), s.frames, s.meshChecks, s.clipped, s.clip, s.lean, s.jerk, s.gap, s.ground);
+  pPushString(L, b); return 1;
+}
+// OwOTailPlay(modelFrame, animation id, ms [, 1 = play once and hold the end]): shows an animation at a moment; call it
+// from OnUpdateModel. Returns its length in ms, or nil if the model doesn't have it. SetSequenceTime can't do this: it
+// picks a random variation on every call, and past the end the client moves on to another animation.
+int __fastcall luaPlay(void* L) {
+  uintptr_t f = frameArg(L), m = f ? rd<uintptr_t>(f + FrameModel) : 0;
+  if (valid(m) && rd<uint32_t>(m + MLoaded) && pIsNumber(L, 2) && pIsNumber(L, 3)) {
+    uintptr_t h = rd<uintptr_t>(rd<uintptr_t>(m + MShared) + SHeader), s = rd<uintptr_t>(h + 0x20); int id = (int)pToNumber(L, 2);
+    for (uint32_t i = 0; i < rd<uint32_t>(h + 0x1C); ++i) {
+      if (rd<uint16_t>(s + i * 0x44) != id) continue;
+      int n = std::max(1, (int)(rd<uint32_t>(s + i * 0x44 + 8) - rd<uint32_t>(s + i * 0x44 + 4))), t = std::max(0, (int)pToNumber(L, 3));
+      t = pIsNumber(L, 4) && pToNumber(L, 4) != 0 ? std::min(t, n - 1) : t % n;
+      pPlay(m, -1, id, 0, t, 1.f, 0, 1);   // variation 0
+      pPushNumber(L, n); return 1;
+    }
+  }
+  pPushNil(L); return 1;
+}
+// OwOTailView(show, others, most, range, move): viewing limits; range is from you, move (physics) from the camera
+int __fastcall luaView(void* L) {
+  for (int i = 1; i <= 5; ++i) if (!pIsNumber(L, i)) return 0;
+  g_view = {pToNumber(L, 1) != 0, pToNumber(L, 2) != 0, (int)pToNumber(L, 3), pToNumber(L, 4), pToNumber(L, 5)};
+  return 0;
+}
+int __fastcall luaBuild(void* L) { pPushString(L, BUILD_ID); return 1; }
+// OwOTailSave(key, value) and OwOTailLoad(key): OwOTails.ini next to the DLL
+int __fastcall luaSave(void* L) { std::string k = str(L, 1), v = str(L, 2); if (!k.empty()) WritePrivateProfileStringA("tails", k.c_str(), v.empty() ? nullptr : v.c_str(), gamePath("OwOTails.ini").c_str()); return 0; }
+int __fastcall luaLoad(void* L) {
+  char b[256] = ""; std::string k = str(L, 1); if (!k.empty()) GetPrivateProfileStringA("tails", k.c_str(), "", b, sizeof b, gamePath("OwOTails.ini").c_str());
+  if (*b) pPushString(L, b); else pPushNil(L);
+  return 1;
+}
+// OwOTailTune(forward, up, side, pitchDegrees, scale): added to every body's own place
+int __fastcall luaTune(void* L) {
+  auto n = [L](int i, double d) { return (float)(pIsNumber(L, i) ? pToNumber(L, i) : d); };
+  EnterCriticalSection(&g_cs);
+  g_tune = {n(1, 0), n(2, 0), n(3, 0), n(4, 0) * 0.0174533f, n(5, 1)};
+  LeaveCriticalSection(&g_cs);
+  return 0;
+}
+// OwOTailPhysics(1 | 0, freqRoot, freqTip, damping, drag)
+int __fastcall luaPhysics(void* L) {
+  auto n = [L](int i, double d) { return pIsNumber(L, i) ? pToNumber(L, i) : d; };
+  EnterCriticalSection(&g_cs);
+  g_physOn = n(1, 1) != 0;
+  g_phys.freqRoot = n(2, g_phys.freqRoot); g_phys.freqTip = n(3, g_phys.freqTip); g_phys.damping = n(4, g_phys.damping); g_phys.drag = n(5, g_phys.drag);
+  LeaveCriticalSection(&g_cs);
+  return 0;
+}
+int __fastcall luaInfo(void* L) {
+  char b[512];
+  LARGE_INTEGER qf; QueryPerformanceFrequency(&qf);
+  uintptr_t u = pObjectPtr(kPlayer, nullptr, pActivePlayer(), 0), body = valid(u) ? rd<uintptr_t>(u + UnitModel) : 0, t = valid(body) ? findTail(body) : 0;
+  snprintf(b, sizeof b, "physics %d runs %d avg %.1f us lean %.3f | attached %d detached %d placed %d faults %d body %s tail %d loaded %d index %d | others %d of %d", g_physOn, g_simRuns, g_simRuns ? 1e6 * g_simTicks / qf.QuadPart / g_simRuns : 0., g_lean, g_attached, g_detached, g_placed, g_faults,
+           pathOf(body), t != 0, t ? rd<int>(t + MLoaded) : 0, t ? rd<int>(t + MAttachIndex) : -1, g_shown, g_wanted);
+  pPushString(L, b);
+  return 1;
+}
+
+typedef void(__fastcall* LoadScriptsFn)();
+LoadScriptsFn oLoadScripts = nullptr;
+void __fastcall hkLoadScripts() {
+  g_frames.clear(); g_uiRun = false;   // a new Lua state: the old frames are gone
+  oLoadScripts();
+  pRegister("OwOTail", reinterpret_cast<uintptr_t>(&luaTail));
+  pRegister("OwOTailTune", reinterpret_cast<uintptr_t>(&luaTune));
+  pRegister("OwOTailPhysics", reinterpret_cast<uintptr_t>(&luaPhysics));
+  pRegister("OwOTailDefault", reinterpret_cast<uintptr_t>(&luaDefault));
+  pRegister("OwOTailFrame", reinterpret_cast<uintptr_t>(&luaFrame));
+  pRegister("OwOTailPlay", reinterpret_cast<uintptr_t>(&luaPlay));
+  pRegister("OwOTailView", reinterpret_cast<uintptr_t>(&luaView));
+  pRegister("OwOTailBuild", reinterpret_cast<uintptr_t>(&luaBuild));
+  pRegister("OwOTailStat", reinterpret_cast<uintptr_t>(&luaStat));
+  pRegister("OwOTailSave", reinterpret_cast<uintptr_t>(&luaSave));
+  pRegister("OwOTailLoad", reinterpret_cast<uintptr_t>(&luaLoad));
+  pRegister("OwOTailInfo", reinterpret_cast<uintptr_t>(&luaInfo));
+}
+
+template <typename T> bool hook(uintptr_t at, T detour, T& original) {
+  void* p = reinterpret_cast<void*>(at);
+  return MH_CreateHook(p, reinterpret_cast<void*>(detour), reinterpret_cast<void**>(&original)) == MH_OK && MH_EnableHook(p) == MH_OK;
+}
+
+}  // namespace
+
+BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
+  if (reason != DLL_PROCESS_ATTACH) return TRUE;
+  DisableThreadLibraryCalls(module);
+  if (rd<uint32_t>(0x712F70) != 0x56EC8B55 || rd<uint8_t>(0x712F75) != 0x6A) return TRUE;  // not the 1.12.1 client
+  InitializeCriticalSection(&g_cs);
+  char p[MAX_PATH]; GetModuleFileNameA(module, p, MAX_PATH);
+  if (char* s = strrchr(p, '\\')) strcpy_s(s + 1, MAX_PATH - (s + 1 - p), "OwOTails.log");
+  g_log = _fsopen(p, "w", _SH_DENYNO);
+  bool ok = MH_Initialize() == MH_OK && hook(0x714260, &hkAnimate, oAnimate) && hook(0x511BC0, &hkOnFrame, oOnFrame) && hook(0x490250, &hkLoadScripts, oLoadScripts);
+  logf("OwOTails 0.0.6-dev build " BUILD_ID ": hooks %s", ok ? "ok" : "FAILED");
+  return TRUE;
+}

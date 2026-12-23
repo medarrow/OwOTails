@@ -1,0 +1,620 @@
+-- OwOTails: the tail customization screen (/tails). Embedded in OwOTails.dll, run once per Lua state after presets.lua.
+-- One set of options, four layouts: "classic" (2004 character creation), "modern", "barber" (Turtle's barbershop) and
+-- "window" (a small movable window).
+local T = {}
+OwOTails = T
+T.frames, T.build = {}, {}
+T.styles = {{"classic", "Classic"}, {"modern", "Modern"}, {"barber", "Barbershop"}, {"window", "Window"}}
+T.shapes = {"Big cat", "Cat", "Fox", "Wolf", "Curled", "Squirrel", "Rat", "Lizard", "Bunny", "Deer"}
+T.patterns = {"Plain", "Soft belly", "Tipped", "Striped", "Rosettes", "Ringed", "Back stripe", "Patches"}
+-- Fur colours as 256 * (256 * red + green) + blue: Lua 5.0 has no hex numbers.
+T.palette = {16777215, 15920872, 15125936, 14263194, 13551806, 11842238, 9209984, 5591903, 3420210, 1841694, 3810328, 7029800,
+  10115634, 13138483, 13131818, 14721120, 15782016, 11809322, 14708896, 9457856, 4219072, 4235456, 5151318, 10537040}
+T.rests = {"Off", "Curl right", "Curl left"}   -- when sitting or lying down
+T.poses = {{"Stand", 0, 0}, {"Walk", 4, 2.5}, {"Run", 5, 7}, {"Dance", 69, 0}, {"Sit", 97, 0}}
+T.pose = 1
+-- kind, key, label, tooltip. Sliders are 0-255 in the code.
+T.options = {
+  {"choice", "shape", "Tail", "The shape of the tail."},
+  {"choice", "pattern", "Fur", "The markings on the fur."},
+  {"color", 1, "Main colour", "Most of the fur. Click the colour to mix your own."},
+  {"color", 2, "Second colour", "The belly, tip or stripe, depending on the fur."},
+  {"color", 3, "Markings", "Spots, stripes and rings."},
+  {"slide", 1, "Length", "How long the tail is.", function(v) return string.format("%d%%", 50 + v * 110 / 255 + .5) end},
+  {"slide", 2, "Thickness", "How thick and fluffy it is.", function(v) return string.format("%d%%", 50 + v * 110 / 255 + .5) end},
+  {"slide", 3, "Height", "Higher or lower on the back.", function(v) return string.format("%+d", (v - 128) * 100 / 127) end},
+  {"slide", 4, "Distance", "Closer to the body, or further out over armor.", function(v) return string.format("%+d", (v - 128) * 100 / 127) end},
+  {"slide", 5, "Angle", "Carried low, or held up high.", function(v) return string.format("%+d", (v - 128) * 45 / 127) end},
+  {"slide", 6, "Swing", "From stiff to floppy.", function(v) return string.format("%d%%", v * 100 / 255 + .5) end},
+  {"choice", "rest", "Resting", "What the tail does when you sit or lie down: curl around you, or nothing."},
+}
+
+-- ------------------------------------------------------------------------------------------------ the look
+function T.Decode(code)
+  if type(code) ~= "string" or string.len(code) ~= 36 or string.sub(code, 1, 3) ~= "T1:" or string.find(code, "[^0-9A-Fa-f]", 4) then return end
+  local function h(a, n) return tonumber(string.sub(code, a, a + n - 1), 16) end
+  local l = {shape = h(4, 1), pattern = h(5, 1), rest = h(36, 1), color = {}, slide = {}}
+  if l.shape >= table.getn(T.shapes) or l.pattern >= table.getn(T.patterns) or l.rest >= table.getn(T.rests) then return end
+  for i = 1, 3 do l.color[i] = h(6 * i, 6) end
+  for i = 1, 6 do l.slide[i] = h(22 + 2 * i, 2) end
+  return l
+end
+function T.Encode(l)
+  local s = string.format("T1:%X%X%06X%06X%06X", l.shape, l.pattern, l.color[1], l.color[2], l.color[3])
+  for i = 1, 6 do s = s .. string.format("%02X", l.slide[i]) end
+  return s .. l.rest
+end
+function T.RGB(n) return math.floor(n / 65536) / 255, math.mod(math.floor(n / 256), 256) / 255, math.mod(n, 256) / 255 end
+function T.Key() return string.gsub(GetRealmName() .. "-" .. UnitName("player"), "[%c=%[%]]", "") end
+function T.PresetOf(code)   -- the last digit, resting, is a habit and not part of the look
+  for i = 1, table.getn(OwOTailsPresets) do if string.sub(OwOTailsPresets[i].code, 1, 35) == string.sub(code, 1, 35) then return OwOTailsPresets[i], i end end
+end
+
+-- What this character wears: their saved choice, "0" for no tail, or nil if they never chose.
+function T.Saved() return OwOTailLoad(T.Key() .. ".tail") end
+function T.Wear(code)
+  if code then OwOTail("player", code) else OwOTail("player", "default") end
+  code = code or OwOTailsDefaults[UnitName("player")] or "0"
+  if T.SetButtonIcon then T.SetButtonIcon(code) end
+  -- other windows that show your own character
+  for _, n in ipairs({"CharacterModelFrame", "DressUpModel"}) do
+    local m = getglobal(n)
+    if m and m.SetUnit then OwOTailFrame(m, code) end
+  end
+end
+
+-- ------------------------------------------------------------------------------------------------ editing
+function T.Changed()   -- the look was edited; the DLL hears about it at most ten times a second
+  T.dirty = true
+  T.Refresh()
+end
+function T.Push()
+  T.dirty = false
+  local f = T.shown
+  if not f then return end
+  local code = T.off and "0" or T.Encode(T.look)
+  OwOTailFrame(f.model, code, T.poses[T.pose][3])
+  OwOTail("player", code)
+end
+function T.Refresh()
+  local f = T.shown
+  if not f then return end
+  local p = not T.off and T.PresetOf(T.Encode(T.look))
+  for i = 1, table.getn(f.rows) do f.rows[i].Refresh() end
+  for i = 1, table.getn(f.icons) do
+    local b = f.icons[i]
+    if p and b.preset == p then b.glow:Show() else b.glow:Hide() end
+  end
+  if f.title then f.title:SetText(T.off and "No tail" or p and p.name or "Your own design") end
+  if f.text then f.text:SetText(T.off and "Nothing to see here. Pick a species to get a tail." or p and p.text or "One of a kind.") end
+  if f.portrait then
+    if p then f.portrait:SetTexture(p.icon) f.lastIcon = p.icon elseif f.lastIcon then f.portrait:SetTexture(f.lastIcon) end
+  end
+  for i = 1, table.getn(f.poses) do
+    if i == T.pose then f.poses[i]:LockHighlight() else f.poses[i]:UnlockHighlight() end
+  end
+end
+function T.Use(code)   -- a species; how the tail rests stays as chosen
+  local rest = T.look and T.look.rest
+  T.look = T.Decode(code)
+  T.look.rest = rest or T.look.rest
+  T.off = false
+  T.Changed()
+end
+function T.Step(opt, d)
+  local kind, key, l = opt[1], opt[2], T.look
+  T.off = false
+  if kind == "choice" then
+    l[key] = math.mod(l[key] + d + table.getn(T[key .. "s"]), table.getn(T[key .. "s"]))
+  elseif kind == "color" then
+    local at = d > 0 and 0 or 1
+    for i = 1, table.getn(T.palette) do if T.palette[i] == l.color[key] then at = i end end
+    l.color[key] = T.palette[math.mod(at - 1 + d + table.getn(T.palette), table.getn(T.palette)) + 1]
+  else
+    l.slide[key] = math.max(0, math.min(255, l.slide[key] + d * 13))
+  end
+  T.Changed()
+end
+function T.Random()
+  local p = OwOTailsPresets[math.random(table.getn(OwOTailsPresets))]
+  local l = T.Decode(p.code)
+  l.rest = T.look.rest
+  l.pattern = math.random(0, table.getn(T.patterns) - 1)
+  for i = 1, 3 do l.color[i] = T.palette[math.random(table.getn(T.palette))] end
+  l.slide[1], l.slide[2] = math.random(80, 170), math.random(90, 180)
+  T.look, T.off = l, false
+  T.Changed()
+end
+function T.PickColor(key)
+  local r, g, b = T.RGB(T.look.color[key])
+  local c = ColorPickerFrame
+  c:Hide()
+  c.func, c.cancelFunc, c.hasOpacity, c.opacityFunc = nil, nil, nil, nil
+  c:SetColorRGB(r, g, b)
+  c.previousValues = {T.look.color[key]}
+  c.func = function()
+    local x, y, z = ColorPickerFrame:GetColorRGB()
+    T.off = false
+    T.look.color[key] = math.floor(x * 255 + .5) * 65536 + math.floor(y * 255 + .5) * 256 + math.floor(z * 255 + .5)
+    T.Changed()
+  end
+  c.cancelFunc = function(v) T.look.color[key] = v[1] T.Changed() end
+  c:SetFrameStrata("FULLSCREEN_DIALOG")
+  c:Show()
+end
+
+function T.Accept()
+  OwOTailSave(T.Key() .. ".tail", T.off and "0" or T.Encode(T.look))
+  T.Close()
+end
+function T.Close()
+  local f = T.shown
+  T.shown, T.dirty = nil, false
+  if f then f:Hide() end
+  if ColorPickerFrame then ColorPickerFrame:Hide() end
+  T.Wear(T.Saved())
+end
+function T.SetPose(i)
+  T.pose = i
+  local f = T.shown
+  if not f then return end
+  f.model:SetUnit("player")
+  f.poseAt = GetTime()
+  f.poseIn = .1       -- the model has to load before it can play anything
+  T.Push()
+  T.Refresh()
+end
+
+-- ------------------------------------------------------------------------------------------------ pieces
+function T.Tex(f, layer, file, w, h, l, r, t, b)
+  local x = f:CreateTexture(nil, layer)
+  if type(file) == "table" then x:SetTexture(file[1], file[2], file[3], file[4] or 1) else x:SetTexture(file) end
+  if w then x:SetWidth(w) x:SetHeight(h) end
+  if l then x:SetTexCoord(l, r, t, b) end
+  return x
+end
+function T.Text(f, font, s, layer)
+  local x = f:CreateFontString(nil, layer or "OVERLAY", font)
+  if s then x:SetText(s) end
+  return x
+end
+function T.Tip(b, title, text)
+  b:SetScript("OnEnter", function()
+    GameTooltip:SetOwner(this, "ANCHOR_RIGHT")
+    GameTooltip:SetText(title, 1, .82, 0)
+    if text then GameTooltip:AddLine(text, 1, 1, 1, 1) end
+    GameTooltip:SetFrameStrata("TOOLTIP")
+    GameTooltip:Show()
+    if this.over then this.over:Show() end
+  end)
+  b:SetScript("OnLeave", function() GameTooltip:Hide() if this.over then this.over:Hide() end end)
+end
+local ARROWS = {
+  glue = {"Interface\\Glues\\Common\\Glue-LeftArrow-Button-", "Interface\\Glues\\Common\\Glue-RightArrow-Button-", "Highlight", 32},
+  book = {"Interface\\Buttons\\UI-SpellbookIcon-PrevPage-", "Interface\\Buttons\\UI-SpellbookIcon-NextPage-", nil, 26},
+}
+function T.Arrow(p, d, opt, kind)
+  local b, a = CreateFrame("Button", nil, p), ARROWS[kind]
+  if a then
+    local base = d < 0 and a[1] or a[2]
+    b:SetWidth(a[4]) b:SetHeight(a[4])
+    b:SetNormalTexture(base .. "Up")
+    b:SetPushedTexture(base .. "Down")
+    b:SetHighlightTexture(a[3] and base .. a[3] or "Interface\\Buttons\\UI-Common-MouseHilight")
+  else   -- flat
+    b:SetWidth(24) b:SetHeight(24)
+    local n = T.Tex(b, "ARTWORK", {1, 1, 1, .06}) n:SetAllPoints(b)
+    local h = T.Tex(b, "HIGHLIGHT", {1, .82, .3, .25}) h:SetAllPoints(b)
+    local t = T.Text(b, "GameFontNormal", d < 0 and "<" or ">") t:SetPoint("CENTER", b, "CENTER", 0, 0)
+  end
+  b:SetScript("OnClick", function() PlaySound("igMainMenuOptionCheckBoxOn") T.Step(opt, d) end)
+  return b
+end
+
+-- One option. st: w, h, arrows ("glue", "book", "flat"), font, box = function(row) draws behind the label,
+-- side = label left and value right of the middle, slider = real sliders.
+function T.Row(p, opt, st)
+  local r = CreateFrame("Frame", nil, p)
+  r:SetWidth(st.w) r:SetHeight(st.h)
+  local kind, key = opt[1], opt[2]
+  local prev, next = T.Arrow(r, -1, opt, st.arrows), T.Arrow(r, 1, opt, st.arrows)
+  next:SetPoint("RIGHT", r, "RIGHT", 0, 0)
+  if st.together then prev:SetPoint("RIGHT", next, "LEFT", 3, 0) else prev:SetPoint("LEFT", r, "LEFT", st.side and st.labelw or 0, 0) end
+  local mid = CreateFrame("Button", nil, r)
+  if st.together then mid:SetPoint("LEFT", r, "LEFT", 0, 0) mid:SetPoint("RIGHT", prev, "LEFT", 0, 0) else mid:SetPoint("LEFT", prev, "RIGHT", 2, 0) mid:SetPoint("RIGHT", next, "LEFT", -2, 0) end
+  mid:SetHeight(st.h - 4)
+  if st.box then st.box(mid) end
+  local label = T.Text(r, st.font)
+  if st.side then label:SetPoint("LEFT", r, "LEFT", 4, 0) label:SetText(opt[3]) end
+  local value = T.Text(mid, st.valuefont or st.font)
+  value:SetPoint("CENTER", mid, "CENTER", 0, st.dy or 0)
+  if kind == "color" then
+    local edge = T.Tex(mid, "ARTWORK", {0, 0, 0, 1})
+    local sw = T.Tex(mid, "OVERLAY", {1, 1, 1, 1}, st.side and 60 or 14, 14)
+    if st.side then sw:SetPoint("CENTER", mid, "CENTER", 0, 0) else sw:SetPoint("RIGHT", mid, "RIGHT", -10, st.dy or 0) value:SetPoint("CENTER", mid, "CENTER", -8, st.dy or 0) end
+    edge:SetPoint("TOPLEFT", sw, "TOPLEFT", -1, 1) edge:SetPoint("BOTTOMRIGHT", sw, "BOTTOMRIGHT", 1, -1)
+    mid:SetScript("OnClick", function() T.PickColor(key) end)
+    r.Refresh = function() sw:SetTexture(T.RGB(T.look.color[key])) if not st.side then value:SetText(opt[3]) end end
+  elseif kind == "choice" then
+    mid:SetScript("OnClick", function() T.Step(opt, 1) end)
+    r.Refresh = function() local n = T[key .. "s"][T.look[key] + 1] value:SetText(st.side and n or opt[3] .. ": " .. n) end
+  elseif st.slider then
+    prev:Hide() next:Hide()
+    local s = CreateFrame("Slider", nil, r)
+    s:SetOrientation("HORIZONTAL")
+    s:SetPoint("LEFT", r, "LEFT", st.labelw + 2, 0) s:SetPoint("RIGHT", r, "RIGHT", -44, 0)
+    s:SetHeight(16)
+    s:SetMinMaxValues(0, 255) s:SetValueStep(1)
+    st.slider(s)
+    value:ClearAllPoints() value:SetPoint("RIGHT", r, "RIGHT", -2, 0)
+    mid:EnableMouse(false)
+    s:SetScript("OnValueChanged", function()
+      if r.busy then return end
+      T.look.slide[key] = this:GetValue()
+      T.off = false
+      T.Changed()
+    end)
+    T.Tip(s, opt[3], opt[4])
+    r.Refresh = function() r.busy = true s:SetValue(T.look.slide[key]) r.busy = nil value:SetText(opt[5](T.look.slide[key])) end
+  else
+    mid:SetScript("OnClick", function() T.look.slide[key] = 128 if key < 3 then T.look.slide[key] = 116 end T.Changed() end)
+    r.Refresh = function() local n = opt[5](T.look.slide[key]) value:SetText(st.side and n or opt[3] .. ": " .. n) end
+  end
+  T.Tip(mid, opt[3], opt[4])
+  return r
+end
+
+function T.Icon(f, parent, i, size)
+  local p = OwOTailsPresets[i]
+  local b = CreateFrame("Button", nil, parent)
+  b:SetWidth(size) b:SetHeight(size)
+  b.preset = p
+  local t = T.Tex(b, "ARTWORK", p.icon) t:SetAllPoints(b)
+  b:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square")
+  b.glow = T.Tex(b, "OVERLAY", "Interface\\Buttons\\CheckButtonHilight")
+  b.glow:SetAllPoints(b) b.glow:SetBlendMode("ADD") b.glow:Hide()
+  b:SetScript("OnClick", function() PlaySound("igMainMenuOptionCheckBoxOn") T.Use(this.preset.code) end)
+  T.Tip(b, p.name, p.text)
+  table.insert(f.icons, b)
+  return b
+end
+
+-- Buttons: "glue" (character creation), "panel" (ordinary), "flat"
+function T.Button(p, text, w, h, kind, click)
+  local b
+  if kind == "panel" then
+    b = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
+    b:SetText(text)
+  else
+    b = CreateFrame("Button", nil, p)
+    if kind == "glue" then
+      local base = "Interface\\Glues\\Common\\Glue-Panel-Button-"
+      local function set(f, file, blend) local t = T.Tex(b, "BACKGROUND", base .. file, nil, nil, 0, .578125, 0, .75) t:SetAllPoints(b) if blend then t:SetBlendMode("ADD") end f(b, t) end
+      set(b.SetNormalTexture, "Up") set(b.SetPushedTexture, "Down") set(b.SetHighlightTexture, "Highlight", true)
+    else
+      local n = T.Tex(b, "BACKGROUND", {.13, .11, .09, .95}) n:SetAllPoints(b)
+      local e = T.Tex(b, "BORDER", {.75, .6, .3, .9}, 1, 1) e:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT") e:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT")
+      local g = T.Tex(b, "HIGHLIGHT", {1, .82, .4, .22}) g:SetAllPoints(b)
+    end
+    b.label = T.Text(b, "GameFontNormal", text)
+    b.label:SetPoint("CENTER", b, "CENTER", 0, kind == "glue" and 3 or 0)
+  end
+  b:SetWidth(w) b:SetHeight(h)
+  b:SetScript("OnClick", function() PlaySound("igMainMenuOptionCheckBoxOn") click() end)
+  return b
+end
+
+-- The character, turned by dragging, zoomed with the wheel. drag: the frame that takes the mouse.
+function T.Preview(f, drag)
+  local m = CreateFrame("DressUpModel", nil, f)
+  f.model, f.facing, f.zoom = m, 2.4, 0
+  drag:EnableMouse(true) drag:EnableMouseWheel(true)
+  drag:SetScript("OnMouseDown", function() f.turn = GetCursorPosition() end)
+  drag:SetScript("OnMouseUp", function() f.turn = nil end)
+  drag:SetScript("OnMouseWheel", function() f.zoom = math.max(-1, math.min(2.5, f.zoom + arg1 * .2)) m:SetPosition(f.zoom, 0, f.modelz or 0) end)
+  m:SetScript("OnUpdate", function()
+    if f.turn then local x = GetCursorPosition() f.facing = f.facing + (x - f.turn) * .01 f.turn = x end
+    if f.spin then f.facing = f.facing + f.spin * arg1 end
+    m:SetFacing(f.facing)
+    if f.poseIn then
+      f.poseIn = f.poseIn - arg1
+      if f.poseIn <= 0 then f.poseIn = nil m:SetPosition(f.zoom, 0, f.modelz or 0) end
+    end
+    T.wait = (T.wait or 0) + arg1
+    if T.dirty and T.wait > .1 then T.wait = 0 T.Push() end
+  end)
+  -- these frames only play what is set on every update; 0 is the idle they play by themselves
+  m:SetScript("OnUpdateModel", function()
+    local s = T.poses[T.pose][2]
+    if T.still then return this:SetSequenceTime(T.pose == 1 and 66 or s, 0) end
+    if s > 0 then OwOTailPlay(this, s, (GetTime() - (f.poseAt or 0)) * 1000) end
+  end)
+  return m
+end
+function T.Turner(f, p, d, tex)
+  local b = CreateFrame("Button", nil, p)
+  b:SetWidth(50) b:SetHeight(50)
+  local base = "Interface\\Glues\\CharacterCreate\\UI-RotationRight-Big-"
+  for file, set in pairs({Up = b.SetNormalTexture, Down = b.SetPushedTexture}) do
+    local t = T.Tex(b, "ARTWORK", base .. file) t:SetAllPoints(b)
+    if d > 0 then t:SetTexCoord(1, 0, 0, 1) end
+    set(b, t)
+  end
+  b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight")
+  b:SetScript("OnMouseDown", function() f.spin = 2.5 * d end)
+  b:SetScript("OnMouseUp", function() f.spin = nil end)
+  return b
+end
+
+function T.New(name, full)
+  -- the fullscreen ones have no parent: always 768 units high, like the login screens, whatever the UI scale
+  local f = CreateFrame("Frame", "OwOTails" .. name, not full and UIParent or nil)
+  f.rows, f.icons, f.poses = {}, {}, {}
+  f:SetFrameStrata(full and "FULLSCREEN" or "DIALOG")
+  f:Hide()
+  f:EnableMouse(true)
+  if full then
+    f:SetScale(1) f:SetAllPoints(UIParent)
+    local bg = T.Tex(f, "BACKGROUND", {0, 0, 0, 1})
+    bg:SetPoint("TOPLEFT", f, "TOPLEFT", -4, 4) bg:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 4, -4)
+  end
+  f:SetScript("OnHide", function() if T.shown == this then T.Close() end end)
+  local id = T.Text(f, "GameFontDisableSmall", "build " .. OwOTailBuild())
+  id:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", full and 6 or 14, full and 3 or 9) id:SetAlpha(.6)
+  tinsert(UISpecialFrames, "OwOTails" .. name)   -- Escape
+  return f
+end
+function T.PoseBar(f, p, w, h, kind, gap)
+  for i = 1, table.getn(T.poses) do
+    local n = i
+    local b = T.Button(p, T.poses[i][1], w, h, kind, function() T.SetPose(n) end)
+    if i > 1 then b:SetPoint("LEFT", f.poses[i - 1], "RIGHT", gap or 2, 0) end
+    f.poses[i] = b
+  end
+  return f.poses[1]
+end
+function T.StyleBar(p, w, h, kind, gap, down)
+  local first, last
+  for i = 1, table.getn(T.styles) do
+    local s = T.styles[i]
+    local b = T.Button(p, s[2], w, h, kind, function() T.Open(s[1]) end)
+    if last then if down then b:SetPoint("TOP", last, "BOTTOM", 0, -(gap or 2)) else b:SetPoint("LEFT", last, "RIGHT", gap or 2, 0) end end
+    first, last = first or b, b
+  end
+  return first
+end
+-- The place the character stands in: the character creation scene of their race.
+local SCENES = {Human = "UI_Human", Dwarf = "UI_Dwarf", Gnome = "UI_Gnome", NightElf = "UI_NightElf", Orc = "UI_Orc", Troll = "UI_Orc", Tauren = "UI_Tauren", Scourge = "UI_Scourge", Goblin = "UI_Goblin", BloodElf = "UI_BloodElf", HighElf = "UI_BloodElf"}
+function T.Scene(f)
+  local _, race = UnitRace("player")
+  local s = SCENES[race] or "UI_Human"
+  local m = CreateFrame("Model", nil, f)
+  m:SetAllPoints(f)
+  local function load() m:SetModel("Interface\\Glues\\Models\\" .. s .. "\\" .. s .. ".mdx") m:SetCamera(0) m:SetSequence(0) end
+  m:SetScript("OnShow", load)
+  m:SetScript("OnUpdateModel", function() end)
+  f.scene = m
+  return m
+end
+function T.Above(f, base, n) f:SetFrameLevel(base:GetFrameLevel() + n) end
+
+-- ------------------------------------------------------------------------------------------------ layouts
+local PANEL = {bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Glues\\Common\\TextPanel-Border", tile = true, tileSize = 32, edgeSize = 32, insets = {left = 8, right = 4, top = 4, bottom = 8}}
+
+-- 2004 character creation: banners with the species, arrows below, stories on the right
+T.build.classic = function()
+  local f = T.New("Classic", true)
+  T.Scene(f)
+  local stage = CreateFrame("Frame", nil, f) stage:SetAllPoints(f) T.Above(stage, f, 3)
+  local m = T.Preview(f, stage)
+  m:SetPoint("TOP", f, "TOP", 0, -40) m:SetPoint("BOTTOM", f, "BOTTOM", 0, 60) m:SetWidth(700) T.Above(m, f, 2)
+  local logo = T.Text(stage, "GameFontNormalHuge", "Choose your tail") logo:SetPoint("TOP", f, "TOP", 0, -26)
+
+  local p = CreateFrame("Frame", nil, stage)
+  p:SetWidth(268) p:SetHeight(716) p:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -20)
+  p:EnableMouse(true)
+  local bg = T.Tex(p, "BACKGROUND", "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Background")
+  bg:SetPoint("TOPLEFT", p, "TOPLEFT", 6, -4) bg:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -6, 6) bg:SetVertexColor(.09, .09, .19)
+  local border = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-OuterBorder"
+  local e1 = T.Tex(p, "BORDER", border, 268, 240, 0, .875, 0, .9375) e1:SetPoint("BOTTOM", p, "BOTTOM")
+  local e2 = T.Tex(p, "BORDER", border, 268, 238, 0, .875, 0, .9) e2:SetPoint("BOTTOM", e1, "TOP")
+  local e3 = T.Tex(p, "BORDER", border, 268, 238, 0, .875, .9375, 0) e3:SetPoint("BOTTOM", e2, "TOP")
+  local ban = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Banners"
+  local groups = {"Cats", "Dogs", "Critters", "Others"}
+  for g = 1, 4 do
+    local red = math.mod(g, 2) == 0
+    local b = T.Tex(p, "ARTWORK", ban, 62, 308, red and 144 / 256 or 52 / 256, red and 210 / 256 or 116 / 256, 0, 308 / 512)
+    b:SetPoint("TOPLEFT", p, "TOPLEFT", 10 + (g - 1) * 62, -30)
+    local t = T.Text(p, "GameFontNormal", groups[g]) t:SetPoint("BOTTOM", b, "TOP", 0, 4)
+    local n = 0
+    for i = 1, table.getn(OwOTailsPresets) do
+      if OwOTailsPresets[i].group == groups[g] then
+        local ic = T.Icon(f, p, i, 42)
+        ic:SetPoint("CENTER", b, "TOP", 0, -33 - n * 51.5)
+        n = n + 1
+      end
+    end
+  end
+  local lf = "Interface\\Glues\\CharacterCreate\\CharacterCreate-LabelFrame"
+  local st = {w = 236, h = 28, arrows = "glue", font = "GameFontHighlightSmall", together = true, dy = 1, box = function(b)
+    local l = T.Tex(b, "BACKGROUND", lf, 25, 58, 0, .1953125, 0, 1) l:SetPoint("LEFT", b, "LEFT", -12, -2)
+    local r = T.Tex(b, "BACKGROUND", lf, 25, 58, .8046875, 1, 0, 1) r:SetPoint("RIGHT", b, "RIGHT", 10, -2)
+    local c = T.Tex(b, "BACKGROUND", lf, 5, 58, .1953125, .8046875, 0, 1) c:SetPoint("LEFT", l, "RIGHT") c:SetPoint("RIGHT", r, "LEFT")
+  end}
+  for i = 1, table.getn(T.options) do
+    local r = T.Row(p, T.options[i], st)
+    r:SetPoint("TOP", p, "TOP", 0, -334 - (i - 1) * 27.4)
+    table.insert(f.rows, r)
+  end
+  T.Button(p, "Randomize", 146, 32, "glue", T.Random):SetPoint("BOTTOM", p, "BOTTOM", 0, 16)
+
+  local s = CreateFrame("Frame", nil, stage)
+  s:SetWidth(250) s:SetHeight(170) s:SetPoint("TOPRIGHT", f, "TOPRIGHT", -20, -24)
+  s:SetBackdrop(PANEL) s:SetBackdropColor(.09, .09, .19) s:SetBackdropBorderColor(.5, .5, .5) s:EnableMouse(true)
+  f.portrait = T.Tex(s, "OVERLAY", OwOTailsPresets[1].icon, 46, 46) f.portrait:SetPoint("TOPLEFT", s, "TOPLEFT", -4, 8)
+  f.title = T.Text(s, "GameFontNormalLarge") f.title:SetPoint("TOPLEFT", s, "TOPLEFT", 50, -14)
+  f.text = T.Text(s, "GameFontHighlight") f.text:SetPoint("TOPLEFT", s, "TOPLEFT", 18, -48) f.text:SetWidth(216) f.text:SetJustifyH("LEFT")
+  local s2 = CreateFrame("Frame", nil, stage)
+  s2:SetWidth(250) s2:SetHeight(248) s2:SetPoint("TOP", s, "BOTTOM", 0, -12)
+  s2:SetBackdrop(PANEL) s2:SetBackdropColor(.09, .09, .19) s2:SetBackdropBorderColor(.5, .5, .5) s2:EnableMouse(true)
+  T.Text(s2, "GameFontNormalLarge", "See it move"):SetPoint("TOPLEFT", s2, "TOPLEFT", 20, -16)
+  T.PoseBar(f, s2, 74, 28, "glue", 0)
+  for i = 1, 5 do f.poses[i]:ClearAllPoints() f.poses[i]:SetPoint("TOPLEFT", s2, "TOPLEFT", 14 + math.mod(i - 1, 3) * 74, -40 - math.floor((i - 1) / 3) * 30) end
+  T.Text(s2, "GameFontNormalLarge", "Screen style"):SetPoint("TOPLEFT", s2, "TOPLEFT", 20, -112)
+  T.StyleBar(s2, 150, 27, "glue", 0, true):SetPoint("TOP", s2, "TOP", 0, -134)
+  local l = T.Turner(f, stage, -1) l:SetPoint("BOTTOM", f, "BOTTOM", -16, 14)
+  T.Turner(f, stage, 1):SetPoint("LEFT", l, "RIGHT", -19, 0)
+  local back = T.Button(stage, "Back", 130, 34, "glue", T.Close) back:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -50, 20)
+  local ok = T.Button(stage, "Accept", 170, 40, "glue", T.Accept) ok:SetPoint("BOTTOM", back, "TOP", 0, 4)
+  T.Button(stage, "No tail", 130, 34, "glue", function() T.off = true T.Changed() end):SetPoint("BOTTOM", ok, "TOP", 0, 4)
+  return f
+end
+
+-- Modern: one tall panel on the right, sliders, thin gold lines
+T.build.modern = function()
+  local f = T.New("Modern", true)
+  local shade = T.Tex(f, "BORDER", {1, 1, 1, 1}) shade:SetAllPoints(f) shade:SetGradientAlpha("VERTICAL", .03, .03, .05, 1, .13, .15, .2, 1)
+  local stage = CreateFrame("Frame", nil, f) stage:SetAllPoints(f) T.Above(stage, f, 3)
+  local m = T.Preview(f, stage)
+  m:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -50) m:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -380, 70) f.zoom = -.5 T.Above(m, f, 2)
+  local p = CreateFrame("Frame", nil, stage)
+  p:SetWidth(380) p:SetPoint("TOPRIGHT", f, "TOPRIGHT") p:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT") p:EnableMouse(true)
+  local bg = T.Tex(p, "BACKGROUND", {.05, .045, .04, .92}) bg:SetAllPoints(p)
+  local line = T.Tex(p, "ARTWORK", {.75, .6, .3, .9}, 2, 2) line:SetPoint("TOPLEFT", p, "TOPLEFT") line:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT")
+  f.title = T.Text(p, "GameFontNormalHuge") f.title:SetPoint("TOPLEFT", p, "TOPLEFT", 24, -22)
+  f.text = T.Text(p, "GameFontHighlightSmall") f.text:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -6) f.text:SetWidth(336) f.text:SetHeight(26) f.text:SetJustifyH("LEFT") f.text:SetJustifyV("TOP")
+  for i = 1, table.getn(OwOTailsPresets) do
+    T.Icon(f, p, i, 44):SetPoint("TOPLEFT", p, "TOPLEFT", 24 + math.mod(i - 1, 7) * 48, -84 - math.floor((i - 1) / 7) * 48)
+  end
+  local function rule(y) local t = T.Tex(p, "ARTWORK", {.75, .6, .3, .35}, 336, 1) t:SetPoint("TOPLEFT", p, "TOPLEFT", 24, y) end
+  local st = {w = 336, h = 30, arrows = "flat", font = "GameFontNormal", valuefont = "GameFontHighlight", side = true, labelw = 116,
+    box = function(b) local t = T.Tex(b, "BACKGROUND", {1, 1, 1, .05}) t:SetAllPoints(b) end,
+    slider = function(s)
+      local bar = T.Tex(s, "BACKGROUND", {1, 1, 1, .18}, 1, 3) bar:SetPoint("LEFT", s, "LEFT") bar:SetPoint("RIGHT", s, "RIGHT")
+      local t = T.Tex(s, "ARTWORK", {1, .82, .35, 1}, 8, 16) s:SetThumbTexture(t)
+    end}
+  rule(-236)
+  for i = 1, table.getn(T.options) do
+    local r = T.Row(p, T.options[i], st)
+    r:SetPoint("TOPLEFT", p, "TOPLEFT", 24, -244 - (i - 1) * 32 - (i > 5 and 12 or 0))
+    table.insert(f.rows, r)
+  end
+  rule(-410)
+  T.Button(p, "Randomize", 164, 28, "flat", T.Random):SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 66)
+  T.Button(p, "No tail", 164, 28, "flat", function() T.off = true T.Changed() end):SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 66)
+  T.Button(p, "Cancel", 164, 34, "flat", T.Close):SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 22)
+  T.Button(p, "Accept", 164, 34, "flat", T.Accept):SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 22)
+  T.PoseBar(f, stage, 84, 28, "flat", 6):SetPoint("BOTTOM", f, "BOTTOM", -190 - 180, 26)
+  T.StyleBar(stage, 96, 22, "flat", 6):SetPoint("TOPLEFT", f, "TOPLEFT", 20, -18)
+  return f
+end
+
+-- Turtle's barbershop: its own frame art and banner over the character creation scene
+T.build.barber = function()
+  local f = T.New("Barber", true)
+  T.Scene(f)
+  local stage = CreateFrame("Frame", nil, f) stage:SetAllPoints(f) T.Above(stage, f, 3)
+  local m = T.Preview(f, stage)
+  m:SetPoint("TOP", f, "TOP", 0, -150) m:SetPoint("BOTTOM", f, "BOTTOM", 0, 50) m:SetWidth(700) T.Above(m, f, 2)
+  local art, bart = "Interface\\Barbershop\\UI-Barbershop", "Interface\\Barbershop\\UI-Barbershop-Banner"
+  local ban = CreateFrame("Frame", nil, stage) ban:SetWidth(381) ban:SetHeight(210) ban:SetPoint("TOP", f, "TOP", 2, 5)
+  T.Tex(ban, "BACKGROUND", bart, nil, nil, 0, .744, 0, .82):SetAllPoints(ban)
+  f.title = ban:CreateFontString(nil, "OVERLAY") f.title:SetFont("Fonts\\FRIZQT__.TTF", 16) f.title:SetTextColor(1, .82, 0) f.title:SetShadowOffset(1, -1)
+  f.title:SetPoint("TOP", ban, "TOP", 0, -101)
+  -- the frame art cut in three, so the middle can grow
+  local function board(w, h)
+    local b = CreateFrame("Frame", nil, stage) b:SetWidth(w) b:SetHeight(h) b:EnableMouse(true)
+    local k = w / 265
+    local t = T.Tex(b, "BACKGROUND", art, w, 82 * k, 0, .5176, 0, .16) t:SetPoint("TOP", b, "TOP")
+    local d = T.Tex(b, "BACKGROUND", art, w, 89 * k, 0, .5176, .45, .6235) d:SetPoint("BOTTOM", b, "BOTTOM")
+    local c = T.Tex(b, "BACKGROUND", art, w, 1, 0, .5176, .16, .45) c:SetPoint("TOP", t, "BOTTOM") c:SetPoint("BOTTOM", d, "TOP")
+    return b
+  end
+  local p = board(330, 610) p:SetPoint("RIGHT", f, "RIGHT", -40, -20)
+  local st = {w = 208, h = 30, arrows = "book", font = "GameFontHighlightSmall", box = function(b) local t = T.Tex(b, "BACKGROUND", {.12, .07, .02, .55}) t:SetPoint("TOPLEFT", b, "TOPLEFT", 0, -3) t:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 3) end}
+  for i = 1, table.getn(T.options) do
+    local r = T.Row(p, T.options[i], st)
+    r:SetPoint("TOP", p, "TOP", 0, -74 - (i - 1) * 32)
+    table.insert(f.rows, r)
+  end
+  T.Button(p, "Random", 86, 24, "panel", T.Random):SetPoint("BOTTOM", p, "BOTTOM", -46, 106)
+  T.Button(p, "No tail", 86, 24, "panel", function() T.off = true T.Changed() end):SetPoint("BOTTOM", p, "BOTTOM", 46, 106)
+  T.Button(p, "Okay", 86, 24, "panel", T.Accept):SetPoint("BOTTOM", p, "BOTTOM", -46, 78)
+  T.Button(p, "Exit", 86, 24, "panel", T.Close):SetPoint("BOTTOM", p, "BOTTOM", 46, 78)
+  local q = board(330, 480) q:SetPoint("LEFT", f, "LEFT", 40, -20)
+  for i = 1, table.getn(OwOTailsPresets) do
+    T.Icon(f, q, i, 44):SetPoint("TOPLEFT", q, "TOPLEFT", 69 + math.mod(i - 1, 4) * 50, -76 - math.floor((i - 1) / 4) * 50)
+  end
+  f.text = q:CreateFontString(nil, "OVERLAY") f.text:SetFont("Fonts\\FRIZQT__.TTF", 11) f.text:SetTextColor(.16, .09, .02)
+  f.text:SetWidth(196) f.text:SetPoint("BOTTOM", q, "BOTTOM", 0, 78) f.text:SetHeight(64)
+  T.PoseBar(f, stage, 72, 24, "panel", 4):SetPoint("BOTTOM", f, "BOTTOM", -152, 18)
+  T.StyleBar(stage, 90, 22, "panel", 4):SetPoint("TOPLEFT", f, "TOPLEFT", 16, -14)
+  return f
+end
+
+-- A small window you can move, with the world still visible
+T.build.window = function()
+  local f = T.New("Window", false)
+  f:SetWidth(720) f:SetHeight(560) f:SetPoint("CENTER", UIParent, "CENTER", 0, 10)
+  f:SetBackdrop({bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = true, tileSize = 32, edgeSize = 32, insets = {left = 11, right = 12, top = 12, bottom = 11}})
+  f:SetMovable(true) f:SetClampedToScreen(true) f:RegisterForDrag("LeftButton")
+  f:SetScript("OnDragStart", function() this:StartMoving() end)
+  f:SetScript("OnDragStop", function() this:StopMovingOrSizing() end)
+  local head = T.Tex(f, "ARTWORK", "Interface\\DialogFrame\\UI-DialogBox-Header", 280, 64) head:SetPoint("TOP", f, "TOP", 0, 12)
+  T.Text(f, "GameFontNormal", "OwO Tails"):SetPoint("TOP", head, "TOP", 0, -14)
+  local x = CreateFrame("Button", nil, f, "UIPanelCloseButton") x:SetPoint("TOPRIGHT", f, "TOPRIGHT", -5, -5) x:SetScript("OnClick", T.Close)
+  local INSET = {bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 16, insets = {left = 4, right = 4, top = 4, bottom = 4}}
+  local v = CreateFrame("Frame", nil, f) v:SetWidth(320) v:SetHeight(330) v:SetPoint("TOPLEFT", f, "TOPLEFT", 22, -36)
+  v:SetBackdrop(INSET) v:SetBackdropColor(.05, .05, .08, 1) v:SetBackdropBorderColor(.5, .5, .5)
+  local m = T.Preview(f, v) m:SetPoint("TOPLEFT", v, "TOPLEFT", 5, -5) m:SetPoint("BOTTOMRIGHT", v, "BOTTOMRIGHT", -5, 5) T.Above(m, v, 1)
+  T.PoseBar(f, f, 63, 22, "panel", 1):SetPoint("TOPLEFT", v, "BOTTOMLEFT", 0, -4)
+  for i = 1, table.getn(OwOTailsPresets) do
+    T.Icon(f, f, i, 30):SetPoint("TOPLEFT", v, "BOTTOMLEFT", math.mod(i - 1, 10) * 32, -32 - math.floor((i - 1) / 10) * 32)
+  end
+  f.title = T.Text(f, "GameFontNormalLarge") f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 360, -38)
+  f.text = T.Text(f, "GameFontHighlightSmall") f.text:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -4) f.text:SetWidth(330) f.text:SetHeight(26) f.text:SetJustifyH("LEFT") f.text:SetJustifyV("TOP")
+  local st = {w = 336, h = 28, arrows = "book", font = "GameFontNormalSmall", valuefont = "GameFontHighlightSmall", side = true, labelw = 96, slider = function(s)
+    s:SetBackdrop({bgFile = "Interface\\Buttons\\UI-SliderBar-Background", edgeFile = "Interface\\Buttons\\UI-SliderBar-Border", tile = true, tileSize = 8, edgeSize = 8, insets = {left = 3, right = 3, top = 6, bottom = 6}})
+    s:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+  end}
+  for i = 1, table.getn(T.options) do
+    local r = T.Row(f, T.options[i], st)
+    r:SetPoint("TOPLEFT", f, "TOPLEFT", 358, -92 - (i - 1) * 31)
+    table.insert(f.rows, r)
+  end
+  T.StyleBar(f, 82, 22, "panel", 2):SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 20, 20)
+  T.Button(f, "Randomize", 82, 22, "panel", T.Random):SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -188, 52)
+  T.Button(f, "No tail", 82, 22, "panel", function() T.off = true T.Changed() end):SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -104, 52)
+  T.Button(f, "Accept", 82, 22, "panel", T.Accept):SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -104, 20)
+  T.Button(f, "Cancel", 82, 22, "panel", T.Close):SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 20)
+  return f
+end
+
+-- ------------------------------------------------------------------------------------------------ open
+function T.Open(style)
+  if not T.build[style] then style = OwOTailLoad("style") end
+  if not T.build[style] then style = "classic" end
+  local old = T.shown
+  if not old then
+    local code = T.Saved() or OwOTailsDefaults[UnitName("player")]
+    T.look = T.Decode(code) or T.Decode(OwOTailsPresets[1].code)
+    T.off = code == "0"
+  end
+  T.shown = nil          -- switching layouts keeps the edits
+  if old then old:Hide() end
+  if not T.frames[style] then T.frames[style] = T.build[style]() end
+  OwOTailSave("style", style)
+  T.shown = T.frames[style]
+  T.shown:Show()
+  T.SetPose(T.pose)
+end
+
+SLASH_OWOTAILS1, SLASH_OWOTAILS2 = "/tails", "/owotails"
+SlashCmdList["OWOTAILS"] = function(m)
+  m = string.lower(m or "")
+  if m == "test" and OwOTailTest then return OwOTailTest.Open() end
+  if T.shown and m == "" then T.Close() else T.Open(m) end
+end
+
+for name, code in pairs(OwOTailsDefaults) do OwOTailDefault(name, code) end
+T.Wear(T.Saved())

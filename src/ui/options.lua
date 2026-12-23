@@ -1,0 +1,132 @@
+-- OwOTails: the minimap button, the character sheet button and the "OwO Tails" page in the client's Options window.
+-- Embedded in OwOTails.dll, run once per Lua state after menu.lua. These settings are shared by all characters.
+local T = OwOTails
+
+-- ------------------------------------------------------------------------------------------------ settings
+-- key = {default, lowest, highest}; the last two only for sliders
+T.view = {show = {1}, others = {1}, move = {1}, inraid = {1}, most = {15, 1, 40}, range = {40, 10, 100}, moverange = {40, 10, 60}, minimap = {1}, sheet = {1}, angle = {232, 0, 360}}
+function T.Get(key)
+  local d, v = T.view[key], tonumber(OwOTailLoad("view." .. key) or "")
+  if not v then return d[1] end
+  if not d[2] then return v ~= 0 and 1 or 0 end
+  return math.max(d[2], math.min(d[3], v))
+end
+function T.Set(key, v)
+  OwOTailSave("view." .. key, string.format("%d", math.floor((tonumber(v) or T.view[key][1]) + .5)))
+  T.Apply()
+end
+function T.Apply()
+  local others = T.Get("others")
+  if T.Get("inraid") == 0 and GetNumRaidMembers() > 0 then others = 0 end
+  OwOTailView(T.Get("show"), others, T.Get("most"), T.Get("range"), T.Get("moverange"))
+  OwOTailPhysics(T.Get("move"))
+  T.PlaceMinimap()
+  if T.Get("sheet") == 1 then T.sheet:Show() else T.sheet:Hide() end
+end
+
+-- ------------------------------------------------------------------------------------------------ buttons
+local function toggle() if T.shown then T.Close() else T.Open() end end
+function T.ShowOptions()
+  if not (GameOptions and OptionsFrame and T.page) then return end
+  if T.shown then T.Close() end
+  ShowUIPanel(OptionsFrame)
+  for i = 1, table.getn(GameOptions) do if GameOptions[i] == T.page then OptionsListButton_OnClick(i) end end
+end
+
+local b = CreateFrame("Button", "OwOTailsMinimapButton", Minimap)
+T.minimap = b
+b:SetWidth(31) b:SetHeight(31) b:SetFrameStrata("MEDIUM") b:SetFrameLevel(8)
+b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
+b.icon = T.Tex(b, "BACKGROUND", OwOTailsPresets[1].icon, 20, 20, .06, .94, .06, .94) b.icon:SetPoint("TOPLEFT", b, "TOPLEFT", 7, -5)
+T.Tex(b, "OVERLAY", "Interface\\Minimap\\MiniMap-TrackingBorder", 53, 53):SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
+b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+b:RegisterForDrag("LeftButton")
+b:SetScript("OnClick", function() if arg1 == "RightButton" then T.ShowOptions() else toggle() end end)
+b:SetScript("OnDragStart", function() this.dragging = true end)
+b:SetScript("OnDragStop", function() this.dragging = nil if this.angle then T.Set("angle", this.angle) end end)
+b:SetScript("OnUpdate", function()
+  if not this.dragging or this:GetParent() ~= Minimap then return end
+  local mx, my = Minimap:GetCenter()
+  local x, y = GetCursorPosition()
+  local s = Minimap:GetEffectiveScale()
+  this.angle = math.mod(math.deg(math.atan2(y / s - my, x / s - mx)) + 360, 360)
+  T.PlaceMinimap(this.angle)
+end)
+T.Tip(b, "OwO Tails", "Click: customize your tail.\nRight-click: options.\nDrag: move this button.")
+function T.PlaceMinimap(angle)
+  if T.Get("minimap") == 0 then b:Hide() return end
+  b:Show()
+  if b:GetParent() ~= Minimap then return end   -- a minimap button bag addon has taken it: leave it there
+  local a = math.rad(angle or T.Get("angle"))
+  b:ClearAllPoints()
+  b:SetPoint("CENTER", Minimap, "CENTER", 80 * math.cos(a), 80 * math.sin(a))
+end
+
+-- on the character sheet, in the free corner under the character
+local c = CreateFrame("Button", "OwOTailsSheetButton", CharacterModelFrame)
+T.sheet = c
+c:SetWidth(26) c:SetHeight(26) c:SetPoint("BOTTOMLEFT", CharacterModelFrame, "BOTTOMLEFT", 5, 6)
+c:SetFrameLevel(CharacterModelFrame:GetFrameLevel() + 3)
+c.icon = T.Tex(c, "ARTWORK", OwOTailsPresets[1].icon) c.icon:SetAllPoints(c)
+local edge = T.Tex(c, "OVERLAY", "Interface\\Buttons\\UI-Quickslot2", 44, 44) edge:SetPoint("CENTER", c, "CENTER", 0, 0)
+c:SetHighlightTexture("Interface\\Buttons\\ButtonHilight-Square")
+c:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+c:SetScript("OnClick", function() if arg1 == "RightButton" then T.ShowOptions() else toggle() end end)
+T.Tip(c, "OwO Tails", "Click: customize your tail.\nRight-click: options.")
+
+-- the buttons show the tail you wear
+function T.SetButtonIcon(code)
+  local p = code ~= "0" and T.PresetOf(code)
+  if p then b.icon:SetTexture(p.icon) c.icon:SetTexture(p.icon) end
+end
+
+-- ------------------------------------------------------------------------------------------------ Options window
+-- Turtle builds that window from the global table GameOptions; names are names of global strings, and getters and
+-- setters names of global functions. Search, Defaults and Cancel then work by themselves.
+if GameOptions then
+  local page = {name = "OwO Tails", options = {}}
+  local function add(kind, key, label, desc, depends, unit)
+    local id, d = "OWOTAILS_" .. string.upper(key), T.view[key]
+    local function name() setglobal(id, unit and string.format("%s: %d%s", label, T.Get(key), unit) or label) end
+    name()
+    setglobal("OwOTailsGet_" .. key, function() return tostring(T.Get(key)) end)
+    setglobal("OwOTailsSet_" .. key, function(v)
+      T.Set(key, v)
+      name()
+      -- a slider only shows its ends, so the label has the value
+      for i = 1, 20 do
+        local r = getglobal("OptionsFrameSlider" .. i)
+        if r and r.option and r.option.name == id then r.label:SetText(getglobal(id)) end
+      end
+    end)
+    table.insert(page.options, {name = id, desc = desc, type = kind, getter = "OwOTailsGet_" .. key, setter = "OwOTailsSet_" .. key,
+      defaultValue = tostring(d[1]), minval = d[2], maxval = d[3], step = unit and 1 or nil, numberLabels = unit and true or nil,
+      dependency = depends and {"OwOTailsGet_" .. depends .. "()", "1"} or nil})
+  end
+  OwOTailsCustomize = function()
+    HideUIPanel(OptionsFrame)   -- its OnHide brings the game menu back
+    HideUIPanel(GameMenuFrame)
+    T.Open()
+  end
+  OWOTAILS_CUSTOMIZE = "Customize your tail"
+  table.insert(page.options, {name = "OWOTAILS_CUSTOMIZE", type = "button", func = "OwOTailsCustomize"})
+  add("checkbutton", "show", "Show tails", "Show tails on characters in the world. Turn this off if you need every frame per second.")
+  add("checkbutton", "others", "Show other players' tails", "Off shows only your own tail.", "show")
+  add("checkbutton", "inraid", "Show them in raids", "Off hides other players' tails while you are in a raid group.", "show")
+  add("slider", "most", "Most tails at once", "How many other players can have a tail at the same time. The nearest ones win. Lower is faster.", "show", "")
+  add("slider", "range", "Tail distance", "How far away other players' tails are shown. Lower is faster.", "show", " yards")
+  add("checkbutton", "move", "Tail physics", "Tails swing, hang and curl up with the body. Off leaves a simple sway, which is faster.", "show")
+  add("slider", "moverange", "Physics distance", "Tails further from the camera only sway. Lower is faster.", "move", " yards")
+  add("checkbutton", "minimap", "Minimap button", "Show the tail button on the minimap. /tails always works.")
+  add("checkbutton", "sheet", "Character sheet button", "Show the tail button on your character sheet.")
+  T.page = page
+  table.insert(GameOptions, page)
+  if OptionsFrame_UpdateCategories then OptionsFrame_UpdateCategories() end
+end
+
+local w = CreateFrame("Frame")
+T.watch = w
+w:RegisterEvent("RAID_ROSTER_UPDATE") w:RegisterEvent("PLAYER_ENTERING_WORLD")
+w:SetScript("OnEvent", function() T.Apply() end)
+T.Apply()
+T.SetButtonIcon(T.Saved() or OwOTailsDefaults[UnitName("player")] or "0")

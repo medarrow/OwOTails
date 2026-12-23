@@ -1,0 +1,209 @@
+// The tail's own physics. No client code in here, so tests\simtest.cpp can run it offline.
+//
+// The tail is a chain of points in world space. Each point is pulled by a damped spring towards where the
+// animated pose puts it, slowed by the air, kept at its distance from the point before it, bent no further than
+// a limit, and pushed out of capsules (legs, hips) and the ground.
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+
+namespace tail {
+
+struct V3 { double x = 0, y = 0, z = 0; };
+inline V3 operator+(V3 a, V3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+inline V3 operator-(V3 a, V3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+inline V3 operator*(V3 a, double s) { return {a.x * s, a.y * s, a.z * s}; }
+inline double dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline V3 cross(V3 a, V3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+inline double len(V3 a) { return std::sqrt(dot(a, a)); }
+inline V3 lerp(V3 a, V3 b, double t) { return a + (b - a) * t; }
+inline V3 unit(V3 a, V3 other) { double l = len(a); return l > 1e-9 ? a * (1 / l) : other; }
+
+constexpr int kSeg = 10, kPts = kSeg + 1, kMaxCaps = 6;
+
+struct Capsule { V3 a, b; double r = 0; };
+
+struct Tuning {
+  double freqRoot = 1.7, freqTip = 0.95;   // Hz
+  double damping = 0.32;                   // 1 = no overshoot
+  double drag = 11, dragSpeed = 10;         // air: pull per yard/s, levelling off above dragSpeed
+  double bendRoot = 25, bendTip = 95;      // most a segment may turn away from the pose, degrees
+};
+
+struct Input {
+  V3 pose[kPts];            // the animated tail, world space
+  double r[kPts];           // the tail's radius at each point
+  Capsule cap[kMaxCaps];
+  int caps = 0;
+  bool ground = false;
+  double groundZ = 0;
+  V3 wind;                  // yards/s
+  Input() { for (double& q : r) q = .07; }
+};
+
+struct State {
+  bool init = false;
+  V3 x[kPts], v[kPts];
+  Input last;
+};
+
+inline V3 closest(const Capsule& c, V3 p) {
+  V3 d = c.b - c.a; double l = dot(d, d);
+  return c.a + d * (l > 1e-12 ? std::clamp(dot(p - c.a, d) / l, 0.0, 1.0) : 0.0);
+}
+
+// Turns `d` towards `ref` until they are at most `maxAng` apart (unit vectors).
+inline V3 limitAngle(V3 d, V3 ref, double maxAng) {
+  double c = std::clamp(dot(d, ref), -1.0, 1.0);
+  if (c >= std::cos(maxAng)) return d;
+  V3 side = d - ref * c; double l = len(side);
+  if (l < 1e-9) side = std::fabs(ref.z) < .9 ? cross(ref, {0, 0, 1}) : cross(ref, {1, 0, 0}), l = len(side);
+  return ref * std::cos(maxAng) + side * (std::sin(maxAng) / l);
+}
+
+// Moves the posed tail out of the body, backwards. Without this a pose that reaches into the body (a husky's curl, a leg
+// swinging back) keeps pulling the tail through it.
+inline void clearPose(Input& in, V3 back) {
+  V3 from = in.pose[0];
+  for (int i = 1; i < kPts; ++i) {
+    V3 seg = in.pose[i] - from, d = unit(seg, back); double L = len(seg); from = in.pose[i];
+    for (int n = 0; i > 1 && n < 3; ++n) {
+      V3 p = in.pose[i - 1] + d * L; bool hit = false;
+      for (int k = 0; k < in.caps; ++k) {
+        V3 o = p - closest(in.cap[k], p); double r = (in.cap[k].r + in.r[i]) * 1.01, b = dot(o, back), in2 = r * r - dot(o, o);
+        if (in2 > 0) p = p + back * (std::sqrt(b * b + in2) - b), hit = true;
+      }
+      if (!hit) break;
+      d = unit(p - in.pose[i - 1], d);
+    }
+    in.pose[i] = in.pose[i - 1] + d * L;
+  }
+}
+
+// Lays the posed tail on the ground, curled around the hips and whatever legs are in the way. For sitting and lying.
+// hips: middle of the hips. toward: where the legs are, seen from there. lying: the body is on its back, side or front.
+// side: 1 = around the right side, -1 = left. w: 0 = as posed, 1 = curled.
+inline void curl(Input& in, V3 hips, V3 across, V3 toward, bool lying, double side, double w) {
+  if (w <= 0) return;
+  double L[kPts], tail = 0; V3 dir[kPts], old = in.pose[0];
+  for (int i = 1; i < kPts; ++i) L[i] = len(in.pose[i] - in.pose[i - 1]), dir[i] = unit(in.pose[i] - in.pose[i - 1], {0, 0, -1}), tail = std::max(tail, in.r[i]);
+  // how far the body reaches from the hips in a direction, near the ground
+  auto reach = [&](double a, double r) {
+    double ux = std::cos(a), uy = std::sin(a), most = 0;
+    for (int k = 0; k < in.caps; ++k)
+      for (int n = 0; n <= 8; ++n) {
+        V3 q = lerp(in.cap[k].a, in.cap[k].b, n / 8.); double R = in.cap[k].r + r;
+        if (q.z - R > in.groundZ + 2 * r) continue;
+        double x = q.x - hips.x, y = q.y - hips.y, on = x * ux + y * uy, off = std::fabs(x * uy - y * ux);
+        if (off < R) most = std::max(most, on + std::sqrt(R * R - off * off));
+      }
+    return most;
+  };
+  double x = old.x - hips.x, y = old.y - hips.y, a, turn = -side; V3 p = old, last = dir[1];
+  if (lying) {   // out from under the body on one side, then along the legs
+    a = std::atan2(across.y * side, across.x * side);
+    turn = std::cos(a) * toward.y - std::sin(a) * toward.x > 0 ? 1 : -1;
+  } else a = std::hypot(x, y) > .3 * L[1] ? std::atan2(y, x) : std::atan2(-toward.y, -toward.x), turn = side;
+  double rho = std::max(.0, x * std::cos(a) + y * std::sin(a));
+  for (int i = 1; i < kPts; ++i) {
+    double dz = std::clamp(in.groundZ + in.r[i] * 1.05 - p.z, -.75 * L[i], .75 * L[i]), h = std::sqrt(L[i] * L[i] - dz * dz);
+    double ahead = turn * h * .7 / std::max(rho, L[i]);
+    double want = std::max(reach(a, in.r[i]), reach(a + ahead, in.r[i])) * 1.02, dr = std::clamp(want - rho, -.6 * h, .97 * h);
+    double b = a + turn * std::sqrt(h * h - dr * dr) / std::max(rho + dr, .5 * L[i]), q = rho + dr;
+    V3 to{hips.x + std::cos(b) * q, hips.y + std::sin(b) * q, p.z + dz};
+    V3 d = limitAngle(unit(to - p, last), last, .95);
+    double k = w * std::min(1., i / 2.);   // the first bit still leaves the body as it is posed
+    d = unit(lerp(dir[i], d, k), d);
+    p = p + d * L[i]; last = d; in.pose[i] = p;
+    x = p.x - hips.x; y = p.y - hips.y; rho = std::hypot(x, y); if (rho > .3 * L[i]) a = std::atan2(y, x);
+  }
+}
+
+inline void reset(State& s, const Input& in) {
+  for (int i = 0; i < kPts; ++i) s.x[i] = in.pose[i], s.v[i] = {};
+  s.last = in; s.init = true;
+}
+
+inline void substep(State& s, const Input& in, V3 rootVel, double h, const Tuning& t) {
+  constexpr double kPi = 3.14159265358979;
+  V3 old[kPts], free[kPts]; bool held[kPts] = {};   // free: the speed before constraints. held: something was in the way
+  for (int i = 0; i < kPts; ++i) old[i] = s.x[i];
+  s.x[0] = in.pose[0];
+  for (int i = 1; i < kPts; ++i) {
+    double f = (double)i / kSeg, w = 2 * kPi * (t.freqRoot + (t.freqTip - t.freqRoot) * f);
+    double air = t.drag * (.25 + .75 * f) / (1 + len(s.v[i] - in.wind) / t.dragSpeed);
+    // semi-implicit, so a long step can't blow it up
+    V3 push = (in.pose[i] - s.x[i]) * (w * w) + rootVel * (2 * t.damping * w);
+    s.v[i] = (s.v[i] + (push + in.wind * air) * h) * (1 / (1 + h * (2 * t.damping * w + air) + h * h * w * w));
+    s.x[i] = s.x[i] + s.v[i] * h; free[i] = s.v[i] - rootVel;
+  }
+  // Lengths, shared between both ends of a segment, so a pull at the tip reaches the root...
+  for (int it = 0; it < 10; ++it)
+    for (int n = 1; n < kPts; ++n) {
+      int i = it & 1 ? n : kPts - n;
+      V3 d = s.x[i] - s.x[i - 1]; double l = len(d), L = len(in.pose[i] - in.pose[i - 1]);
+      if (l < 1e-9) continue;
+      V3 fix = d * ((l - L) / l);
+      if (i == 1) s.x[1] = s.x[1] - fix; else s.x[i] = s.x[i] - fix * .5, s.x[i - 1] = s.x[i - 1] + fix * .5;
+    }
+  // ...then from the root out: collision, bend limits, and exact lengths.
+  for (int pass = 0; pass < 2; ++pass) {
+    V3 before, beforeRef;   // the segment before this one, as it is and as posed
+    for (int i = 1; i < kPts; ++i) {
+      double f = (double)i / kSeg;
+      V3 seg = in.pose[i] - in.pose[i - 1]; double L = len(seg); V3 ref = unit(seg, {0, 0, -1});
+      double most = (t.bendRoot + (t.bendTip - t.bendRoot) * f) * kPi / 180;
+      V3 d = limitAngle(unit(s.x[i] - s.x[i - 1], ref), ref, most);
+      // Out of the body, keeping the length. This may bend the tail further than it would by itself, but not fold it.
+      for (int n = 0; i > 1 && n < 3; ++n) {
+        V3 p = s.x[i - 1] + d * L; bool hit = false;
+        for (int k = 0; k < in.caps; ++k) {
+          V3 q = closest(in.cap[k], p), o = p - q; double r = in.cap[k].r + in.r[i], l = len(o);
+          if (l < r) p = q + unit(o, ref) * r, hit = true;
+        }
+        if (!hit) break;
+        held[i] = true;
+        d = limitAngle(unit(p - s.x[i - 1], d), ref, most + .6);
+      }
+      if (i > 1) d = limitAngle(d, before, std::acos(std::clamp(dot(ref, beforeRef), -1., 1.)) + .5);   // no crumpling
+      double low = in.groundZ + in.r[i] - s.x[i - 1].z;   // the ground wins over the bend limit
+      if (in.ground && d.z * L < low) {
+        double z = std::clamp(low / L, -1.0, 1.0), flat = std::hypot(d.x, d.y), k = std::sqrt(1 - z * z);
+        V3 away = flat > 1e-6 ? V3{d.x / flat, d.y / flat, 0} : unit({ref.x, ref.y, 0}, {1, 0, 0});
+        d = {away.x * k, away.y * k, z};
+      }
+      s.x[i] = s.x[i - 1] + d * L; before = d; beforeRef = ref;
+    }
+  }
+  s.v[0] = rootVel;
+  for (int i = 1; i < kPts; ++i) {
+    s.v[i] = (s.x[i] - old[i]) * (1 / h);
+    held[i] = held[i] || held[i - 1];
+    if (!held[i]) continue;
+    // being pushed aside must not fling the tail away
+    V3 rel = s.v[i] - rootVel; double now = len(rel), was = len(free[i]);
+    if (now > was) s.v[i] = rootVel + rel * (was / now);
+  }
+}
+
+inline void step(State& s, const Input& in, double dt, const Tuning& t) {
+  double jump = len(in.pose[0] - s.last.pose[0]);
+  // first frame, loading screen, teleport, or another model shape
+  if (!s.init || dt < 0 || dt > .25 || jump > 3 + 60 * dt) { reset(s, in); return; }
+  if (dt == 0) return;
+  int n = std::clamp((int)std::ceil(dt * 120), 1, 30); double h = dt / n;
+  V3 rootVel = (in.pose[0] - s.last.pose[0]) * (1 / dt);
+  bool caps = in.caps == s.last.caps;
+  for (int k = 1; k <= n; ++k) {
+    double f = (double)k / n; Input m = in;
+    for (int i = 0; i < kPts; ++i) m.pose[i] = lerp(s.last.pose[i], in.pose[i], f);
+    for (int i = 0; caps && i < in.caps; ++i) m.cap[i].a = lerp(s.last.cap[i].a, in.cap[i].a, f), m.cap[i].b = lerp(s.last.cap[i].b, in.cap[i].b, f);
+    substep(s, m, rootVel, h, t);
+  }
+  for (int i = 0; i < kPts; ++i)
+    if (!(len(s.x[i] - in.pose[0]) < 1e3)) { reset(s, in); return; }   // also catches NaN
+  s.last = in;
+}
+
+}  // namespace tail

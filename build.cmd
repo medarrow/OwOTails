@@ -1,0 +1,17 @@
+@echo off
+rem Builds build\OwOTails.dll (32-bit, like WoW.exe) with MSVC.
+setlocal
+call "D:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars32.bat" >nul || exit /b 1
+set ROOT=%~dp0
+if not exist "%ROOT%build" mkdir "%ROOT%build"
+pushd "%ROOT%build"
+rem An ID of its own for every build: shown in the menu and tester, checked by the tests (build\build_id.txt).
+for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyMMdd-HHmmss"') do set BUILD_ID=%%i
+rc /nologo /fo ui.res "%ROOT%src\ui\ui.rc" || (popd & exit /b 1)
+cl /nologo /O2 /MT /W3 /EHsc /std:c++17 /utf-8 /DBUILD_ID=\"%BUILD_ID%\" /LD /I"%ROOT%external\minhook\include" ^
+  "%ROOT%src\OwOTails.cpp" "%ROOT%external\minhook\src\buffer.c" "%ROOT%external\minhook\src\hook.c" ^
+  "%ROOT%external\minhook\src\trampoline.c" "%ROOT%external\minhook\src\hde\hde32.c" ui.res ^
+  /Fe:OwOTails.dll /link /NOLOGO user32.lib || (popd & exit /b 1)
+popd
+>"%ROOT%build\build_id.txt" echo %BUILD_ID%
+echo built "%ROOT%build\OwOTails.dll"

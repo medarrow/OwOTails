@@ -1,0 +1,4 @@
+PRESETS_LUA RCDATA "presets.lua"
+MENU_LUA RCDATA "menu.lua"
+OPTIONS_LUA RCDATA "options.lua"
+TESTER_LUA RCDATA "tester.lua"

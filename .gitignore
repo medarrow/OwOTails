@@ -1,0 +1,4 @@
+build/
+.scratch/
+plan.md
+__pycache__/
