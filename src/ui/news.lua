@@ -7,8 +7,9 @@ local PAGE = "https://github.com/medarrow/OwOTails/releases"
 
 -- newest first; the first one is this version
 T.news = {
-  {"0.6.0", {"Worgen! Turn into one with /worgen or on the new Worgen tab: nine furs, a tail in the same colour (or your own), and if you like you turn into one by yourself in combat. Guild members with this version see it too.",
-    "A slider for the backdrop of the full screens: fade it to see the game world behind your character."}},
+  {"0.6.0", {"Worgen! Turn into one with /worgen or on the new Worgen tab: the Cataclysm worgen in your own gear (needs extra files) or the ones from 2004 and Northrend, a tail in the same colour (or your own), and if you like you turn into one by yourself in combat. Guild members with this version see it too.",
+    "A slider for the backdrop of the full screens: fade it to see the game world behind your character.",
+    "Escape closes the menu, and asks first if there is something you haven't saved."}},
   {"0.5.1", {
     "Move the character in the preview: hold the right mouse button and drag, or Shift and the left one. It works at any zoom and in the close-ups of ears and collar.",
   }},

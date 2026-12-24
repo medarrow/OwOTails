@@ -22,7 +22,13 @@ T.poses = {{"Stand", 0, 0}, {"Walk", 4, 2.5}, {"Run", 5, 7}, {"Sneak", 119, 1.5}
 T.pose, T.tab = 1, 1
 T.tabs = {"Tail", "Ears", "Collar", "Habits", "Worgen"}
 T.wolfs = {"Yourself", "Worgen"}
-T.coats = {"Black", "Brown", "Grey", "Red", "White", "Brown (2004)", "Black (2004)", "White (2004)", "Grey (2004)"}      -- as in worgen.h
+-- The buttons on the Worgen tab, each with its furs: numbers of T.coats, from 0. A later kind of model is one more line here.
+T.eras = {{"2004", {5, 6, 7, 8, 0, 1, 2, 3, 4}, "The worgen from 2004, plain, and the ones from Northrend in armour of their own."},
+  {"Cataclysm", {9}, "Wears your own gear, with furs, faces, manes and ears to choose from. Needs extra files."}}
+T.coats = {"Black (Northrend)", "Brown (Northrend)", "Grey (Northrend)", "Red (Northrend)", "White (Northrend)", "Brown (2004)", "Black (2004)", "White (2004)", "Grey (2004)", "Cataclysm"}      -- as in worgen.h; the last one only with its files
+T.furnames = {{"Grey", "Brown", "Black", "White", "Dark brown", "Ghostly grey", "Ghostly violet", "Ghostly blue"},
+  {"Grey", "Light grey", "Cream", "Brown", "Dark brown", "Auburn", "Red", "Blue-black", "Black", "Ghostly white", "Ghostly moss", "Ghostly black"}}
+T.picks = {"wfur", "wface", "wmane", "wear", "wbeard"}      -- of the Cataclysm worgen; 0: like the character's own
 T.wolftails = {"Worgen tail", "My usual tail", "None"}
 T.shifts = {"No change", "Turn worgen"}
 T.collars = {"None", "Plain", "Studs", "Spikes"}
@@ -99,10 +105,16 @@ T.options = {
   {"slide", 15, "Width", "A thin band or a broad one.", function(v) return string.format("%d%%", 50 + v * 100 / 255 + .5) end, tab = 3},
   {"slide", 16, "Bell and tag", "How big the bell and the tag are.", function(v) return string.format("%d%%", 60 + v * 80 / 255 + .5) end, tab = 3},
   {"slide", 17, "Swing", "How freely the bell and the tag swing.", function(v) return string.format("%d%%", v * 100 / 255 + .5) end, tab = 3},
+  {"eras", "era", "Kind", "", tab = 5},
   {"choice", "wolf", "Form", "Turn into a worgen, and back. The guild sees it too, if they have this version of OwO Tails. /worgen does the same. Only looks: your race, spells and gear stay what they are.", tab = 5},
-  {"choice", "coat", "Fur", "Northrend worgen with their own armour, or the plain ones from 2004. Your own gear doesn't show on a worgen yet, apart from weapons.", tab = 5},
   {"choice", "wolftail", "Tail", "A worgen tail in the colour of the fur, the one from the Tail tab, or none. It is always there, also if your usual tail only shows in combat.", tab = 5},
   {"choice", "shift", "In combat", "Turn into a worgen when a fight starts, and back to the form above when it is over. The guild sees that too.", tab = 5},
+  {"choice", "coat", "Fur", "The ones from 2004 are plain, the Northrend ones come in armour of their own.", tab = 5, old = 1},
+  {"choice", "wfur", "Fur", "Like me: goes by your own skin colour. The ghostly ones are the death knights'.", tab = 5, cata = 1, same = 1},      -- same: in the line of the one before, only one of them shows
+  {"choice", "wface", "Face", "Like me: goes by your own face. Which faces there are depends on the fur.", tab = 5, cata = 1},
+  {"choice", "wmane", "Mane", "Like me: goes by your own hair style.", tab = 5, cata = 1},
+  {"choice", "wear", "Ears", "Like me: goes by your own hair colour, or earrings and the like.", tab = 5, cata = 1},
+  {"choice", "wbeard", "Beard", "Like me: goes by your own beard.", tab = 5, cata = 2},
 }
 
 -- ------------------------------------------------------------------------------------------------ the look
@@ -228,33 +240,67 @@ T.Watch("CharacterModelFrame") T.Watch("DressUpModel")
 function T.WatchInspect() T.Watch("InspectModelFrame", function() return InspectFrame and InspectFrame.unit or "target" end) end
 T.WatchInspect()      -- its window is an addon that loads when first used
 T.loads = T.loads or CreateFrame("Frame")
-T.loads:RegisterEvent("ADDON_LOADED")
-T.loads:SetScript("OnEvent", function() if arg1 == "Blizzard_InspectUI" then T.WatchInspect() end end)
+T.loads:RegisterEvent("ADDON_LOADED") T.loads:RegisterEvent("UNIT_MODEL_CHANGED")
+T.loads:SetScript("OnEvent", function()
+  if event == "ADDON_LOADED" then if arg1 == "Blizzard_InspectUI" then T.WatchInspect() end return end
+  -- The client puts a new body together a moment after the change: only then there is something to copy
+  if arg1 == "player" and T.shown and not T.posing then T.SetPose(T.pose) end
+end)
 
 -- ------------------------------------------------------------------------------------------------ worgen
+function T.HasCoat(i) return T.coats[i + 1] and (i < table.getn(T.coats) - 1 or T.cata) end
+-- What there is to choose from for this character's sex, and the faces for the chosen fur
+function T.PickLists()
+  local o = T.form
+  local have, furs, faces, calm, manes, ears, beards = OwOTailWorgen(o.wfur)
+  local function list(n, name) local l = {"Like me"} for i = 1, n or 0 do l[i + 1] = type(name) == "table" and name[i] or type(name) == "function" and name(i) or name .. " " .. i end return l end
+  local female = (beards or 0) < 2      -- the body on screen, whatever changed it
+  T.wfurs, T.wmanes, T.wears = list(furs, T.furnames[female and 2 or 1]), list(manes, "Mane"), list(ears, "Ears")
+  T.wfaces = list(faces, function(i) return "Face " .. i .. (i > calm and " (glowing)" or "") end)
+  T.wbeards = list(beards, function(i) return i == 1 and "None" or "Beard " .. i - 1 end)
+  T.hasbeard = (beards or 0) > 1
+  for _, k in ipairs(T.picks) do o[k] = math.mod(o[k], table.getn(T[k .. "s"])) end
+end
+function T.PickCode() local s = "" for _, k in ipairs(T.picks) do s = s .. "." .. (T.form[k] or 0) end return string.sub(s, 2) end
+-- 2004 or Cataclysm: the button, the furs behind it, and going to one (the fur you last had there, or the first)
+function T.Era(coat) for i, e in ipairs(T.eras) do for _, c in ipairs(e[2]) do if c == (coat or T.form.coat) then return i end end end return 1 end
+function T.HasEra(i) return T.HasCoat(T.eras[i][2][1]) end
+function T.SetEra(i)
+  local o, e = T.form, T.eras[i]
+  if not T.HasEra(i) then return UIErrorsFrame:AddMessage("The " .. e[1] .. " worgen needs extra files that aren't installed.", 1, .1, .1) end
+  T.eras[T.Era()].last = o.coat
+  o.coat = e.last or e[2][1]
+  if o.shift == 1 and o.wolf == 0 then T.peek = true else o.wolf = 1 end
+  T.SetPose(T.pose)
+end
+function T.Offered(opt) if opt.old then return T.form.coat ~= T.cata end return not opt.cata or T.cata and T.form.coat == T.cata and (opt.cata == 1 or T.hasbeard) end
 function T.LoadForm()
-  local _, _, wolf, coat, tail, shift = string.find(OwOTailLoad(T.Key() .. ".worgen") or "", "^([01]):(%d):([012]):([01])$")
-  T.form = {wolf = tonumber(wolf or 0), coat = tonumber(coat or 0), wolftail = tonumber(tail or 0), shift = tonumber(shift or 0)}
-  if not T.coats[T.form.coat + 1] then T.form.coat = 0 end
+  local _, _, wolf, coat, tail, shift, pick = string.find(OwOTailLoad(T.Key() .. ".worgen") or "", "^([01]):(%d):([012]):([01]):?([%d%.]*)$")
+  local _, _, a, b, c, d, e = string.find(pick or "", "^(%d+)%.(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+  T.cata = OwOTailWorgen(0) and table.getn(T.coats) - 1
+  T.form = {wolf = tonumber(wolf or 0), coat = tonumber(coat or T.cata or 0), wolftail = tonumber(tail or 0), shift = tonumber(shift or 0),
+    wfur = tonumber(a or 0), wface = tonumber(b or 0), wmane = tonumber(c or 0), wear = tonumber(d or 0), wbeard = tonumber(e or 0)}
+  if not T.HasCoat(T.form.coat) then T.form.coat = 0 end
+  T.PickLists()
 end
 T.LoadForm()
 -- On the Worgen tab the character is one right away; on the others you see what you are changing, as yourself.
 function T.IsWolf() return T.tab == 5 and (T.form.wolf == 1 or T.peek) end      -- peek: a look at the one you only are in combat
 function T.WearForm(quiet)
   local o, me = T.form, UnitName("player")
-  if T.shown then OwOTailForm(me, o.coat + 1, o.wolftail, T.IsWolf() and 1 or 0, 0, 1) else OwOTailForm(me, o.coat + 1, o.wolftail, o.wolf, o.shift, quiet and 1 or 0) end
+  if T.shown then OwOTailForm(me, o.coat + 1, o.wolftail, T.IsWolf() and 1 or 0, 0, 1, T.PickCode()) else OwOTailForm(me, o.coat + 1, o.wolftail, o.wolf, o.shift, quiet and 1 or 0, T.PickCode()) end
 end
 function T.SaveForm()
   local o = T.form
-  local c = o.wolf .. ":" .. o.coat .. ":" .. o.wolftail .. ":" .. o.shift
-  if c ~= (OwOTailLoad(T.Key() .. ".worgen") or "0:0:0:0") then OwOTailSave(T.Key() .. ".worgen", c) if T.sync then T.sync.ShareForm() end end
+  local c = o.wolf .. ":" .. o.coat .. ":" .. o.wolftail .. ":" .. o.shift .. (T.PickCode() ~= "0.0.0.0.0" and ":" .. T.PickCode() or "")
+  if c ~= (OwOTailLoad(T.Key() .. ".worgen") or "0:" .. (T.cata or 0) .. ":0:0") then OwOTailSave(T.Key() .. ".worgen", c) if T.sync then T.sync.ShareForm() end end
 end
 SLASH_OWOWORGEN1 = "/worgen"
 SlashCmdList["OWOWORGEN"] = function(m)
   m = string.lower(m or "")
   if T.shown then T.Close() end
   local coat
-  for i, n in ipairs(T.coats) do if m == string.lower(n) then coat = i - 1 end end
+  for i, n in ipairs(T.coats) do if (m == string.lower(n) or m .. " (northrend)" == string.lower(n)) and T.HasCoat(i - 1) then coat = i - 1 end end
   if m ~= "" and not coat then return DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: /worgen turns you into a worgen and back. /worgen black, brown, grey, red or white picks the fur. More on the Worgen tab of /tails.", .82, .55, .9) end
   T.form.wolf, T.form.coat = (coat or T.form.wolf == 0) and 1 or 0, coat or T.form.coat
   T.SaveForm() T.WearForm()
@@ -279,7 +325,7 @@ function T.Refresh()
   local f = T.shown
   if not f then return end
   local p = not T.off and T.PresetOf(T.Encode(T.look))
-  for i = 1, table.getn(f.rows) do local r = f.rows[i] r.Refresh() if (T.options[i].tab or 1) == T.tab then r:Show() else r:Hide() end end
+  for i = 1, table.getn(f.rows) do local r = f.rows[i] r.Refresh() if (T.options[i].tab or 1) == T.tab and T.Offered(T.options[i]) then r:Show() else r:Hide() end end
   for i = 1, table.getn(T.tabs) do if i == T.tab then f.tabs[i]:LockHighlight() else f.tabs[i]:UnlockHighlight() end end
   T.Label(f.poseButton, "Pose: " .. T.poses[T.pose][1])
   for i = 1, table.getn(f.icons) do
@@ -315,8 +361,14 @@ end
 function T.Step(opt, d)
   local kind, key, l = opt[1], opt[2], T.look
   if opt.tab == 5 then
-    local n, o = table.getn(T[key .. "s"]), T.form
-    o[key] = math.mod(o[key] + d + n, n)
+    if kind == "eras" then return T.SetEra(math.mod(T.Era() - 1 + d + table.getn(T.eras), table.getn(T.eras)) + 1) end
+    local list, o = T[key .. "s"], T.form
+    local n = table.getn(list)
+    if key == "coat" then      -- round the furs of this kind
+      list = T.eras[T.Era()][2] n = table.getn(list)
+      for i = 1, n do if list[i] == o.coat then o.coat = list[math.mod(i - 1 + d + n, n) + 1] break end end
+    else o[key] = math.mod(o[key] + d + n, n) end
+    if key == "wfur" then T.PickLists() end
     if key == "wolf" then T.peek = nil elseif key == "shift" then T.peek = o.shift == 1 elseif o.shift == 1 then T.peek = true else o.wolf = 1 end
     return T.SetPose(T.pose)
   end
@@ -655,9 +707,23 @@ function T.Accept()
   if T.sync then T.sync.Share(0) end
   T.Close()
 end
+-- Escape, for every layout: first closes a box that is open on top, then the menu; asks when there is something to lose.
+function T.Stamp() local o = T.form return (T.off and "0" or T.look.own .. T.Encode(T.look)) .. "|" .. o.wolf .. o.coat .. ":" .. o.wolftail .. o.shift .. T.PickCode() end
+function T.Escape()
+  for _, b in ipairs({T.codebox or false, T.soundbox or false, T.creditsframe or false, ColorPickerFrame or false, T.shown.list or false}) do if b and b:IsVisible() then return b:Hide() end end
+  if T.Stamp() == T.stamp then return T.Close() end
+  local p = StaticPopup_Show("OWOTAILS_UNSAVED")
+  if p then p = type(p) == "table" and p or getglobal(p) T.Front(p) end
+end
+StaticPopupDialogs["OWOTAILS_UNSAVED"] = {text = "Leave without saving your new look?", button1 = "Leave", button2 = "Keep editing", timeout = 0, whileDead = 1, hideOnEscape = 1, OnAccept = function() if T.shown then T.Close() end end}
+T.escape = CreateFrame("Frame", "OwOTailsEscape")      -- the game hides what is on its list when Escape is pressed
+T.escape:Hide()
+T.escape:SetScript("OnHide", function() if T.shown then T.escape:Show() T.Escape() end end)
+tinsert(UISpecialFrames, "OwOTailsEscape")
 function T.Close()
   local f = T.shown
   T.shown, T.dirty = nil, false
+  T.escape:Hide() StaticPopup_Hide("OWOTAILS_UNSAVED")
   T.Veil()
   if T.codebox then T.codebox:Hide() end if T.soundbox then T.soundbox:Hide() end if T.creditsframe then T.creditsframe:Hide() end
   if f then f:Hide() end
@@ -672,7 +738,7 @@ function T.SetPose(i)
   if p.mood then if f then OwOTailWag(f.model, p.mood, 4, 1) end return end
   T.pose = i
   if not f then return end
-  T.WearForm()      -- the picture is a copy of the character
+  T.posing = true T.WearForm() T.posing = nil      -- the picture is a copy of the character
   f.model:SetUnit("player")
   f.poseAt = GetTime()
   f.poseIn = .1       -- the model has to load before it can play anything
@@ -763,9 +829,20 @@ end
 
 -- One option. st: w, h, arrows ("glue", "book", "flat"), font, box = function(row) draws behind the label,
 -- side = label left and value right of the middle, slider = real sliders.
-function T.Row(p, opt, st)
+function T.Row(p, opt, st, bkind)
   local r = CreateFrame("Frame", nil, p)
   r:SetWidth(st.w) r:SetHeight(st.h)
+  if opt[1] == "eras" then      -- a button for each
+    local n, b = table.getn(T.eras), {}
+    for i, e in ipairs(T.eras) do
+      local j = i
+      b[i] = T.Button(r, e[1], st.w / n - 4, math.min(24, st.h), bkind, function() T.SetEra(j) end)
+      b[i]:SetPoint("LEFT", r, "LEFT", (i - 1) * st.w / n + 2, 0) T.Tip(b[i], e[1], e[3])
+    end
+    r.eras = b
+    r.Refresh = function() for i = 1, n do b[i]:SetAlpha(T.HasEra(i) and 1 or .45) if i == T.Era() then b[i]:LockHighlight() else b[i]:UnlockHighlight() end end end
+    return r
+  end
   local kind, key = opt[1], opt[2]
   local lock, x = not opt.tab and T.Padlock(r, opt), opt.tab and 0 or 16
   local prev, next = T.Arrow(r, -1, opt, st.arrows), T.Arrow(r, 1, opt, st.arrows)
@@ -842,8 +919,8 @@ function T.Rows(f, p, st, kind, place)
     b:SetWidth(w - 2) b:SetPoint("LEFT", bar, "LEFT", x, 0) x = x + w
   end
   for i = 1, table.getn(T.options) do
-    local r, t = T.Row(p, T.options[i], st), T.options[i].tab or 1
-    n[t] = n[t] + 1
+    local r, t = T.Row(p, T.options[i], st, kind), T.options[i].tab or 1
+    if not T.options[i].same then n[t] = n[t] + 1 end
     place(r, n[t])
     table.insert(f.rows, r)
   end
@@ -1057,7 +1134,6 @@ function T.New(name, full)
   f:SetScript("OnHide", function() if T.shown == this then T.Close() end end)
   local id = T.Text(f, "GameFontDisableSmall", "build " .. OwOTailBuild())
   id:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", full and 6 or 14, full and 3 or 9) id:SetAlpha(.6)
-  tinsert(UISpecialFrames, "OwOTails" .. name)   -- Escape
   return f
 end
 function T.Label(b, text) if b.label then b.label:SetText(text) else b:SetText(text) end end
@@ -1309,6 +1385,8 @@ function T.Open(style)
     T.look = T.Decode(code) or T.Decode(OwOTailsPresets[1].code)
     T.off = code == "0"
     T.look.own = saved and 1 or 0
+    T.PickLists()      -- the body may be another one than at login
+    T.stamp = T.Stamp()
   end
   if T.codebox then T.codebox:Hide() end if T.soundbox then T.soundbox:Hide() end if T.creditsframe then T.creditsframe:Hide() end
   T.shown = nil          -- switching layouts keeps the edits
@@ -1317,7 +1395,7 @@ function T.Open(style)
   OwOTailSave("style", style)
   T.shown = T.frames[style]
   T.Veil()
-  T.shown:Show()
+  T.shown:Show() T.escape:Show()
   T.Fade(T.shown)
   T.Face(T.shown, T.tab == 2 or T.tab == 3 or T.tab == 5)
   T.SetPose(T.pose)

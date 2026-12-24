@@ -18,7 +18,10 @@ one, and everybody who has the mod sees them.
   of a helmet. You can hide your character's own ears, and wear ears without a tail.
 - **Collars:** plain, with studs or with spikes, with a round bell or a cowbell and a name plate or a tag. Bell and tag swing as you
   move, the bell jingles, and you can write your own text on the plate, in eight fonts and finishes. They fit the neck of every race.
-- **Worgen:** `/worgen` or the Worgen tab turns you into one, in nine furs with a matching tail, and by itself in combat if you like. Guild members with the mod see it too. It uses models that Turtle WoW already has, and it is only a look.
+- **Worgen:** `/worgen` or the Worgen tab turns you into one, with a matching tail, and by itself in combat if you like. Guild
+  members with the mod see it too. There are four plain furs from 2004 and five from Northrend in armour of their own, with models
+  that Turtle WoW already has. The **Cataclysm** button is for a worgen that wears your own gear; its models are Blizzard's and not
+  included, so without them it stays grey, and a guildmate who has them shows up as the nearest Northrend one. It is only a look.
 - **Four screens** to pick from: 2004 character creation, modern, barbershop and a small window.
   The backdrop of the full screens can fade to show the game world.
   Drag to turn your character, right-drag (or Shift and drag) to move it, and use the wheel to zoom.

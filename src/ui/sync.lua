@@ -1,7 +1,7 @@
 -- OwOTails: tells the guild which tail you wear and learns theirs. Embedded in OwOTails.dll, run after options.lua.
 -- Hidden addon messages on the guild channel, prefix "OwOTails": a tail code or "none" is what the sender chose, "0" that they didn't
 -- (they have the automatic tail, which every client works out by itself), "?" asks
--- everybody for theirs, "!wag" is /wag, "!v0.5.0" a version, "!w1:2:0:1" the sender's worgen form (now, fur, tail, in combat), "?n" and "!n" ask for and tell what's new in it (news.lua). Nothing else is sent, and nobody can set another player's tail: the server names the sender.
+-- everybody for theirs, "!wag" is /wag, "!v0.5.0" a version, "!w1:2:0:1" the sender's worgen form (now, fur, tail, in combat; for the Cataclysm one also ":0.3.0.0.0", its fur, face, mane, ears and beard), "?n" and "!n" ask for and tell what's new in it (news.lua). Nothing else is sent, and nobody can set another player's tail: the server names the sender.
 local T = OwOTails
 local S = T.sync or CreateFrame("Frame")
 T.sync = S
@@ -25,7 +25,7 @@ function S.Wag()
   if IsInGuild() and now - (S.wagged or -100) >= 5 then S.wagged = now SendAddonMessage("OwOTails", "!wag", "GUILD") end
 end
 -- The worgen form: right away when it changes, but at most every 3 seconds, and to whoever asks. Nothing for those who never were one.
-function S.Form() local o = T.form return "!w" .. o.wolf .. ":" .. o.coat + 1 .. ":" .. o.wolftail .. ":" .. o.shift end
+function S.Form() local o = T.form return "!w" .. o.wolf .. ":" .. o.coat + 1 .. ":" .. o.wolftail .. ":" .. o.shift .. (o.coat == T.cata and ":" .. T.PickCode() or "") end
 function S.ShareForm() S.form = math.max(GetTime(), (S.formed or -100) + 3) end
 function S.Tick(now)
   if S.form and now >= S.form and not T.shown then S.form = nil if IsInGuild() then S.formed = now SendAddonMessage("OwOTails", S.Form(), "GUILD") end end
@@ -42,8 +42,8 @@ function S.Hear(prefix, text, channel, sender)
   S.has[sender] = true
   if text == "?" then return S.Share(1 + math.random() * 9) end
   if text == "!wag" then return OwOTailWag(sender, "wag", 5, 1) end
-  local _, _, on, fur, tail, fight = string.find(text, "^!w([01]):(%d+):([012]):([01])$")
-  if fur then return OwOTailForm(sender, tonumber(fur), tonumber(tail), tonumber(on), tonumber(fight)) end
+  local _, _, on, fur, tail, fight, pick = string.find(text, "^!w([01]):(%d+):([012]):([01]):?([%d%.]*)$")
+  if fur and (pick == "" or string.find(pick, "^%d%d?%.%d%d?%.%d%d?%.%d%d?%.%d%d?$")) then return OwOTailForm(sender, tonumber(fur), tonumber(tail), tonumber(on), tonumber(fight), 0, pick) end
   if string.sub(text, 1, 2) == "!v" then return S.HearVersion and S.HearVersion(string.sub(text, 3), sender) end
   if string.sub(text, 2, 2) == "n" and S.HearNotes then local c = string.sub(text, 1, 1) if c == "?" or c == "!" then return S.HearNotes(text, sender) end end
   if text == "0" and OwOTailsDefaults[sender] then return end
