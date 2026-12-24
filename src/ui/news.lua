@@ -7,6 +7,7 @@ local PAGE = "https://github.com/medarrow/OwOTails/releases"
 
 -- newest first; the first one is this version
 T.news = {
+  {"0.6.1", {"Fixed: the game closed with \"Invalid function pointer\" for everybody who doesn't also have a mod like SuperWoW or nampower."}},
   {"0.6.0", {"Worgen! Turn into one with /worgen or on the new Worgen tab: the Cataclysm worgen in your own gear (run OwOTails-Worgen.exe once to get it) or the ones from 2004 and Northrend, a tail in the same colour (or your own), and if you like you turn into one by yourself in combat. Guild members with this version see it too.",
     "A slider for the backdrop of the full screens: fade it to see the game world behind your character.",
     "Escape closes the menu, and asks first if there is something you haven't saved."}},

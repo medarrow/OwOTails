@@ -13,7 +13,7 @@
 // Some offsets come from VanillaHelpers (https://github.com/isfir/VanillaHelpers) and WeirdUtils. MIT license.
 
 #define NOMINMAX
-#define VERSION "0.6.0"      // the first entry in src/ui/news.lua must be the same
+#define VERSION "0.6.1"      // the first entry in src/ui/news.lua must be the same
 #include <windows.h>
 #include <share.h>
 
@@ -1451,6 +1451,12 @@ int __fastcall luaInfo(void* L) {
   return 1;
 }
 
+// The client ends itself with "Invalid function pointer" when Lua calls a function outside WoW.exe. SuperWoW, nampower and others switch
+// that off for everybody, but not everybody has them: ours are let through here, the rest goes on to the client or to them.
+typedef void(__fastcall* CheckFn)(uintptr_t function);
+CheckFn oCheck = nullptr; uintptr_t g_self = 0, g_selfEnd = 0;
+void __fastcall hkCheck(uintptr_t function) { if (function < g_self || function >= g_selfEnd) oCheck(function); }
+
 typedef void(__fastcall* LoadScriptsFn)();
 LoadScriptsFn oLoadScripts = nullptr;
 void __fastcall hkLoadScripts() {
@@ -1506,7 +1512,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
 #endif
   g_log = _fsopen(p, "w", _SH_DENYNO);
   unpack(module);
-  bool ok = MH_Initialize() == MH_OK && hook(0x714260, &hkAnimate, oAnimate) && hook(0x511BC0, &hkOnFrame, oOnFrame) && hook(0x490250, &hkLoadScripts, oLoadScripts) &&
+  g_self = reinterpret_cast<uintptr_t>(module); g_selfEnd = g_self + rd<uint32_t>(g_self + rd<uint32_t>(g_self + 0x3C) + 0x50);      // SizeOfImage
+  bool ok = MH_Initialize() == MH_OK && hook(0x42A320, &hkCheck, oCheck) && hook(0x714260, &hkAnimate, oAnimate) && hook(0x511BC0, &hkOnFrame, oOnFrame) && hook(0x490250, &hkLoadScripts, oLoadScripts) &&
             hook(0x647E60, &hkLocate, oLocate);
   findFmod();
   if (ok && rd<uint32_t>(0x71D6C0) == 0x83EC8B55 && !hook(0x71D6C0, &hkSkin, oSkin)) logf("own ears stay");
