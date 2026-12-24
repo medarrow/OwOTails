@@ -18,7 +18,7 @@
 
 namespace look {
 
-struct Shape { const char* file; float radius, tuft; };   // same order and radii as SHAPES in tools/make_tail.py
+struct Shape { const char* file; float radius, tuft; };
 // tuft: how much of the way from the middle to the edge of a collar is its standing out (0: no collars)
 constexpr Shape kShapes[] = {{"BigCat", .088f, .21f}, {"Cat", .042f, .25f}, {"Fox", .115f, .35f}, {"Wolf", .09f, .37f}, {"Curl", .08f, .33f},
                              {"Squirrel", .125f, .30f}, {"Rat", .026f, 0}, {"Lizard", .088f, 0}, {"Bunny", .078f, .20f}, {"Deer", .048f, .30f}, {"Scorpion", .09f, 0}};

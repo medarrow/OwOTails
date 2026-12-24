@@ -1,4 +1,4 @@
-// Made by tools/make_auto.py from the game's textures. Do not edit.
+// Generated from the game's textures. Do not edit.
 #pragma once
 #include <cstdint>
 namespace look {

@@ -2,3 +2,10 @@ build/
 .scratch/
 plan.md
 __pycache__/
+
+# development tools, kept local
+/tests/
+/tools/
+/deploy.cmd
+/package.cmd
+/src/ui/tester.lua

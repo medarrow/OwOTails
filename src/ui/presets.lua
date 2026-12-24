@@ -1,4 +1,4 @@
--- Made by tools/make_tail.py: edit PRESETS there.
+-- Generated. Do not edit.
 OwOTailsPresets = {
   {group = "Cats", name = "Snow leopard", code = "T1:04CEC8BEEEEBE434303274748080808010", icon = "Interface\\AddOns\\OwOTails\\icons\\Snowleopard", text = "Long, thick and warm enough to use as a blanket. Smoky rosettes turn into rings towards a dark tip."},
   {group = "Cats", name = "Black panther", code = "T1:0026242A3A37401010147C608080808010", icon = "Interface\\AddOns\\OwOTails\\icons\\Blackpanther", text = "Sleek and black as a moonless night in Stranglethorn."},

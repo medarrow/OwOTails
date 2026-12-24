@@ -402,7 +402,7 @@ std::string readFile(const std::string& path) {
   fclose(f); return s;
 }
 
-// Our files are inside the DLL (build.cmd puts build\data there). The client can only read them from disk, so at start
+// Our files are inside the DLL (build.cmd puts the assets folder there). The client can only read them from disk, so at start
 // the ones that are missing or different are written to our folder. coats.bin is used straight from the DLL.
 std::string resource(HMODULE m, const char* name, const char* type) {
   HRSRC r = FindResourceA(m, name, type); if (!r) return "";
@@ -598,7 +598,7 @@ void updateFrames() {
 }
 int updateSafe(bool units) { __try { if (units) update(); updateFrames(); return 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return 1; } }
 
-// The menu and the tester: Lua embedded as resources, run once per Lua state, when the game world is up.
+// The menu: Lua embedded as resources, run once per Lua state, when the game world is up.
 void runUi() {
   g_uiRun = true;
   HMODULE self = nullptr;
@@ -774,7 +774,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
   InitializeCriticalSection(&g_cs);
   char p[MAX_PATH]; GetModuleFileNameA(module, p, MAX_PATH);
   if (char* s = strrchr(p, '\\')) strcpy_s(s + 1, MAX_PATH - (s + 1 - p), "OwOTails.log");
-#ifdef OWO_RELEASE   // quiet, unless OwOTails.ini has log=1 under [debug]
+#ifndef OWO_DEV   // quiet, unless OwOTails.ini has log=1 under [debug]
   if (GetPrivateProfileIntA("debug", "log", 0, gamePath("OwOTails.ini").c_str()))
 #endif
   g_log = _fsopen(p, "w", _SH_DENYNO);

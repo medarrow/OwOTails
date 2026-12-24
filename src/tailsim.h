@@ -1,4 +1,4 @@
-// The tail's own physics. No client code in here, so tests\simtest.cpp can run it offline.
+// The tail's own physics. No client code in here, so it can also run offline.
 //
 // The tail is a chain of points in world space. Each point is pulled by a damped spring towards where the
 // animated pose puts it, slowed by the air, kept at its distance from the point before it, bent no further than
