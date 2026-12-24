@@ -4,7 +4,7 @@ local T = OwOTails
 
 -- ------------------------------------------------------------------------------------------------ settings
 -- key = {default, lowest, highest}; the last two only for sliders
-T.view = {show = {1}, others = {1}, move = {1}, inraid = {1}, hd = {0}, wag = {1}, autos = {1}, bell = {1}, bells = {0}, news = {1}, voices = {1}, paw = {1, 0, 2}, pawicon = {1, 1, 3}, most = {15, 1, 40}, range = {40, 10, 100}, moverange = {40, 10, 60}, minimap = {1}, sheet = {1}, angle = {232, 0, 360}}
+T.view = {worgen = {1}, show = {1}, others = {1}, move = {1}, inraid = {1}, hd = {0}, wag = {1}, autos = {1}, bell = {1}, bells = {0}, news = {1}, voices = {1}, paw = {1, 0, 2}, pawicon = {1, 1, 3}, most = {15, 1, 40}, range = {40, 10, 100}, moverange = {40, 10, 60}, minimap = {1}, sheet = {1}, angle = {232, 0, 360}}
 function T.Get(key)
   local d, v = T.view[key], tonumber(OwOTailLoad("view." .. key) or "")
   if not v then return d[1] end
@@ -18,7 +18,7 @@ end
 function T.Apply()
   local others = T.Get("others")
   if T.Get("inraid") == 0 and GetNumRaidMembers() > 0 then others = 0 end
-  OwOTailView(T.Get("show"), others, T.Get("most"), T.Get("range"), T.Get("moverange"), T.Get("hd"), T.Get("wag"), T.Get("autos"), T.Get("bell"), T.Get("bells"), T.Get("voices"))
+  OwOTailView(T.Get("show"), others, T.Get("most"), T.Get("range"), T.Get("moverange"), T.Get("hd"), T.Get("wag"), T.Get("autos"), T.Get("bell"), T.Get("bells"), T.Get("voices"), T.Get("worgen"))
   OwOTailPhysics(T.Get("move"))
   T.paw, T.pawicon = T.Get("paw"), T.Get("pawicon")
   if T.pawlook then T.pawlook:SetTexture("Interface\\AddOns\\OwOTails\\icons\\Paw" .. T.pawicon) end
@@ -137,6 +137,7 @@ if GameOptions then
   add("checkbutton", "move", "Tail physics", "Tails swing, hang and curl up with the body. Off leaves a simple sway, which is faster.", "show")
   add("slider", "moverange", "Physics distance", "Tails further from the camera only sway. Lower is faster.", "move", " yards")
   add("checkbutton", "autos", "Automatic tails", "Everybody in the OwO guild has a tail, also those who don't have OwO Tails. Off shows only the tails people chose themselves.", "others")
+  add("checkbutton", "worgen", "Show worgen", "Guild members who turned into a worgen look like one to you. Off shows them as themselves. Your own form is on the Worgen tab, or type /worgen.", "others")
   add("checkbutton", "wag", "Tails wag", "Tails wag now and then, and react to emotes. Off keeps everybody's tail calm for you.", "show")
   add("checkbutton", "bell", "My bell jingles", "The bell on your collar makes a sound when it swings.", "show")
   add("checkbutton", "bells", "Other bells jingle", "Hear the bells of other players near you, too.", "others")

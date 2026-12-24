@@ -13,7 +13,7 @@
 // Some offsets come from VanillaHelpers (https://github.com/isfir/VanillaHelpers) and WeirdUtils. MIT license.
 
 #define NOMINMAX
-#define VERSION "0.5.1"      // the first entry in src/ui/news.lua must be the same
+#define VERSION "0.6.0"      // the first entry in src/ui/news.lua must be the same
 #include <windows.h>
 #include <share.h>
 
@@ -172,10 +172,7 @@ bool isWorgen(const char* p) {
 }
 bool isPlayerBody(uintptr_t model) {
   const char* p = pathOf(model);
-#ifdef OWO_DEV   // trying tails on worgen
-  if (isWorgen(p)) return true;
-#endif
-  return !_strnicmp(p, "character\\", 10);
+  return !_strnicmp(p, "character\\", 10) || isWorgen(p);
 }
 
 uintptr_t findOurs(uintptr_t body, const char* kind) {
@@ -547,7 +544,7 @@ struct Collar {
 std::unordered_map<uintptr_t, Collar> g_collars;      // by collar model
 struct Rings { bool mine = true, others = false, voices = true; } g_rings;
 struct Said { DWORD at = 0; int what = 0; }; std::unordered_map<uint64_t, Said> g_said;      // who made which sound when
-struct Cue { std::string name; tail::V3 at; uint64_t guid; double full, most; bool flat; double loud = 1; int what = 0; };      // a sound to play: loud up to `full` yards, gone at `most`; it moves with guid; flat: in a window, not in the world
+struct Cue { std::string name; tail::V3 at; uint64_t guid; double full, most; bool flat; double loud = 1; int what = 0; DWORD from = 0; };      // a sound to play: loud up to `full` yards, gone at `most`; it moves with guid; from: not before then; flat: in a window, not in the world
 std::vector<Cue> g_cues; double g_shake = 0;           // g_shake: the bell's strongest shake, for tests
 
 const neck::Ring* neckOf(uintptr_t body, int height) {
@@ -1026,6 +1023,8 @@ void playCues() {      // on the main thread, every frame
   if (g_cues.empty()) return;
   EnterCriticalSection(&g_cs); std::vector<Cue> cues; cues.swap(g_cues); LeaveCriticalSection(&g_cs); if (!pActivePlayer()) return;
   for (Cue& c : cues) {
+    if (c.from && (int)(GetTickCount() - c.from) < 0) { EnterCriticalSection(&g_cs); g_cues.push_back(c); LeaveCriticalSection(&g_cs); continue; }
+    if (c.from) whereIs(c.guid, c.at);
     if (!g_fmod.ok) { pExecute(("PlaySoundFile('Interface\\\\AddOns\\\\OwOTails\\\\sounds\\\\" + c.name + ".wav')").c_str(), "OwOTails"); continue; }
     if (c.flat) for (size_t i = 0; i < g_playing.size(); ++i) if (g_playing[i].cue.flat) g_fmod.stop(g_playing[i].channel), g_playing.erase(g_playing.begin() + i--);      // one preview at a time
     if (setting("MasterSoundEffects", 1) == 0) continue;
@@ -1144,6 +1143,9 @@ const Look* lookOf(uint64_t g, uintptr_t u, uint64_t me) {
   return want && !g_all && !look::allowed(want->shape, want->pattern, pPlayerName(u, 0)) ? nullptr : want;
 }
 
+bool nearby(uintptr_t a, uintptr_t b) { double d2 = 0; for (int k = 0; k < 3; ++k) { double d = rd<float>(a + UnitPos + k * 4) - rd<float>(b + UnitPos + k * 4); d2 += d * d; } return d2 < 60 * 60; }
+#include "worgen.h"
+
 void update() {
   if (!pActivePlayer()) return;
   uint64_t me = pActivePlayer(); uintptr_t self = pObjectPtr(kPlayer, nullptr, me, 0);
@@ -1155,9 +1157,10 @@ void update() {
   for (uint64_t g : guids) {
     uintptr_t u = pObjectPtr(kPlayer, nullptr, g, 0);
     if (!valid(u)) continue;
+    const bool wolf = worgen::shift(u);
     uintptr_t body = rd<uintptr_t>(u + UnitModel);
     if (!valid(body) || !rd<uint32_t>(body + MLoaded)) continue;
-    const Look* want = lookOf(g, u, me);
+    const Look* want = lookOf(g, u, me); worgen::Seen& changed = worgen::seen[g]; if (changed.puff && g_view.show && (g == me || !valid(self) || nearby(u, self))) worgen::puff(g, u, changed.puff == 1, want); changed.puff = 0; if (wolf) want = worgen::dress(g, u, want);
     uintptr_t fields = rd<uintptr_t>(u + UnitFields);   // health: the dead don't curl up
     bool dead = valid(fields) && rd<int>(fields + 0x58) <= 0;
     bool out = !want || !want->when || g_combat > 0 || (g_combat < 0 && valid(fields) && rd<uint32_t>(fields + 0xB8) & 0x80000);   // unit flag: in combat
@@ -1300,7 +1303,20 @@ int __fastcall luaSound(void* L) {
 int __fastcall luaLook(void* L) {
   std::string who = str(L, 1); uint64_t me = pActivePlayer(), g = who == "player" ? me : pGuidFromName(who.c_str());
   uintptr_t u = g ? pObjectPtr(kPlayer, nullptr, g, 0) : 0; const Look* l = valid(u) && g_view.show && (g == me || g_view.others) ? lookOf(g, u, me) : nullptr;
+  if (valid(u) && worgen::isRow(rd<uintptr_t>(u + worgen::UnitRow))) l = worgen::dress(g, u, l);
   pPushString(L, l ? look::encode(*l).c_str() : "0"); return 1;
+}
+// OwOTailForm(name [, fur, tail, 1: always a worgen, 1: in combat [, 1: without the cloud]]): how this player looks as a worgen, and when; returns fur, tail, whether they are shown as one, and how many clouds there were
+int __fastcall luaForm(void* L) {
+  std::string who = str(L, 1); if (who.empty()) return 0;
+  if (pIsNumber(L, 2)) {
+    int fur = (int)pToNumber(L, 2), tail = pIsNumber(L, 3) ? (int)pToNumber(L, 3) : 0;
+    bool on = pIsNumber(L, 4) && pToNumber(L, 4) != 0, fight = pIsNumber(L, 5) && pToNumber(L, 5) != 0;
+    if (fur > 0 && fur < worgen::kCount && tail >= 0 && tail < 3 && (on || fight)) worgen::forms[who] = {fur, tail, on, fight}; else worgen::forms.erase(who);
+  }
+  uint64_t g = playerNamed(who.c_str()); uintptr_t u = g ? pObjectPtr(kPlayer, nullptr, g, 0) : 0; worgen::quiet = pIsNumber(L, 6) && pToNumber(L, 6) != 0; if (valid(u)) worgen::shift(u); worgen::quiet = false; auto it = worgen::forms.find(who);
+  pPushNumber(L, it == worgen::forms.end() ? 0 : it->second.fur); pPushNumber(L, it == worgen::forms.end() ? 0 : it->second.tail);
+  pPushNumber(L, valid(u) && worgen::isRow(rd<uintptr_t>(u + worgen::UnitRow))); pPushNumber(L, worgen::puffs); return 4;
 }
 // OwOTailWag(modelFrame | unit | name, "wag" | "flick" | "puff" | "droop" | "none", seconds, strength 0-1), or (unit | name, "purr" | "meow" | "bark" | "pant" | "howl" [, "say" | "yell"])
 int __fastcall luaWag(void* L) {
@@ -1355,6 +1371,7 @@ int __fastcall luaView(void* L) {
   for (int i = 1; i <= 5; ++i) if (!pIsNumber(L, i)) return 0;
   g_view = {pToNumber(L, 1) != 0, pToNumber(L, 2) != 0, (int)pToNumber(L, 3), pToNumber(L, 4), pToNumber(L, 5), pIsNumber(L, 6) && pToNumber(L, 6) != 0, !pIsNumber(L, 7) || pToNumber(L, 7) != 0, !pIsNumber(L, 8) || pToNumber(L, 8) != 0};
   g_rings = {!pIsNumber(L, 9) || pToNumber(L, 9) != 0, pIsNumber(L, 10) && pToNumber(L, 10) != 0, !pIsNumber(L, 11) || pToNumber(L, 11) != 0};
+  worgen::shown = !pIsNumber(L, 12) || pToNumber(L, 12) != 0;
   return 0;
 }
 // OwOTailPaw(1-3 | 0): that paw as the cursor for as long as the mouse stays over the player it is over now
@@ -1425,6 +1442,7 @@ void __fastcall hkLoadScripts() {
   pRegister("OwOTailBuild", reinterpret_cast<uintptr_t>(&luaBuild));
   pRegister("OwOTailVersion", reinterpret_cast<uintptr_t>(&luaVersion));
   pRegister("OwOTailGuild", reinterpret_cast<uintptr_t>(&luaGuild));
+  pRegister("OwOTailForm", reinterpret_cast<uintptr_t>(&luaForm));
   pRegister("OwOTailWag", reinterpret_cast<uintptr_t>(&luaWag));
 #ifdef OWO_DEV
   pRegister("OwOTailRecord", reinterpret_cast<uintptr_t>(&luaRecord));
@@ -1460,6 +1478,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
   if (ok && rd<uint32_t>(0x71D6C0) == 0x83EC8B55 && !hook(0x71D6C0, &hkSkin, oSkin)) logf("own ears stay");
   if (ok && rd<uint32_t>(0x49DBE0) == 0x83EC8B55 && !hook(0x49DBE0, &hkEmote, oEmote)) logf("no emotes");
   if (ok && rd<uint32_t>(0x523C20) == 0x2C2C0D39 && !hook(0x523C20, &hkCursorMode, oCursorMode)) logf("no paw cursor");
+  auto mine = [](uintptr_t at, uint32_t is) { return rd<uint32_t>(at) == is || rd<uint8_t>(at) == 0xE9; };      // or another DLL, like TrueOrb, was here first
+  if (!ok || !mine(worgen::kUpdate, 0xF18B5756) || !mine(worgen::kPath, 0x0110818B) || !(hook(worgen::kPath, &worgen::hkPath, worgen::oPath) && hook(worgen::kUpdate, &worgen::hkUpdate, worgen::oUpdate))) logf("no worgen");
   srand(GetTickCount());
   logf("OwOTails " VERSION " build " BUILD_ID ": hooks %s", ok ? "ok" : "FAILED");
   return TRUE;

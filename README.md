@@ -18,7 +18,9 @@ one, and everybody who has the mod sees them.
   of a helmet. You can hide your character's own ears, and wear ears without a tail.
 - **Collars:** plain, with studs or with spikes, with a round bell or a cowbell and a name plate or a tag. Bell and tag swing as you
   move, the bell jingles, and you can write your own text on the plate, in eight fonts and finishes. They fit the neck of every race.
+- **Worgen:** `/worgen` or the Worgen tab turns you into one, in nine furs with a matching tail, and by itself in combat if you like. Guild members with the mod see it too. It uses models that Turtle WoW already has, and it is only a look.
 - **Four screens** to pick from: 2004 character creation, modern, barbershop and a small window.
+  The backdrop of the full screens can fade to show the game world.
   Drag to turn your character, right-drag (or Shift and drag) to move it, and use the wheel to zoom.
 - **Match colours** gives the tail your character's own colours, **Match shape** a kind of tail that suits your race and
   class. Small padlocks keep a line as it is when you press either of them or **Randomize**. **Tail code** lets you copy your design or paste a

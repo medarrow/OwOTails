@@ -20,7 +20,11 @@ T.poses = {{"Stand", 0, 0}, {"Walk", 4, 2.5}, {"Run", 5, 7}, {"Sneak", 119, 1.5}
   {"Shy", 83, 0, "droop"}, {"Cry", 77, 0, "droop"}, {"Beg", 79, 0, "droop"}, {"Roar", 74, 0, "puff"}, {"Flex", 82, 0}, {"Chicken", 78, 0}, {"Fight", 17, 0}, {"Cast", 54, 0}, {"Fish", 134, 0},
   {"Wag tail", mood = "wag"}, {"Puff up", mood = "puff"}, {"Droop", mood = "droop"}}
 T.pose, T.tab = 1, 1
-T.tabs = {"Tail", "Ears", "Collar", "Habits"}
+T.tabs = {"Tail", "Ears", "Collar", "Habits", "Worgen"}
+T.wolfs = {"Yourself", "Worgen"}
+T.coats = {"Black", "Brown", "Grey", "Red", "White", "Brown (2004)", "Black (2004)", "White (2004)", "Grey (2004)"}      -- as in worgen.h
+T.wolftails = {"Worgen tail", "My usual tail", "None"}
+T.shifts = {"No change", "Turn worgen"}
 T.collars = {"None", "Plain", "Studs", "Spikes"}
 T.bells = {"None", "Round bell", "Cowbell"}
 T.fonts = {"Playful", "Friz (game)", "Morpheus (game)", "Skurri (game)", "Classic", "Block", "Typewriter", "Handwritten"}
@@ -95,6 +99,10 @@ T.options = {
   {"slide", 15, "Width", "A thin band or a broad one.", function(v) return string.format("%d%%", 50 + v * 100 / 255 + .5) end, tab = 3},
   {"slide", 16, "Bell and tag", "How big the bell and the tag are.", function(v) return string.format("%d%%", 60 + v * 80 / 255 + .5) end, tab = 3},
   {"slide", 17, "Swing", "How freely the bell and the tag swing.", function(v) return string.format("%d%%", v * 100 / 255 + .5) end, tab = 3},
+  {"choice", "wolf", "Form", "Turn into a worgen, and back. The guild sees it too, if they have this version of OwO Tails. /worgen does the same. Only looks: your race, spells and gear stay what they are.", tab = 5},
+  {"choice", "coat", "Fur", "Northrend worgen with their own armour, or the plain ones from 2004. Your own gear doesn't show on a worgen yet, apart from weapons.", tab = 5},
+  {"choice", "wolftail", "Tail", "A worgen tail in the colour of the fur, the one from the Tail tab, or none. It is always there, also if your usual tail only shows in combat.", tab = 5},
+  {"choice", "shift", "In combat", "Turn into a worgen when a fight starts, and back to the form above when it is over. The guild sees that too.", tab = 5},
 }
 
 -- ------------------------------------------------------------------------------------------------ the look
@@ -223,6 +231,35 @@ T.loads = T.loads or CreateFrame("Frame")
 T.loads:RegisterEvent("ADDON_LOADED")
 T.loads:SetScript("OnEvent", function() if arg1 == "Blizzard_InspectUI" then T.WatchInspect() end end)
 
+-- ------------------------------------------------------------------------------------------------ worgen
+function T.LoadForm()
+  local _, _, wolf, coat, tail, shift = string.find(OwOTailLoad(T.Key() .. ".worgen") or "", "^([01]):(%d):([012]):([01])$")
+  T.form = {wolf = tonumber(wolf or 0), coat = tonumber(coat or 0), wolftail = tonumber(tail or 0), shift = tonumber(shift or 0)}
+  if not T.coats[T.form.coat + 1] then T.form.coat = 0 end
+end
+T.LoadForm()
+-- On the Worgen tab the character is one right away; on the others you see what you are changing, as yourself.
+function T.IsWolf() return T.tab == 5 and (T.form.wolf == 1 or T.peek) end      -- peek: a look at the one you only are in combat
+function T.WearForm(quiet)
+  local o, me = T.form, UnitName("player")
+  if T.shown then OwOTailForm(me, o.coat + 1, o.wolftail, T.IsWolf() and 1 or 0, 0, 1) else OwOTailForm(me, o.coat + 1, o.wolftail, o.wolf, o.shift, quiet and 1 or 0) end
+end
+function T.SaveForm()
+  local o = T.form
+  local c = o.wolf .. ":" .. o.coat .. ":" .. o.wolftail .. ":" .. o.shift
+  if c ~= (OwOTailLoad(T.Key() .. ".worgen") or "0:0:0:0") then OwOTailSave(T.Key() .. ".worgen", c) if T.sync then T.sync.ShareForm() end end
+end
+SLASH_OWOWORGEN1 = "/worgen"
+SlashCmdList["OWOWORGEN"] = function(m)
+  m = string.lower(m or "")
+  if T.shown then T.Close() end
+  local coat
+  for i, n in ipairs(T.coats) do if m == string.lower(n) then coat = i - 1 end end
+  if m ~= "" and not coat then return DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: /worgen turns you into a worgen and back. /worgen black, brown, grey, red or white picks the fur. More on the Worgen tab of /tails.", .82, .55, .9) end
+  T.form.wolf, T.form.coat = (coat or T.form.wolf == 0) and 1 or 0, coat or T.form.coat
+  T.SaveForm() T.WearForm()
+end
+
 -- ------------------------------------------------------------------------------------------------ editing
 function T.Changed(auto)   -- the look was edited; the DLL hears about it at most ten times a second
   T.look.own = auto and 0 or 1
@@ -234,8 +271,9 @@ function T.Push()
   local f = T.shown
   if not f then return end
   local code = T.off and "0" or T.Encode(T.look)
-  OwOTailFrame(f.model, code, T.poses[T.pose][3])
   OwOTail("player", code)
+  if T.IsWolf() then code = OwOTailLook("player") end      -- the tail for that form
+  OwOTailFrame(f.model, code, T.poses[T.pose][3])
 end
 function T.Refresh()
   local f = T.shown
@@ -276,6 +314,12 @@ function T.Use(code)   -- a species
 end
 function T.Step(opt, d)
   local kind, key, l = opt[1], opt[2], T.look
+  if opt.tab == 5 then
+    local n, o = table.getn(T[key .. "s"]), T.form
+    o[key] = math.mod(o[key] + d + n, n)
+    if key == "wolf" then T.peek = nil elseif key == "shift" then T.peek = o.shift == 1 elseif o.shift == 1 then T.peek = true else o.wolf = 1 end
+    return T.SetPose(T.pose)
+  end
   T.off = false
   if key == "own" then   -- back to the automatic one, or keep what is there
     if l.own == 0 then return T.Changed() end
@@ -607,16 +651,19 @@ end
 
 function T.Accept()
   OwOTailSave(T.Key() .. ".tail", T.off and "0" or T.look.own == 0 and "" or T.Encode(T.look))
+  T.SaveForm()
   if T.sync then T.sync.Share(0) end
   T.Close()
 end
 function T.Close()
   local f = T.shown
   T.shown, T.dirty = nil, false
+  T.Veil()
   if T.codebox then T.codebox:Hide() end if T.soundbox then T.soundbox:Hide() end if T.creditsframe then T.creditsframe:Hide() end
   if f then f:Hide() end
   if ColorPickerFrame then ColorPickerFrame:Hide() end
   for w, strata in pairs(T.lifted) do w:SetFrameStrata(strata) T.lifted[w] = nil end
+  T.peek = nil T.LoadForm() T.WearForm(true)
   T.Wear(T.Saved())
 end
 function T.SetPose(i)
@@ -625,6 +672,7 @@ function T.SetPose(i)
   if p.mood then if f then OwOTailWag(f.model, p.mood, 4, 1) end return end
   T.pose = i
   if not f then return end
+  T.WearForm()      -- the picture is a copy of the character
   f.model:SetUnit("player")
   f.poseAt = GetTime()
   f.poseIn = .1       -- the model has to load before it can play anything
@@ -637,9 +685,11 @@ function T.Face(f, on)   -- each layout has its own character: turn it only when
 end
 function T.SetTab(i)   -- the ears are looked at from the front
   local f = T.shown
-  T.Face(f, i == 2 or i == 3)
+  T.Face(f, i == 2 or i == 3 or i == 5)
+  local was = T.tab
   T.tab = i
   if f and f.model then T.Place(f) end
+  if f and (T.form.wolf == 1 or T.peek) and (was == 5) ~= (i == 5) then return T.SetPose(T.pose) end
   T.Refresh()
 end
 
@@ -738,7 +788,7 @@ function T.Row(p, opt, st)
     r.Refresh = function() sw:SetTexture(T.RGB(T.look.color[key])) if not st.side then value:SetText(opt[3]) end end
   elseif kind == "choice" then
     mid:SetScript("OnClick", function() T.Step(opt, 1) end)
-    r.Refresh = function() local n = T[key .. "s"][T.look[key] + 1] value:SetText(st.side and n or opt[3] .. ": " .. n) end
+    r.Refresh = function() local n = T[key .. "s"][(opt.tab == 5 and T.form or T.look)[key] + 1] value:SetText(st.side and n or opt[3] .. ": " .. n) end
   elseif kind == "text" then
     prev:Hide() next:Hide()
     mid:SetScript("OnClick", function() T.Step(opt, 1) end)
@@ -775,13 +825,21 @@ end
 
 -- The tabs and the options of all of them; place(frame, i) puts something in line i, 0 being the tabs.
 function T.Rows(f, p, st, kind, place)
-  local bar, n = CreateFrame("Frame", nil, p), {0, 0, 0, 0}
+  local bar, n = CreateFrame("Frame", nil, p), {0, 0, 0, 0, 0}
   bar:SetWidth(st.w) bar:SetHeight(24) place(bar, 0)
   f.tabs = {}
-  for i = 1, 4 do
+  local all, x = 0, 1      -- as wide as their words need, and the rest shared out
+  for i = 1, table.getn(T.tabs) do
     local t = i
-    f.tabs[i] = T.Button(bar, T.tabs[i], st.w / 4 - 2, 24, kind, function() PlaySound("igMainMenuOptionCheckBoxOn") T.SetTab(t) end)
-    f.tabs[i]:SetPoint("LEFT", bar, "LEFT", (i - 1) * st.w / 4 + 1, 0)
+    local b = T.Button(bar, T.tabs[i], 10, 24, kind, function() PlaySound("igMainMenuOptionCheckBoxOn") T.SetTab(t) end)
+    if st.w < 240 then if b.label then b.label:SetFontObject(GameFontNormalSmall) else b:SetTextFontObject(GameFontNormalSmall) b:SetHighlightFontObject(GameFontHighlightSmall) end end
+    f.tabs[i], b.need = b, b.label and b.label:GetStringWidth() or b:GetTextWidth()
+    all = all + b.need
+  end
+  for i = 1, table.getn(f.tabs) do
+    local b = f.tabs[i]
+    local w = b.need + (st.w - all) / table.getn(f.tabs)
+    b:SetWidth(w - 2) b:SetPoint("LEFT", bar, "LEFT", x, 0) x = x + w
   end
   for i = 1, table.getn(T.options) do
     local r, t = T.Row(p, T.options[i], st), T.options[i].tab or 1
@@ -950,6 +1008,39 @@ function T.Turner(f, p, d, tex)
   return b
 end
 
+-- How solid the backdrop is, 0 to 100, the same for the three full screens. Below 100 a full screen shows the game world, without the rest of the UI.
+T.solid = tonumber(OwOTailLoad("backdrop") or "") or 100
+T.veiled = T.veiled or {}
+function T.Veil(on)
+  if not on then for f, a in pairs(T.veiled) do f:SetAlpha(a) T.veiled[f] = nil end return end
+  for _, f in ipairs({UIParent:GetChildren()}) do
+    if f:IsShown() and not T.veiled[f] and f ~= T.shown and not T.lifted[f] and f ~= GameTooltip and f ~= ColorPickerFrame and f ~= UIErrorsFrame then T.veiled[f] = f:GetAlpha() f:SetAlpha(0) end
+  end
+end
+function T.Fade(f)
+  local a = math.max(0, math.min(100, T.solid)) / 100
+  if f.black then f.black:SetAlpha(a == 1 and 1 or 0) end
+  if f.scene then f.scene:SetAlpha(a) if a == 0 then f.scene:Hide() else f.scene:Show() end end
+  if f.Solid then f.Solid(a) end
+  if f.fade then f.fade.busy = true f.fade:SetValue(T.solid) f.fade.busy = nil end
+  T.Veil(f.black and a < 1)
+end
+function T.Fader(f, p)
+  local r = CreateFrame("Frame", nil, p)
+  r:SetWidth(170) r:SetHeight(20)
+  T.Text(r, "GameFontNormalSmall", "Backdrop"):SetPoint("LEFT", r, "LEFT", 0, 0)
+  local s = CreateFrame("Slider", nil, r)
+  f.fade = s
+  s:SetOrientation("HORIZONTAL") s:SetPoint("LEFT", r, "LEFT", 62, 0) s:SetPoint("RIGHT", r, "RIGHT", 0, 0) s:SetHeight(16)
+  s:SetBackdrop({bgFile = "Interface\\Buttons\\UI-SliderBar-Background", edgeFile = "Interface\\Buttons\\UI-SliderBar-Border", tile = true, tileSize = 8, edgeSize = 8, insets = {left = 3, right = 3, top = 6, bottom = 6}})
+  s:SetThumbTexture("Interface\\Buttons\\UI-SliderBar-Button-Horizontal")
+  s:SetMinMaxValues(0, 100) s:SetValueStep(1)
+  s:SetScript("OnValueChanged", function() if not this.busy then T.solid = this:GetValue() T.Fade(f) end end)
+  s:SetScript("OnMouseUp", function() OwOTailSave("backdrop", string.format("%d", T.solid)) end)
+  T.Tip(s, "Backdrop", "All the way to the left, you see the game world behind your character.")
+  return r
+end
+
 function T.New(name, full)
   -- the fullscreen ones have no parent: always 768 units high, like the login screens, whatever the UI scale
   local f = CreateFrame("Frame", "OwOTails" .. name, not full and UIParent or nil)
@@ -960,6 +1051,7 @@ function T.New(name, full)
   if full then
     f:SetScale(1) f:SetAllPoints(UIParent)
     local bg = T.Tex(f, "BACKGROUND", {0, 0, 0, 1})
+    f.black = bg
     bg:SetPoint("TOPLEFT", f, "TOPLEFT", -4, 4) bg:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", 4, -4)
   end
   f:SetScript("OnHide", function() if T.shown == this then T.Close() end end)
@@ -1083,6 +1175,7 @@ T.build.classic = function()
   T.StyleBar(s2, 150, 27, "glue", 0, true):SetPoint("TOP", s2, "TOP", 0, -134)
   local l = T.Turner(f, stage, -1) l:SetPoint("BOTTOM", f, "BOTTOM", -16, 14)
   T.Turner(f, stage, 1):SetPoint("LEFT", l, "RIGHT", -19, 0)
+  T.Fader(f, stage):SetPoint("BOTTOMLEFT", p, "BOTTOMRIGHT", 14, 0)
   local back = T.Button(stage, "Back", 130, 34, "glue", T.Close) back:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -50, 20)
   local ok = T.Button(stage, "Accept", 170, 40, "glue", T.Accept) ok:SetPoint("BOTTOM", back, "TOP", 0, 4)
   local none = T.Button(stage, "No tail", 130, 34, "glue", function() T.off = true T.Changed() end) none:SetPoint("BOTTOM", ok, "TOP", 0, 4)
@@ -1093,7 +1186,8 @@ end
 -- Modern: one tall panel on the right, sliders, thin gold lines
 T.build.modern = function()
   local f = T.New("Modern", true)
-  local shade = T.Tex(f, "BORDER", {1, 1, 1, 1}) shade:SetAllPoints(f) shade:SetGradientAlpha("VERTICAL", .03, .03, .05, 1, .13, .15, .2, 1)
+  local shade = T.Tex(f, "BORDER", {1, 1, 1, 1}) shade:SetAllPoints(f) 
+  f.Solid = function(a) shade:SetGradientAlpha("VERTICAL", .03, .03, .05, a, .13, .15, .2, a) end
   local stage = CreateFrame("Frame", nil, f) stage:SetAllPoints(f) T.Above(stage, f, 3)
   local m = T.Preview(f, stage)
   m:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -50) m:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -380, 70) f.zoom = -.75 T.Above(m, f, 2)
@@ -1123,6 +1217,7 @@ T.build.modern = function()
   T.Button(p, "Accept", 164, 34, "flat", T.Accept):SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 22)
   T.PoseBar(f, stage, 200, 28, "flat"):SetPoint("BOTTOM", f, "BOTTOM", -190, 26)
   T.StyleBar(stage, 96, 22, "flat", 6):SetPoint("TOPLEFT", f, "TOPLEFT", 20, -18)
+  T.Fader(f, stage):SetPoint("TOPLEFT", f, "TOPLEFT", 446, -19)
   return f
 end
 
@@ -1163,6 +1258,7 @@ T.build.barber = function()
   f.text:SetWidth(196) f.text:SetPoint("BOTTOM", q, "BOTTOM", 0, 78) f.text:SetHeight(64)
   T.PoseBar(f, stage, 200, 24, "panel"):SetPoint("BOTTOM", f, "BOTTOM", 0, 18)
   T.StyleBar(stage, 90, 22, "panel", 4):SetPoint("TOPLEFT", f, "TOPLEFT", 16, -14)
+  T.Fader(f, stage):SetPoint("TOPLEFT", f, "TOPLEFT", 20, -44)
   return f
 end
 
@@ -1179,7 +1275,8 @@ T.build.window = function()
   local x = CreateFrame("Button", nil, f, "UIPanelCloseButton") x:SetPoint("TOPRIGHT", f, "TOPRIGHT", -5, -5) x:SetScript("OnClick", T.Close)
   local INSET = {bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 16, insets = {left = 4, right = 4, top = 4, bottom = 4}}
   local v = CreateFrame("Frame", nil, f) v:SetWidth(320) v:SetHeight(330) v:SetPoint("TOPLEFT", f, "TOPLEFT", 22, -36)
-  v:SetBackdrop(INSET) v:SetBackdropColor(.05, .05, .08, 1) v:SetBackdropBorderColor(.5, .5, .5)
+  v:SetBackdrop(INSET) v:SetBackdropColor(.05, .05, .08, 1)
+  v:SetBackdropBorderColor(.5, .5, .5)
   local m = T.Preview(f, v) m:SetPoint("TOPLEFT", v, "TOPLEFT", 5, -5) m:SetPoint("BOTTOMRIGHT", v, "BOTTOMRIGHT", -5, 5) T.Above(m, v, 1)
   T.PoseBar(f, f, 200, 22, "panel"):SetPoint("TOP", v, "BOTTOM", 0, -4)
   for i = 1, table.getn(OwOTailsPresets) do
@@ -1219,8 +1316,10 @@ function T.Open(style)
   if not T.frames[style] then T.frames[style] = T.build[style]() end
   OwOTailSave("style", style)
   T.shown = T.frames[style]
+  T.Veil()
   T.shown:Show()
-  T.Face(T.shown, T.tab == 2 or T.tab == 3)
+  T.Fade(T.shown)
+  T.Face(T.shown, T.tab == 2 or T.tab == 3 or T.tab == 5)
   T.SetPose(T.pose)
 end
 
@@ -1263,3 +1362,4 @@ end
 
 for name, code in pairs(OwOTailsDefaults) do OwOTailDefault(name, code) end
 T.Wear(T.Saved())
+T.WearForm(true)
