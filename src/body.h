@@ -37,7 +37,8 @@ inline float toSegment(P3 p, P3 a, P3 b, float* where = nullptr) {
   return dist(p, {a.x + d.x * t, a.y + d.y * t, a.z + d.z * t});
 }
 
-inline Info read(uintptr_t h, uintptr_t skin, uintptr_t base) {
+// place: how high the tail starts, as a part of the waist's height
+inline Info read(uintptr_t h, uintptr_t skin, uintptr_t base, float place = .95f) {
   Info o;
   int nb = (int)at<uint32_t>(h + 0x34); uint32_t nv = at<uint32_t>(h + 0x44);
   uintptr_t bones = base + at<uint32_t>(h + 0x38), verts = base + at<uint32_t>(h + 0x48);
@@ -46,6 +47,15 @@ inline Info read(uintptr_t h, uintptr_t skin, uintptr_t base) {
   auto parent = [&](int i) { return (int)at<int16_t>(bones + i * 0x6C + 8); };
   int w = -1;
   for (int i = 0; i < nb && w < 0; ++i) if (at<int32_t>(bones + i * 0x6C) == 5) w = i;   // key bone 5
+  // Creatures may not name it: then the lowest bone in the middle that a left and a right leg hang from.
+  auto foot = [&](int top) { for (int i = top + 1; i < nb; ++i) if (pivot(i).z < .2f * pivot(top).z) for (int k = parent(i), n = 0; k >= 0 && k < nb && n < 32; k = parent(k), ++n) if (k == top) return true; return false; };
+  const bool named = w >= 0;   // else the 2004 worgen: its belt sits lower
+  if (!named) for (int i = 0; i < nb; ++i) {
+    P3 p = pivot(i); if (std::fabs(p.y) > .03f * p.z || p.z < .1f || (w >= 0 && p.z >= pivot(w).z)) continue;
+    bool side[2] = {};
+    for (int k = i + 1; k < nb; ++k) if (parent(k) == i && std::fabs(pivot(k).y) > .05f * p.z && foot(k)) side[pivot(k).y > 0] = true;
+    if (side[0] && side[1]) w = i;
+  }
   if (w < 0 || pivot(w).z < .1f) return o;
   const P3 wp = pivot(w); const float H = wp.z;
 
@@ -68,9 +78,10 @@ inline Info read(uintptr_t h, uintptr_t skin, uintptr_t base) {
   for (int i = 0; i < nb; ++i) { int key = at<int32_t>(bones + i * 0x6C), p = parent(i); o.arm[i] = (key >= 0 && key <= 3) || (p >= 0 && p < i && o.arm[p]); }
 
   // The tail starts on the back, a little below the waist.
-  float z0 = H * .95f, back = 1e9f;
+  float z0 = H * (named ? place : place - .03f), back = 1e9f;
   for (auto& v : body)
-    if (v.bare && std::fabs(v.p.y) < .08f * H && std::fabs(v.p.z - z0) < .08f * H) back = std::min(back, v.p.x);
+    if (v.bare && (named || v.bone <= w) && std::fabs(v.p.y) < .08f * H &&   // a creature's loincloth hangs on bones after the hip
+        std::fabs(v.p.z - z0) < .08f * H) back = std::min(back, v.p.x);
   if (back > 1e8f) back = wp.x - .12f * H;
   o.waist = w; o.anchor = {back + .035f * H, 0, z0}; o.size = .35f + .45f * H; o.ok = true;
 
@@ -153,6 +164,17 @@ inline std::vector<int> ownTail(uintptr_t h, uintptr_t skin, uintptr_t base) {
       if (b < nb && b != w && std::fabs(pivot(b).y) < .12f * H && pivot(b).x < wp.x - .1f * H && pivot(b).z < 1.2f * H) ++behind;
     }
     if (hi < 1.35f * H && lo < .75f * H && wide < .37f * H && behind * 3 > n) out.push_back((int)s);
+  }
+  return out;
+}
+// The male tauren has his tail six times, once for every length of cape. For each piece of ownTail: the piece of the cape
+// it belongs to, which is on when this tail should be; -1 always on, -2 never (a copy with nothing to go by).
+inline std::vector<int> tailTwins(uintptr_t skin, uintptr_t base, const std::vector<int>& tail) {
+  std::vector<int> out; uint32_t ns = at<uint32_t>(skin + 0x18); uintptr_t sub = base + at<uint32_t>(skin + 0x1C);
+  for (int t : tail) {
+    int id = at<uint16_t>(sub + t * 0x20), twin = id % 100 > 1 ? -2 : -1;
+    if (id) for (uint32_t s = 0; s < ns && s < 512; ++s) if (at<uint16_t>(sub + s * 0x20) == id && std::find(tail.begin(), tail.end(), (int)s) == tail.end()) { twin = (int)s; break; }
+    out.push_back(twin);
   }
   return out;
 }

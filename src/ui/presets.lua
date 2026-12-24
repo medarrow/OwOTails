@@ -10,6 +10,7 @@ OwOTailsPresets = {
   {group = "Dogs", name = "Grey wolf", code = "T1:3177736CC9C2B62E2C2A74748080808010", icon = "Interface\\AddOns\\OwOTails\\icons\\Greywolf", text = "Thick and straight, carried low until the hunt begins."},
   {group = "Dogs", name = "Loona", code = "T1:32B4B2BEF6F5FA55535FA0B280808CA010", icon = "Interface\\AddOns\\OwOTails\\icons\\Loona", text = "Big, bushy, silver and white. Will pretend not to be wagging it."},
   {group = "Dogs", name = "Husky", code = "T1:414A4C54F2F0EC22222674748080808010", icon = "Interface\\AddOns\\OwOTails\\icons\\Husky", text = "Curls proudly over the back. Comes with opinions."},
+  {group = "Dogs", name = "Worgen", code = "T1:B25C5F661E1C2012111474748080808010", icon = "Interface\\AddOns\\OwOTails\\icons\\Worgen", text = "Dark at the tip and always a little unkempt. Gilneas never quite brushes out."},
   {group = "Critters", name = "Squirrel", code = "T1:519A5A32E6CDB03A241874748080808010", icon = "Interface\\AddOns\\OwOTails\\icons\\Squirrel", text = "Nearly as big as the rest of the squirrel, and twice as fluffy."},
   {group = "Critters", name = "Red panda", code = "T1:25B4532AE0A0606E2E1A806C8080808010", icon = "Interface\\AddOns\\OwOTails\\icons\\Redpanda", text = "Soft rust and amber rings."},
   {group = "Critters", name = "Raccoon", code = "T1:358C8880B8B2A62A282886708080808010", icon = "Interface\\AddOns\\OwOTails\\icons\\Raccoon", text = "The mark of someone who has been in your bags."},
@@ -21,5 +22,6 @@ OwOTailsPresets = {
   {group = "Others", name = "Deer", code = "T1:919C6A40F6F0E64A302074748080808010", icon = "Interface\\AddOns\\OwOTails\\icons\\Deer", text = "Short, neat, and white underneath."},
   {group = "Others", name = "Tauren", code = "T1:627A56382E20182E201880BE8080808010", icon = "Interface\\AddOns\\OwOTails\\icons\\Tauren", text = "A rope with a dark tuft, for those who were not born with one."},
   {group = "Others", name = "Chimera", owner = "Notivy", code = "T1:A8EBDDAAA8323AF2F6FF80808080804611", icon = "Interface\\AddOns\\OwOTails\\icons\\Chimera", text = "It grew from the thread of Maexxna wound around her spine in Scholomance. It only comes out to fight."},
+  {group = "Cats", name = "Mishi", secret = true, code = "T1:09957B87D1C9CC552C3F9E808080808C10800976C80", icon = "Interface\\AddOns\\OwOTails\\icons\\Mishi", text = "Soft, spotted and easily distracted. Good girl."},
 }
 OwOTailsDefaults = {Lunyssa = "T1:32B4B2BEF6F5FA55535FA0B280808CA010", Alori = "T1:22C8602AF4EEE42A1C1474748080808010", Notivy = "T1:A8EBDDAAA8323AF2F6FF80808080804611"}

@@ -5,7 +5,7 @@
 // 1 curls around the right side, 2 the left; then when it shows, 1: 0 always, 1 in combat, 2 never (only the ears). 37 characters; without the
 // last one it always shows. Two more, 39, if the bushiness is not the usual 80. One more, 40, if it wags other than now and
 // then: 1 often, 2 only when somebody uses an emote, 3 never. Six more, 46, with ears: shape 1 (0 none), markings 1 (+4: the character's
-// own ears are hidden), size 2, spread 2.
+// own ears are hidden), size 2, spread 2. Eight more, 54, if the ears were moved: height, position (back to front), turn and tilt, 2 each.
 #pragma once
 
 #include <algorithm>
@@ -23,25 +23,28 @@ namespace look {
 struct Shape { const char* file; float radius, tuft; };
 // tuft: how much of the way from the middle to the edge of a collar is its standing out (0: no collars)
 constexpr Shape kShapes[] = {{"BigCat", .088f, .21f}, {"Cat", .042f, .25f}, {"Fox", .115f, .35f}, {"Wolf", .09f, .37f}, {"Curl", .08f, .33f},
-                             {"Squirrel", .125f, .30f}, {"Rat", .026f, 0}, {"Lizard", .088f, 0}, {"Bunny", .078f, .20f}, {"Deer", .048f, .30f}, {"Scorpion", .09f, 0}};
+                             {"Squirrel", .125f, .30f}, {"Rat", .026f, 0}, {"Lizard", .088f, 0}, {"Bunny", .078f, .20f}, {"Deer", .048f, .30f}, {"Scorpion", .09f, 0}, {"Worgen", .076f, .34f}};
 // Ears: where on the head (degrees from the top), which way they point, and how far they open sideways.
 struct Ear { const char* file; float place, point, yaw; };
-constexpr Ear kEars[] = {{"", 0, 0, 0}, {"Cat", 38, 24, 18}, {"Fox", 34, 20, 15}, {"Wolf", 38, 27, 20}, {"Bunny", 20, 8, 12}, {"Mouse", 46, 38, 8}, {"Floppy", 50, 42, 35}, {"Deer", 55, 62, 30}};
-constexpr int kEarCount = sizeof kEars / sizeof *kEars, kMarks = 3;
+constexpr Ear kEars[] = {{"", 0, 0, 0}, {"Cat", 38, 24, 18}, {"Fox", 34, 20, 15}, {"Wolf", 38, 27, 20}, {"Bunny", 20, 8, 12}, {"Mouse", 46, 38, 8}, {"Floppy", 50, 42, 35}, {"Deer", 55, 62, 30}, {"SnowLeopard", 48, 36, 14}, {"Mishi", 48, 36, 14}};
+constexpr int kMishiEar = 9;     // has cuffs, whose colours are at the bottom of its texture
+constexpr int kEarCount = sizeof kEars / sizeof *kEars, kMarks = 4;
 constexpr int kRests = 3;
 // How each shape wags: beats per second, degrees to each side, how much of it only the tip does.
-constexpr double kWag[][3] = {{.9, 26, .8}, {1.2, 26, .8}, {2.2, 28, .4}, {2.6, 30, .3}, {2.8, 22, .3}, {2.4, 12, .7}, {1.2, 24, .7}, {.8, 22, .6}, {5, 14, 0}, {4.5, 20, 0}, {.5, 12, .8}};
+constexpr double kWag[][3] = {{.9, 26, .8}, {1.2, 26, .8}, {2.2, 28, .4}, {2.6, 30, .3}, {2.8, 22, .3}, {2.4, 12, .7}, {1.2, 24, .7}, {.8, 22, .6}, {5, 14, 0}, {4.5, 20, 0}, {.5, 12, .8}, {2.2, 26, .5}};
 
 // Shapes and patterns made for one character. Nobody else can wear them.
 inline bool allowed(int shape, int pattern, const char* name) { return (shape != 10 && pattern != 8) || (name && !strcmp(name, "Notivy")); }
+// Does this model have tufts of fur that can stand out? All furry low-poly ones, and of the smooth ones only the worgen's.
+inline bool tufted(int shape, bool hd) { return kShapes[shape].tuft > 0 && (!hd || shape == 11); }
 inline bool bare(int shape) { return shape == 6 || shape == 7; }   // rat, lizard: skin instead of fur
-constexpr int kShapeCount = sizeof kShapes / sizeof *kShapes, kPatterns = 9;
+constexpr int kShapeCount = sizeof kShapes / sizeof *kShapes, kPatterns = 10;
 constexpr float kRange[6][2] = {{.5f, 1.6f}, {.5f, 1.6f}, {-.2f, .2f}, {-.15f, .15f}, {-45, 45}, {0, 1}};
 
 struct Look {
   int shape = 0, pattern = 4;
   uint32_t colour[3] = {0xCEC8BE, 0xEEEBE4, 0x343032};   // main, second, markings
-  int ear = 0, mark = 0, earSize = 128, earSpread = 128; // ear: 0 none; mark: 0 plain, 1 tipped, 2 edged
+  int ear = 0, mark = 0, earSize = 128, earSpread = 128, earMove[4] = {128, 128, 128, 128}; // earMove: height, position, turn, tilt; ear: 0 none; mark: 0 plain, 1 tipped, 2 edged, 3 spotted
   bool bare = false;                                     // without the character's own ears
   int rest = 1, when = 0, bushy = 128, wag = 0;          // bushy: 0 no tufts, 1-255 flat to wide open, 128 as drawn
   float v[6] = {1, 1, 0, 0, 0, .5f};                     // length, thickness, height, depth (yards), tilt (degrees), floppiness
@@ -49,8 +52,8 @@ struct Look {
 
 inline bool parse(const char* s, Look& o) {
   size_t n = s ? strlen(s) : 0;
-  if ((n != 36 && n != 37 && n != 39 && n != 40 && n != 46) || strncmp(s, "T1:", 3)) return false;
-  uint8_t d[43] = {};
+  if ((n != 36 && n != 37 && n != 39 && n != 40 && n != 46 && n != 54) || strncmp(s, "T1:", 3)) return false;
+  uint8_t d[51] = {};
   for (int i = 0; i < (int)n - 3; ++i) {
     char c = s[3 + i];
     if (c >= '0' && c <= '9') d[i] = c - '0'; else if (c >= 'A' && c <= 'F') d[i] = c - 'A' + 10; else if (c >= 'a' && c <= 'f') d[i] = c - 'a' + 10; else return false;
@@ -62,10 +65,11 @@ inline bool parse(const char* s, Look& o) {
   for (int i = 0; i < 6; ++i) l.v[i] = kRange[i][0] + (kRange[i][1] - kRange[i][0]) * (d[20 + i * 2] * 16 + d[21 + i * 2]) / 255;
   if (n >= 39) l.bushy = d[34] * 16 + d[35];
   if ((l.wag = d[36]) > 3) return false;
-  if (n == 46) {
+  if (n >= 46) {
     if ((l.ear = d[37]) >= kEarCount || (l.mark = d[38] & 3) >= kMarks || d[38] > 7) return false;
     l.bare = d[38] & 4;
     l.earSize = d[39] * 16 + d[40]; l.earSpread = d[41] * 16 + d[42];
+    if (n == 54) for (int i = 0; i < 4; ++i) l.earMove[i] = d[43 + i * 2] * 16 + d[44 + i * 2];
   }
   o = l; return true;
 }
@@ -85,7 +89,9 @@ inline std::string encode(const Look& l) {
   for (int i = 0; i < 6; ++i) n += snprintf(b + n, sizeof b - n, "%02X", (int)std::lround(std::clamp((l.v[i] - kRange[i][0]) / (kRange[i][1] - kRange[i][0]), 0.f, 1.f) * 255));
   n += snprintf(b + n, sizeof b - n, "%d%d", l.rest, l.when); if (l.bushy != 128 || l.wag || l.ear) n += snprintf(b + n, sizeof b - n, "%02X", l.bushy);
   if (l.wag || l.ear) n += snprintf(b + n, sizeof b - n, "%d", l.wag);
-  if (l.ear) snprintf(b + n, sizeof b - n, "%X%X%02X%02X", l.ear, l.mark + (l.bare ? 4 : 0), l.earSize, l.earSpread);
+  if (l.ear) n += snprintf(b + n, sizeof b - n, "%X%X%02X%02X", l.ear, l.mark + (l.bare ? 4 : 0), l.earSize, l.earSpread);
+  bool moved = false; for (int m : l.earMove) moved |= m != 128;
+  if (l.ear && moved) for (int m : l.earMove) n += snprintf(b + n, sizeof b - n, "%02X", m);
   return b;
 }
 
@@ -183,17 +189,24 @@ inline std::string makeBlp(const uint8_t* mask, const uint8_t* coat, const Look&
   return packBlp(px, kW, kH, alpha);
 }
 // The ears' texture: left half the outside, right half the inside, from the base (top) to the tip.
-inline std::string earKey(const Look& l) { char b[48]; snprintf(b, sizeof b, "ear2_%d_%06X_%06X_%06X", l.mark, l.colour[0], l.colour[1], l.mark ? l.colour[2] : 0); return b; }
+inline std::string earKey(const Look& l) { char b[48]; snprintf(b, sizeof b, "ear2_%s%d_%06X_%06X_%06X", l.ear == kMishiEar ? "m" : "", l.mark, l.colour[0], l.colour[1], l.mark ? l.colour[2] : 0); return b; }
 inline std::string earBlp(const uint8_t* coat, const Look& l) {
   std::vector<uint8_t> px(kW * kH * 3); uint32_t inner = mix(l.colour[1], 0xF0A8A0, .42);
   auto soft = [](double a, double b, double x) { x = std::clamp((x - a) / (b - a), 0., 1.); return x * x * (3 - 2 * x); };
   for (int y = 0; y < kH; ++y) for (int x = 0; x < kW; ++x) {
     int i = y * kW + x, h = kW / 2; bool inside = x >= h; double u = std::fabs((x % h + .5) / h * 2 - 1), t = (y + .5) / kH;
+    if (l.ear == kMishiEar && (t /= .85) > 1.01) {     // silver, red, blue, green
+      static const int k[4][3] = {{196, 198, 206}, {214, 58, 52}, {44, 124, 214}, {70, 176, 62}}; for (int c = 0; c < 3; ++c) px[i * 3 + c] = (uint8_t)k[x * 4 / kW][c]; continue;
+    }
     double fur = coat[i * 3 + 1] / 128., rough = (fur - .85) * .35, in = inside ? 1 - soft(.62, .80, u + rough) : 0; in *= 1 - soft(.80, .95, t + rough);
     double mark = l.mark == 1 ? soft(.60, .72, t + rough) : l.mark == 2 ? soft(.80, .92, std::max(u, t) + rough) : 0;
+    double rim = 0; if (l.mark == 3) {      // pale edges, and spots on the back
+      double s = (x % h + .5) / h * 2 - 1; auto spot = [&](double a, double b, double r) { return 1 - soft(r * .8, r * 1.2, std::hypot(s - a, (t - b) * 1.1) + rough * .4); };
+      rim = inside ? 1 : soft(.66, .80, std::max(u, t) + rough); if (!inside) mark = std::max({spot(.1, .24, .26), spot(-.22, .48, .12), spot(.2, .55, .09), spot(-.05, .64, .07)});
+    }
     double shade = fur * (1 - in) + (.92 + .12 * t) * (.86 + .2 * u) * in; if (!inside) shade *= .92 + .1 * t;
     for (int c = 0; c < 3; ++c) {
-      int s = 16 - c * 8; double v = (l.colour[0] >> s & 255) * (1 - in) + (inner >> s & 255) * in; v = v * (1 - mark) + (l.colour[2] >> s & 255) * mark;
+      int s = 16 - c * 8; double v = ((l.colour[0] >> s & 255) * (1 - rim) + (l.colour[1] >> s & 255) * rim) * (1 - in) + (inner >> s & 255) * in; v = v * (1 - mark) + (l.colour[2] >> s & 255) * mark;
       px[i * 3 + c] = (uint8_t)std::clamp(v * shade, 0., 255.);
     }
   }

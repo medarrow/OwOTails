@@ -4,6 +4,7 @@
 // model while it is being loaded: ears in the body become a piece of their own, and new pieces 701 close the holes below them.
 // What is split off keeps the number of its piece, so the client always shows it; Fix::own lists it, with the piece it belongs to
 // (goblins have several faces, each a whole head). The caps are in Fix::caps; under a helmet they show too, inside the small ears.
+// Tauren also get a patch over the hole that their own tail comes out of (Fix::patch). It is always there: their tail hides it.
 // Nobody looks different until those pieces are switched off. Works on view 0 of a version 256 model, in memory only.
 #include <algorithm>
 #include <array>
@@ -21,7 +22,7 @@
 
 namespace ownears {
 using body::at; using body::P3;
-struct Fix { std::vector<uint8_t> verts; std::vector<uint16_t> list, tris; std::vector<uint32_t> props; std::vector<uint8_t> subs, units; std::vector<std::array<int, 2>> own, caps; int ears = 0, cap = 0; };
+struct Fix { std::vector<uint8_t> verts; std::vector<uint16_t> list, tris; std::vector<uint32_t> props; std::vector<uint8_t> subs, units; std::vector<std::array<int, 2>> own, caps; int ears = 0, cap = 0, patch = 0; };
 typedef std::array<int, 3> Key;
 inline Key keyOf(P3 p) { return {(int)std::lround(p.x * 2500), (int)std::lround(p.y * 2500), (int)std::lround(p.z * 2500)}; }
 
@@ -225,6 +226,29 @@ inline std::unique_ptr<Fix> make(uintptr_t h, uintptr_t base, const char* path) 
     f->own.push_back({(int)(f->subs.size() / 0x20), (int)s}); if (!add(u16(s, 0), s, list, props, tris)) return nullptr;
   }
   for (const Piece& c : caps) if (f->caps.push_back({(int)(f->subs.size() / 0x20), (int)c.from}); !add(701, c.from, c.list, c.props, c.tris)) return nullptr;
+  // The hole under a tail of its own: the edges that tail shares with the body. Seen from behind, it keeps the body's own paint.
+  if (std::vector<int> tail = body::ownTail(h, skin, base); !tail.empty()) {
+    auto isTail = [&](int s) { return std::find(tail.begin(), tail.end(), s) != tail.end(); };
+    std::map<std::pair<Key, Key>, std::pair<uint32_t, uint32_t>> around;   // edge of the body -> list index of its end, piece
+    std::map<Key, std::pair<Key, std::pair<uint32_t, uint32_t>>> rim;
+    auto each = [&](uint32_t s, auto use) { for (int k = u16(s, 8); k + 2 < u16(s, 8) + u16(s, 0xA); k += 3) for (int j = 0; j < 3; ++j) { uint16_t a = f->tris[k + j], b = f->tris[k + (j + 1) % 3]; Key ka = keyOf(pos(a)), kb = keyOf(pos(b)); if (ka != kb) use(ka, kb, b); } };
+    for (int bare = 1; bare >= 0; --bare) for (uint32_t s = 0; s < ns; ++s) if (int id = u16(s, 0); !isTail(s) && (bare ? id == 0 : id == 1301 || id == 1801)) each(s, [&](Key a, Key b, uint16_t i) { around.insert({{a, b}, {i, s}}); });
+    for (int s : tail) each(s, [&](Key a, Key b, uint16_t) { auto e = around.find({b, a}); if (e != around.end()) rim.insert({a, {b, e->second}}); });
+    std::vector<uint32_t> loop, index; uint32_t piece = ns;
+    if (!rim.empty()) { Key first = rim.begin()->first, k = first; do { auto n = rim.find(k); if (n == rim.end() || loop.size() > 64) { loop.clear(); break; } loop.push_back(n->second.second.first); piece = std::min(piece, n->second.second.second); k = n->second.first; } while (k != first); }
+    if (int n = (int)loop.size(); n >= 3) {
+      std::vector<uint16_t> list, tris; std::vector<uint32_t> props; std::vector<P3> p;
+      for (int i = 0; i < n; ++i) { uint8_t v[0x30]; memcpy(v, &f->verts[f->list[loop[i]] * 0x30u], 0x30); p.push_back(pos(loop[i])); props.push_back(boneProps(loop[i], piece)); list.push_back((uint16_t)(f->verts.size() / 0x30)); f->verts.insert(f->verts.end(), v, v + 0x30); index.push_back(i); }
+      float turn = 0; for (int i = 0; i < n; ++i) turn += p[i].y * p[(i + 1) % n].z - p[(i + 1) % n].y * p[i].z;
+      auto area = [&](int a, int b, int d) { return ((p[b].y - p[a].y) * (p[d].z - p[a].z) - (p[d].y - p[a].y) * (p[b].z - p[a].z)) * (turn < 0 ? -1 : 1); };
+      while (index.size() >= 3) {      // corners off, the shortest cut first
+        int best = 0, m = (int)index.size(); float score = 1e9f;
+        for (int i = 0; i < m; ++i) { int a = index[(i + m - 1) % m], b = index[i], d = index[(i + 1) % m]; float y = p[a].y - p[d].y, z = p[a].z - p[d].z, v = y * y + z * z + (area(a, b, d) > 0 ? 0 : 100.f); if (v < score) score = v, best = i; }
+        tris.insert(tris.end(), {(uint16_t)index[(best + m - 1) % m], (uint16_t)index[best], (uint16_t)index[(best + 1) % m]}); index.erase(index.begin() + best);
+      }
+      if (!add(0, piece, list, props, tris)) return nullptr; f->patch = (int)tris.size() / 3;
+    }
+  }
   if (f->verts.size() / 0x30 > 65535) return nullptr;
   return f;
 }

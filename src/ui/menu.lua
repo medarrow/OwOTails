@@ -5,8 +5,8 @@ local T = {}
 OwOTails = T
 T.frames, T.build = {}, {}
 T.styles = {{"classic", "Classic"}, {"modern", "Modern"}, {"barber", "Barbershop"}, {"window", "Window"}}
-T.shapes = {"Big cat", "Cat", "Fox", "Wolf", "Curled", "Squirrel", "Rat", "Lizard", "Bunny", "Deer", "Scorpion"}
-T.patterns = {"Plain", "Soft belly", "Tipped", "Striped", "Rosettes", "Ringed", "Back stripe", "Patches", "Cracked bone"}
+T.shapes = {"Big cat", "Cat", "Fox", "Wolf", "Curled", "Squirrel", "Rat", "Lizard", "Bunny", "Deer", "Scorpion", "Worgen"}   -- false: not for this character
+T.patterns = {"Plain", "Soft belly", "Tipped", "Striped", "Rosettes", "Ringed", "Back stripe", "Patches", "Cracked bone", "Mishi"}
 -- Fur colours as 256 * (256 * red + green) + blue: Lua 5.0 has no hex numbers.
 T.palette = {16777215, 15920872, 15125936, 14263194, 13551806, 11842238, 9209984, 5591903, 3420210, 1841694, 3810328, 7029800,
   10115634, 13138483, 13131818, 14721120, 15782016, 11809322, 14708896, 9457856, 4219072, 4235456, 5151318, 10537040}
@@ -21,18 +21,21 @@ T.poses = {{"Stand", 0, 0}, {"Walk", 4, 2.5}, {"Run", 5, 7}, {"Sneak", 119, 1.5}
   {"Wag tail", mood = "wag"}, {"Puff up", mood = "puff"}, {"Droop", mood = "droop"}}
 T.pose, T.tab = 1, 1
 T.tabs = {"Tail", "Ears", "Habits"}
-T.ears = {"None", "Cat", "Fox", "Wolf", "Bunny", "Mouse", "Floppy", "Deer"}
-T.marks = {"Plain", "Tipped", "Edged"}
+T.ears = {"None", "Cat", "Fox", "Wolf", "Bunny", "Mouse", "Floppy", "Deer", "Snow leopard", "Mishi"}
+T.marks = {"Plain", "Tipped", "Edged", "Spotted"}
 T.bares = {"Keep", "Hide"}
 -- Tails made for one person: nobody else sees them here, can use their code or (in the DLL) wear them.
+-- And one set that is a secret: a character who knows the word (/tails <word>) can use it from then on. Everybody sees it on them.
 T.me = T.me or UnitName("player")
+function T.Key() return string.gsub(GetRealmName() .. "-" .. UnitName("player"), "[%c=%[%]]", "") end
+T.secret = OwOTailLoad(T.Key() .. ".secret") == "1"
 OwOTailsAllPresets = OwOTailsAllPresets or OwOTailsPresets
 function T.Personal()
   OwOTailsPresets = {}
-  for _, p in ipairs(OwOTailsAllPresets) do if not p.owner or p.owner == T.me then table.insert(OwOTailsPresets, p) end end
+  for _, p in ipairs(OwOTailsAllPresets) do if (not p.owner or p.owner == T.me) and (not p.secret or T.secret) then table.insert(OwOTailsPresets, p) end end
   local mine = T.me == "Notivy"
-  T.shapes[11], T.patterns[9] = mine and "Scorpion" or nil, mine and "Cracked bone" or nil
-  table.setn(T.shapes, mine and 11 or 10) table.setn(T.patterns, mine and 9 or 8)
+  T.shapes[11], T.patterns[9] = mine and "Scorpion", mine and "Cracked bone"
+  T.patterns[10], T.ears[10] = T.secret and "Mishi", T.secret and "Mishi"
 end
 T.Personal()
 -- kind, key, label, tooltip; tab: 1 unless said otherwise. Sliders are 0-255 in the code.
@@ -44,9 +47,9 @@ T.options = {
   {"color", 3, "Markings", "Spots, stripes and rings."},
   {"slide", 1, "Length", "How long the tail is.", function(v) return string.format("%d%%", 50 + v * 110 / 255 + .5) end},
   {"slide", 2, "Thickness", "How thick and fluffy it is.", function(v) return string.format("%d%%", 50 + v * 110 / 255 + .5) end},
-  {"slide", 7, "Bushiness", "How far the tufts of fur stand out. All the way down takes them off. Only for furry tails, and not for HD tails.", function(v)
+  {"slide", 7, "Bushiness", "How far the tufts of fur stand out. All the way down takes them off. Only for furry tails; of the HD tails, only the worgen one has tufts.", function(v)
     local s = T.look.shape
-    if s == 6 or s == 7 or s == 10 or (T.Get and T.Get("hd") == 1) then return "-" end
+    if s == 6 or s == 7 or s == 10 or (s ~= 11 and T.Get and T.Get("hd") == 1) then return "-" end
     return v == 0 and "Off" or string.format("%d%%", v * 100 / 128 + .5)
   end},
   {"slide", 3, "Height", "Higher or lower on the back.", function(v) return string.format("%+d", (v - 128) * 100 / 127) end},
@@ -65,20 +68,25 @@ T.options = {
   {"color", 3, "Markings", "Tips and edges. The tail has the same colour.", tab = 2},
   {"slide", 8, "Size", "How big the ears are.", function(v) return string.format("%d%%", 40 + v * 120 / 255 + .5) end, tab = 2},
   {"slide", 9, "Spread", "Close together on top, or out to the sides.", function(v) return string.format("%+d", (v - 128) * 100 / 127) end, tab = 2},
+  {"slide", 10, "Height", "Lower or higher on the head.", function(v) return string.format("%+d", (v - 128) * 100 / 127) end, tab = 2},
+  {"slide", 11, "Position", "Further back, or closer to the face.", function(v) return string.format("%+d", (v - 128) * 100 / 127) end, tab = 2},
+  {"slide", 12, "Turn", "Facing inwards and forwards, or out to the sides.", function(v) return string.format("%+d", (v - 128) * 90 / 127) end, tab = 2},
+  {"slide", 13, "Tilt", "Leaning back, or leaning forward.", function(v) return string.format("%+d", (v - 128) * 50 / 127) end, tab = 2},
 }
 
 -- ------------------------------------------------------------------------------------------------ the look
 function T.Decode(code)
-  if type(code) ~= "string" or (string.len(code) ~= 36 and string.len(code) ~= 37 and string.len(code) ~= 39 and string.len(code) ~= 40 and string.len(code) ~= 46) or string.sub(code, 1, 3) ~= "T1:" or string.find(code, "[^0-9A-Fa-f]", 4) then return end
+  if type(code) ~= "string" or (string.len(code) ~= 36 and string.len(code) ~= 37 and string.len(code) ~= 39 and string.len(code) ~= 40 and string.len(code) ~= 46 and string.len(code) ~= 54) or string.sub(code, 1, 3) ~= "T1:" or string.find(code, "[^0-9A-Fa-f]", 4) then return end
   local function h(a, n) return tonumber(string.sub(code, a, a + n - 1), 16) end
   local l = {shape = h(4, 1), pattern = h(5, 1), rest = h(36, 1), when = string.len(code) > 36 and h(37, 1) or 0, wag = string.len(code) >= 40 and h(40, 1) or 0, ear = 0, mark = 0, bare = 0, color = {}, slide = {}}
-  if l.shape >= table.getn(T.shapes) or l.pattern >= table.getn(T.patterns) or l.rest >= table.getn(T.rests) or l.when > 2 or l.wag > 3 then return end
-  l.slide[8], l.slide[9] = 128, 128
-  if string.len(code) == 46 then
+  if not T.shapes[l.shape + 1] or not T.patterns[l.pattern + 1] or l.rest >= table.getn(T.rests) or l.when > 2 or l.wag > 3 then return end
+  for i = 8, 13 do l.slide[i] = 128 end
+  if string.len(code) >= 46 then
+    if string.len(code) == 54 then for i = 10, 13 do l.slide[i] = h(27 + 2 * i, 2) end end
     l.ear, l.mark, l.slide[8], l.slide[9] = h(41, 1), h(42, 1), h(43, 2), h(45, 2)
     if l.mark > 7 then return end
     if l.mark > 3 then l.mark, l.bare = l.mark - 4, 1 end
-    if l.ear >= table.getn(T.ears) or l.mark >= table.getn(T.marks) then return end
+    if not T.ears[l.ear + 1] or l.mark >= table.getn(T.marks) then return end
   end
   for i = 1, 3 do l.color[i] = h(6 * i, 6) end
   for i = 1, 6 do l.slide[i] = h(22 + 2 * i, 2) end
@@ -86,13 +94,14 @@ function T.Decode(code)
   return l
 end
 function T.Encode(l)
+  local moved = ""
+  for i = 10, 13 do moved = moved .. string.format("%02X", l.slide[i]) end
   local s = string.format("T1:%X%X%06X%06X%06X", l.shape, l.pattern, l.color[1], l.color[2], l.color[3])
   for i = 1, 6 do s = s .. string.format("%02X", l.slide[i]) end
   return s .. l.rest .. l.when .. ((l.slide[7] ~= 128 or l.wag > 0 or l.ear > 0) and string.format("%02X", l.slide[7]) or "") .. ((l.wag > 0 or l.ear > 0) and l.wag or "")
-    .. (l.ear > 0 and string.format("%X%X%02X%02X", l.ear, l.mark + l.bare * 4, l.slide[8], l.slide[9]) or "")
+    .. (l.ear > 0 and string.format("%X%X%02X%02X", l.ear, l.mark + l.bare * 4, l.slide[8], l.slide[9]) .. (moved ~= "80808080" and moved or "") or "")
 end
 function T.RGB(n) return math.floor(n / 65536) / 255, math.mod(math.floor(n / 256), 256) / 255, math.mod(n, 256) / 255 end
-function T.Key() return string.gsub(GetRealmName() .. "-" .. UnitName("player"), "[%c=%[%]]", "") end
 function T.PresetOf(code)   -- resting, when, wagging and the ears are chosen apart from the species
   local function look(c) local b = string.sub(c, 38, 39) return string.sub(c, 1, 35) .. (b == "" and "80" or b) end
   for i = 1, table.getn(OwOTailsPresets) do if look(OwOTailsPresets[i].code) == look(code) then return OwOTailsPresets[i], i end end
@@ -171,12 +180,14 @@ end
 function T.Keep(old, new)   -- another tail, but the same habits and ears
   if not old then return end
   for _, k in ipairs({"rest", "wag", "ear", "mark", "bare"}) do new[k] = old[k] end
-  new.slide[8], new.slide[9], new.own = old.slide[8], old.slide[9], 1
+  for i = 8, 13 do new.slide[i] = old.slide[i] end
+  new.own = 1
 end
 function T.Use(code)   -- a species
   local old = T.look
   T.look = T.Decode(code)
   T.Keep(old, T.look)
+  if string.len(code) >= 46 then local l = T.Decode(code) T.look.ear, T.look.mark, T.look.bare = l.ear, l.mark, l.bare for i = 8, 13 do T.look.slide[i] = l.slide[i] end end   -- a set with ears
   T.off = false
   T.Changed()
 end
@@ -190,7 +201,8 @@ function T.Step(opt, d)
     T.look = T.Decode(code)
     return T.Changed(true)
   elseif kind == "choice" then
-    l[key] = math.mod(l[key] + d + table.getn(T[key .. "s"]), table.getn(T[key .. "s"]))
+    local list = T[key .. "s"]
+    repeat l[key] = math.mod(l[key] + d + table.getn(list), table.getn(list)) until list[l[key] + 1]
     if key == "wag" and T.shown then OwOTailWag(T.shown.model, l.wag < 3 and "wag" or "none", 3, .8) end
   elseif kind == "color" then
     local at = d > 0 and 0 or 1
@@ -205,7 +217,7 @@ function T.Random()
   local p = OwOTailsPresets[math.random(table.getn(OwOTailsPresets))]
   local l = T.Decode(p.code)
   T.Keep(T.look, l)
-  l.pattern = math.random(0, table.getn(T.patterns) - 1)
+  repeat l.pattern = math.random(0, table.getn(T.patterns) - 1) until T.patterns[l.pattern + 1]
   for i = 1, 3 do l.color[i] = T.palette[math.random(table.getn(T.palette))] end
   l.slide[1], l.slide[2], l.slide[7] = math.random(80, 170), math.random(90, 180), math.random(60, 220)
   T.look, T.off = l, false
@@ -687,7 +699,7 @@ T.build.modern = function()
   f.title = T.Text(p, "GameFontNormalHuge") f.title:SetPoint("TOPLEFT", p, "TOPLEFT", 24, -22)
   f.text = T.Text(p, "GameFontHighlightSmall") f.text:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -6) f.text:SetWidth(336) f.text:SetHeight(26) f.text:SetJustifyH("LEFT") f.text:SetJustifyV("TOP")
   for i = 1, table.getn(OwOTailsPresets) do
-    T.Icon(f, p, i, 44):SetPoint("TOPLEFT", p, "TOPLEFT", 24 + math.mod(i - 1, 7) * 48, -84 - math.floor((i - 1) / 7) * 48)
+    T.Icon(f, p, i, 38):SetPoint("TOPLEFT", p, "TOPLEFT", 24 + math.mod(i - 1, 8) * 42.5, -88 - math.floor((i - 1) / 8) * 46)
   end
   local function rule(y) local t = T.Tex(p, "ARTWORK", {.75, .6, .3, .35}, 336, 1) t:SetPoint("TOPLEFT", p, "TOPLEFT", 24, y) end
   local st = {w = 336, h = 27, arrows = "flat", font = "GameFontNormal", valuefont = "GameFontHighlight", side = true, labelw = 116,
@@ -766,7 +778,7 @@ T.build.window = function()
   local m = T.Preview(f, v) m:SetPoint("TOPLEFT", v, "TOPLEFT", 5, -5) m:SetPoint("BOTTOMRIGHT", v, "BOTTOMRIGHT", -5, 5) T.Above(m, v, 1)
   T.PoseBar(f, f, 200, 22, "panel"):SetPoint("TOP", v, "BOTTOM", 0, -4)
   for i = 1, table.getn(OwOTailsPresets) do
-    T.Icon(f, f, i, 27):SetPoint("TOPLEFT", v, "BOTTOMLEFT", math.mod(i - 1, 11) * 29.2, -32 - math.floor((i - 1) / 11) * 30)
+    T.Icon(f, f, i, 25):SetPoint("TOPLEFT", v, "BOTTOMLEFT", math.mod(i - 1, 12) * 26.8, -32 - math.floor((i - 1) / 12) * 30)
   end
   f.title = T.Text(f, "GameFontNormalLarge") f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 360, -38)
   f.text = T.Text(f, "GameFontHighlightSmall") f.text:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -4) f.text:SetWidth(330) f.text:SetHeight(26) f.text:SetJustifyH("LEFT") f.text:SetJustifyV("TOP")
@@ -809,11 +821,29 @@ end
 
 SLASH_OWOWAG1 = "/wag"
 SlashCmdList["OWOWAG"] = function() OwOTailWag("player", "wag", 5, 1) if T.sync then T.sync.Wag() end end
+-- The secret word itself is not in here, only what it adds up to.
+function T.IsSecret(m)
+  local a, b = 7, 11
+  for i = 1, string.len(m) do local c = string.byte(m, i) a, b = math.mod(a * 131 + c, 2147483647), math.mod(b * 137 + c, 2147483629) end
+  return a == 1495592536 and b == 690609824
+end
+function T.Unlock()
+  if not T.secret then
+    T.secret = true OwOTailSave(T.Key() .. ".secret", "1")
+    T.Personal() T.Close()
+    for _, n in ipairs({"Classic", "Modern", "Barber", "Window"}) do local f = getglobal("OwOTails" .. n) if f then f:Hide() setglobal("OwOTails" .. n, nil) end end
+    T.frames = {}      -- the screens are built again, with one more tail
+  end
+  DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: you found the Mishi set! Its tail, fur and ears are now on this character's lists.", .82, .55, .9)
+  if not T.shown then T.Open("") end
+  for _, p in ipairs(OwOTailsPresets) do if p.secret then T.off = false T.Use(p.code) end end
+end
 SLASH_OWOTAILS1, SLASH_OWOTAILS2 = "/tails", "/owotails"
 SlashCmdList["OWOTAILS"] = function(m)
   m = string.lower(m or "")
   if m == "test" and OwOTailTest then return OwOTailTest.Open() end
   if m == "guild" and T.sync then return T.sync.List() end
+  if T.IsSecret(m) then return T.Unlock() end
   if T.shown and m == "" then T.Close() else T.Open(m) end
 end
 

@@ -5,7 +5,7 @@ one, and everybody who has the mod sees them.
 
 ![The customization screen](docs/menu.jpg)
 
-- **20 tails** to start from (cats, dogs, critters, lizards, a bunny puff...), then change the shape, markings, colours,
+- **21 tails** to start from (cats, dogs, critters, lizards, a bunny puff...), then change the shape, markings, colours,
   length, thickness, bushiness, angle and swing.
 - **They move:** tails swing with physics of their own, stay out of your legs and the ground, and curl around you when you
   sit or lie down.
@@ -13,9 +13,9 @@ one, and everybody who has the mod sees them.
   puff up at a `/growl` and droop after a `/slap`.
 - **Automatic tails:** every member of OwO has a tail that suits their race, class, hair and skin until they pick their own,
   also those who don't have the mod. Everybody sees the same one.
-- **Ears** too, if you like: cat, fox, wolf, bunny, mouse, floppy or deer. They fit every race and hair style, twitch now and
-  then, lie flat or hang with your mood, and stand on top of a helmet. You can hide your character's own ears, and wear ears
-  without a tail.
+- **Ears** too, if you like: cat, fox, wolf, bunny, mouse, floppy, deer or snow leopard. You can size, move, turn and
+  tilt them. They fit every race and hair style, twitch now and then, lie flat or hang with your mood, and stand on top
+  of a helmet. You can hide your character's own ears, and wear ears without a tail.
 - **Four screens** to pick from: 2004 character creation, modern, barbershop and a small window.
 - **Match my hair** gives the tail your character's own colours. **Tail code** lets you copy your design or paste a
   friend's.

@@ -155,7 +155,20 @@ bool isOurs(uintptr_t model, const char* kind) {   // "Tail_" or "Ears_"
 }
 bool isTail(uintptr_t model) { return isOurs(model, "Tail_"); }
 bool isEars(uintptr_t model) { return isOurs(model, "Ears_"); }
-bool isPlayerBody(uintptr_t model) { return _strnicmp(pathOf(model), "character\\", 10) == 0; }
+bool isWorgen(const char* p) {
+  std::string s(p); for (char& c : s) c = (char)tolower((unsigned char)c);
+#ifdef OWO_DEV   // the test copies that wg_make.py puts in Data
+  if (s.find("hufmcitizen") != std::string::npos) return true;
+#endif
+  return s.find("worgen") != std::string::npos;
+}
+bool isPlayerBody(uintptr_t model) {
+  const char* p = pathOf(model);
+#ifdef OWO_DEV   // trying tails on worgen
+  if (isWorgen(p)) return true;
+#endif
+  return !_strnicmp(p, "character\\", 10);
+}
 
 uintptr_t findTail(uintptr_t body, bool ears = false) {
   int n = 0;
@@ -171,7 +184,7 @@ const body::Info& bodyInfo(uintptr_t model) {
   auto it = g_bodies.find(path);
   if (it == g_bodies.end()) {
     uintptr_t sh = rd<uintptr_t>(model + MShared), h = rd<uintptr_t>(sh + SHeader), skin = rd<uintptr_t>(sh + SSkin);
-    it = g_bodies.emplace(path, valid(h) && valid(skin) ? body::read(h, skin, 0) : body::Info()).first;
+    it = g_bodies.emplace(path, valid(h) && valid(skin) ? body::read(h, skin, 0, isWorgen(path) ? 1.02f : .95f) : body::Info()).first;
     const body::Info& n = it->second;
     logf("body %s: %s waist %d anchor %.3f %.3f %.3f size %.2f limbs %d", path, n.ok ? "ok" : "none", n.waist, n.anchor.x, n.anchor.y, n.anchor.z, n.size, n.limbs);
     for (int i = 0; i < n.limbs; ++i) logf("  limb %d: bone %d radius %.3f", i, n.limb[i].bone, n.limb[i].r);
@@ -417,12 +430,14 @@ struct EarSet {
 std::unordered_map<uintptr_t, EarSet> g_ears;     // by ear model
 float earPlace(const Look& l) { return std::clamp(look::kEars[l.ear].place + (l.earSpread - 128) / 127.f * 16, 4.f, 85.f) * .0174533f; }
 
+float earMove(const Look& l, int i) { return (l.earMove[i] - 128) / 127.f; }     // -1 to 1
+
 // Where the ears of this body go: on its skull, or on the hair it has now. Main thread, under the lock.
 void placeEars(EarSet& e, uintptr_t body) {
   uintptr_t sh = rd<uintptr_t>(body + MShared), h = rd<uintptr_t>(sh + SHeader), skin = rd<uintptr_t>(sh + SSkin); const int* on = rd<const int*>(body + 0x98);
   if (!valid(h) || !valid(skin)) return;
   bool known = valid(reinterpret_cast<uintptr_t>(on)); uint32_t ns = rd<uint32_t>(skin + 0x18); uintptr_t sub = rd<uintptr_t>(skin + 0x1C);
-  uint64_t key = h * 31ull + e.look.ear * 1000 + e.look.earSpread;
+  uint64_t key = h * 31ull + e.look.ear * 1000 + e.look.earSpread + e.look.earMove[1] * 100003ull;
   for (uint32_t s = 0; s < ns && s < 512 && known; ++s) if (rd<uint16_t>(sub + s * 0x20) < 100) key = key * 1099511628211ull + (on[s] != 0);
   uintptr_t helmet = 0;
   for (uintptr_t c = rd<uintptr_t>(body + MFirstChild), n = 0; valid(c) && n < 64; c = rd<uintptr_t>(c + MNextSibling), ++n)
@@ -432,23 +447,23 @@ void placeEars(EarSet& e, uintptr_t body) {
   key = key * 1099511628211ull + hh;
   if (key == e.key) return;
   e.key = key; e.head = body::readHead(h, skin, 0); const body::Head& d = e.head; if (d.bone < 0) return;
-  float a = earPlace(e.look);
+  const float a = earPlace(e.look), front = .7f * earMove(e.look, 1), round = std::sqrt(1 - front * front) * d.r, least = round * .6f;      // the head is narrower towards the face and the back
   for (int s = 0; s < 2; ++s) {
     float hit[5]; int n = 0;      // the middle one of five lines around the place: a single spike of hair must not lift the ear
     for (int k = 0; k < 5; ++k) {
-      float b = a + (k == 1 ? -.2f : k == 2 ? .2f : 0); body::P3 from = d.middle; from.x += k == 3 ? .25f * d.r : k == 4 ? -.25f * d.r : 0;
+      float b = a + (k == 1 ? -.2f : k == 2 ? .2f : 0); body::P3 from = d.middle; from.x += front * d.r + (k == 3 ? .25f * d.r : k == 4 ? -.25f * d.r : 0);
       float o = body::through(h, skin, 0, from, s ? -sinf(b) : sinf(b), cosf(b), d.r * 2.2f, true, [&](int i, int id) { return id == 0 || !known || on[i]; });
-      if (o > d.r * .6f) hit[n++] = o;
+      if (o > least) hit[n++] = o;
     }
     // On a helmet they stand on its outside; the roots stay in the head.
     float shell[3]; int m = 0;
     for (int k = 0; k < 3 && hh; ++k) {
-      float b = a + (k == 1 ? -.2f : k == 2 ? .2f : 0); body::P3 from{d.middle.x - d.top.x, d.middle.y - d.top.y, d.middle.z - d.top.z};
+      float b = a + (k == 1 ? -.2f : k == 2 ? .2f : 0); body::P3 from{d.middle.x + front * d.r - d.top.x, d.middle.y - d.top.y, d.middle.z - d.top.z};
       float o = body::through(hh, hs, 0, from, s ? -sinf(b) : sinf(b), cosf(b), d.r * 3, true, [](int, int) { return true; });
-      if (o > d.r * .6f) shell[m++] = o;
+      if (o > least) shell[m++] = o;
     }
     std::sort(shell, shell + m);
-    std::sort(hit, hit + n); e.low[s] = n ? hit[0] : d.r; e.out[s] = n ? std::min(hit[n / 2], e.low[s] + .3f * d.r) : d.r;
+    std::sort(hit, hit + n); e.low[s] = n ? hit[0] : round; e.out[s] = n ? std::min(hit[n / 2], e.low[s] + .3f * d.r) : round;
     if (m) e.out[s] = std::max(e.out[s], std::min(shell[m / 2], e.low[s] + 1.2f * d.r));
   }
   logf("ears on %s: bone %d middle %.3f %.3f %.3f radius %.3f at %.3f %.3f", pathOf(body), d.bone, d.middle.x, d.middle.y, d.middle.z, d.r, e.out[0], e.out[1]);
@@ -478,13 +493,13 @@ void poseEars(uintptr_t ears, const float* head) {
     r[s] = e.out[s] - .10 * e.head.r;      // the base sinks in a little
     low[s] = e.low[s] - .10 * e.head.r;
   }
-  Mood m = e.mood; double spread = (e.look.earSpread - 128) / 127. * 28;
+  Mood m = e.mood; double spread = (e.look.earSpread - 128) / 127. * 28, front = .7 * earMove(e.look, 1) * e.head.r, lift = .5 * earMove(e.look, 0) * e.head.r, spin = 90 * earMove(e.look, 2), tilt = 50 * earMove(e.look, 3);
   LeaveCriticalSection(&g_cs);
   for (int i = 0; i < 4; ++i) {     // the ears, then their roots, which stay as they are
     int s = i & 1; if (i == 2) m = Mood();
     if (i > 1) twitch[s] = 0, r[s] = low[s], size = std::min(size, normal);   // big ears would push theirs out of the other side
-    double side = s ? -1 : 1, point = side * deg * (k.point + spread + 38 * m.droop + 14 * m.puff - 6 * m.wag + 7 * twitch[s]), yaw = side * deg * (k.yaw + 30 * m.puff + 32 * twitch[s]), back = deg * (4 + 48 * m.puff + 12 * m.droop + 6 * twitch[s]);
-    V3 at{0, side * std::sin(place) * r[s], std::cos(place) * r[s]};
+    double side = s ? -1 : 1, point = side * deg * (k.point + spread + 38 * m.droop + 14 * m.puff - 6 * m.wag + 7 * twitch[s]), yaw = side * deg * (k.yaw + spin + 30 * m.puff + 32 * twitch[s]), back = deg * (4 - tilt + 48 * m.puff + 12 * m.droop + 6 * twitch[s]);
+    V3 at{front, side * std::sin(place) * r[s], std::cos(place) * r[s] + (i > 1 ? std::min(lift, 0.) : lift)};
     float* out = mats + (i + 1) * 16;
     for (int row = 0; row < 4; ++row) {
       V3 v = row == 3 ? at : V3{row == 0 ? size : 0., row == 1 ? size : 0., row == 2 ? size : 0.};
@@ -511,8 +526,12 @@ void hideTails(uintptr_t model, int depth) {
   });
 }
 uint32_t attachIndex(uintptr_t body) {
-  uintptr_t h = rd<uintptr_t>(rd<uintptr_t>(body + MShared) + SHeader);
-  return rd<uint32_t>(h + 0x10C) > kAttachId ? rd<uint16_t>(rd<uintptr_t>(h + 0x110) + kAttachId * 2) : kNoIndex;
+  uintptr_t h = rd<uintptr_t>(rd<uintptr_t>(body + MShared) + SHeader); uint32_t n = rd<uint32_t>(h + 0x10C);
+  auto at = [&](uint32_t id) { return id < n ? rd<uint16_t>(rd<uintptr_t>(h + 0x110) + id * 2) : (uint16_t)kNoIndex; };
+  if (at(kAttachId) != (uint16_t)kNoIndex) return at(kAttachId);
+  // Creature bodies lack that point. The tail is placed by its own matrix, so any point will do for it to be drawn.
+  for (uint32_t id = 0; id < n && id < 64; ++id) if (at(id) != (uint16_t)kNoIndex) return at(id);
+  return kNoIndex;
 }
 // Animate itself skips a model it has already done this frame.
 void animateTails(uintptr_t model, int depth) {
@@ -622,28 +641,33 @@ void dress(uintptr_t tail, const Look& l) {
 
 // Hides the tail a body has by itself (tauren) while it wears one of ours. The client keeps a switch per mesh piece
 // (+0x98; +0x9C for its second skin) and sets them again when gear changes, so this runs on every update.
-void hideOwnTail(uintptr_t body, bool hide) {
-  struct Skins { std::vector<int> piece[2]; };
+// always: also when it wasn't us who hid it. A model frame starts as a copy of the character, whose tail may be hidden.
+void hideOwnTail(uintptr_t body, bool hide, bool always = false) {
+  struct Skins { std::vector<int> piece[2]; std::vector<int> twin[2]; };
   static std::map<std::string, Skins> known;        // by path: addresses get reused
   static std::map<uintptr_t, uintptr_t> hidden;     // body -> its header
   auto was = hidden.find(body);
-  if (!hide && was == hidden.end()) return;
+  if (!hide && !always && was == hidden.end()) return;
   uintptr_t sh = rd<uintptr_t>(body + MShared), h = rd<uintptr_t>(sh + SHeader);
-  if (!hide && was->second != h) { hidden.erase(was); return; }   // another model lives there now
+  if (!hide && was != hidden.end() && was->second != h) { hidden.erase(was); return; }   // another model lives there now
   auto it = known.find(pathOf(body));
   if (it == known.end()) {
     it = known.insert({pathOf(body), {}}).first;
     if (valid(rd<uintptr_t>(sh + SSkin))) it->second.piece[0] = body::ownTail(h, rd<uintptr_t>(sh + SSkin), 0);
     if (valid(rd<uintptr_t>(h + 0x50))) it->second.piece[1] = body::ownTail(h, rd<uintptr_t>(h + 0x50), 0);
+    for (int k = 0; k < 2; ++k) if (!it->second.piece[k].empty()) it->second.twin[k] = body::tailTwins(k ? rd<uintptr_t>(h + 0x50) : rd<uintptr_t>(sh + SSkin), 0, it->second.piece[k]);
     if (!it->second.piece[0].empty()) logf("%s has a tail of its own (%u pieces)", pathOf(body), (unsigned)it->second.piece[0].size());
   }
   bool changed = false;
   for (int k = 0; k < 2; ++k) {
     int* on = rd<int*>(body + 0x98 + k * 4);
     if (!valid(reinterpret_cast<uintptr_t>(on))) continue;
-    for (int i : it->second.piece[k]) if ((on[i] != 0) == hide) on[i] = !hide, changed = true;
+    for (size_t j = 0; j < it->second.piece[k].size(); ++j) {
+      int i = it->second.piece[k][j], t = it->second.twin[k][j], want = !hide && (t < 0 ? t == -1 : on[t] != 0);
+      if ((on[i] != 0) != (want != 0)) on[i] = want, changed = true;
+    }
   }
-  if (!hide) hidden.erase(was); else if (changed) hidden[body] = h;
+  if (!hide) hidden.erase(body); else if (changed) hidden[body] = h;
   if (changed) pGeosetsChanged(body);
 }
 
@@ -657,7 +681,7 @@ int splitEars(uintptr_t shared) {
   const char* p = reinterpret_cast<const char*>(shared + SPath); if (_strnicmp(p, "Character\\", 10)) return 0;
   uintptr_t h = rd<uintptr_t>(shared + SHeader); if (!valid(h) || rd<uint32_t>(h + 4) != 0x100) return 0;
   auto fix = ownears::make(h, 0, p); if (!fix) return 0;
-  logf("%s: own ears can be hidden (%d triangles split off, %d to close up)", p, fix->ears, fix->cap);
+  logf("%s: own ears can be hidden (%d triangles split off, %d to close up%s)", p, fix->ears, fix->cap, fix->patch ? ", tail hole patched" : "");
   ownears::use(h, *fix); g_ownEars[shared] = {h, std::move(fix)}; return 0;
 }
 int splitEarsSafe(uintptr_t shared) { __try { return splitEars(shared); } __except (EXCEPTION_EXECUTE_HANDLER) { return 1; } }
@@ -734,7 +758,7 @@ void setTail(uintptr_t body, const Look* want, double wind, bool dead = false, b
   LeaveCriticalSection(&g_cs);
   if (!same) dress(tail, *want);
   // no tufts at all: the collars, the second piece of the model, are switched off
-  if (!g_view.hd && look::kShapes[want->shape].tuft > 0 && rd<uint32_t>(tail + MLoaded)) {
+  if (look::tufted(want->shape, g_view.hd) && rd<uint32_t>(tail + MLoaded)) {
     bool changed = false;
     for (int k = 0; k < 2; ++k) { int* on = rd<int*>(tail + 0x98 + k * 4); if (valid(reinterpret_cast<uintptr_t>(on)) && (on[1] != 0) != (want->bushy > 0)) on[1] = want->bushy > 0, changed = true; }
     if (changed) pGeosetsChanged(tail);
@@ -980,7 +1004,7 @@ int __fastcall luaFrame(void* L) {
   if (!f || (c != "0" && c != "1" && !look::parse(c.c_str(), l))) return 0;
   if (c == "0") {
     g_frames.erase(f); uintptr_t b = rd<uintptr_t>(f + FrameModel);
-    if (valid(b) && rd<uint32_t>(b + MLoaded)) setTail(b, nullptr, 0), setEars(b, nullptr, nullptr);
+    if (valid(b) && rd<uint32_t>(b + MLoaded)) setTail(b, nullptr, 0), setEars(b, nullptr, nullptr), isPlayerBody(b) ? hideOwnTail(b, false, true) : void();
   } else { FrameTail& t = g_frames[f]; t.look = l; t.wind = pIsNumber(L, 3) ? pToNumber(L, 3) : 0; }
   pPushNumber(L, 1); return 1;
 }
@@ -1129,6 +1153,6 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
   if (ok && rd<uint32_t>(0x71D6C0) == 0x83EC8B55 && !hook(0x71D6C0, &hkSkin, oSkin)) logf("own ears stay");
   if (ok && rd<uint32_t>(0x49DBE0) == 0x83EC8B55 && !hook(0x49DBE0, &hkEmote, oEmote)) logf("no emotes");
   srand(GetTickCount());
-  logf("OwOTails 0.3.0 build " BUILD_ID ": hooks %s", ok ? "ok" : "FAILED");
+  logf("OwOTails 0.4.0 build " BUILD_ID ": hooks %s", ok ? "ok" : "FAILED");
   return TRUE;
 }

@@ -36,7 +36,7 @@ function S.Hear(prefix, text, channel, sender)
   if text == "?" then return S.Share(1 + math.random() * 9) end
   if text == "!wag" then return OwOTailWag(sender, "wag", 5, 1) end
   if text == "0" and OwOTailsDefaults[sender] then return end
-  if text ~= "0" and text ~= "none" and not (string.sub(text, 1, 3) == "T1:" and string.len(text) <= 46) then return end
+  if text ~= "0" and text ~= "none" and not (string.sub(text, 1, 3) == "T1:" and string.len(text) <= 54) then return end
   OwOTailDefault(sender, text)      -- the DLL checks the code
   S.heard[sender] = text
   if text == "0" then text = "" end
