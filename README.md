@@ -19,6 +19,7 @@ one, and everybody who has the mod sees them.
 - **Collars:** plain, with studs or with spikes, with a round bell or a cowbell and a name plate or a tag. Bell and tag swing as you
   move, the bell jingles, and you can write your own text on the plate, in eight fonts and finishes. They fit the neck of every race.
 - **Four screens** to pick from: 2004 character creation, modern, barbershop and a small window.
+  Drag to turn your character, right-drag (or Shift and drag) to move it, and use the wheel to zoom.
 - **Match colours** gives the tail your character's own colours, **Match shape** a kind of tail that suits your race and
   class. Small padlocks keep a line as it is when you press either of them or **Randomize**. **Tail code** lets you copy your design or paste a
   friend's.

@@ -7,6 +7,9 @@ local PAGE = "https://github.com/medarrow/OwOTails/releases"
 
 -- newest first; the first one is this version
 T.news = {
+  {"0.5.1", {
+    "Move the character in the preview: hold the right mouse button and drag, or Shift and the left one. It works at any zoom and in the close-ups of ears and collar.",
+  }},
   {"0.5.0", {
     "Collars! Pick a style and colours, and hang a bell or a tag from it. Both swing when you move.",
     "The plate can carry your own text: a name, a title, up to 24 letters, with a choice of fonts and finishes.",

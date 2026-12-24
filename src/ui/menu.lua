@@ -837,48 +837,74 @@ T.cams = {Human = {0.98, 1.07}, Orc = {0.92, 0.98}, Dwarf = {0.99, 1.06}, NightE
 T.cams.HighElf = T.cams.BloodElf
 -- The backdrops: opening angle, and how steeply their camera looks down on the spot where the character stands.
 T.spots = {Human = {1.4, .294}, Dwarf = {1.13, .165}, Gnome = {1.13, .165}, NightElf = {1.05, .254}, Orc = {1.13, .241}, Troll = {1.13, .241}, Tauren = {1.13, .238}, Scourge = {1.13, .249}, Goblin = {1.53, .245}, BloodElf = {1.3, .268}, HighElf = {1.3, .268}}
+-- How much of the height fits a frame of that shape, for each yard away from a camera with that opening angle.
+function T.Tall(angle, aspect) return 2 * math.tan(angle / math.sqrt(1 + aspect * aspect) / 2) end
+function T.Cam() local _, race = UnitRace("player") return (T.cams[race] or T.cams.Human)[UnitSex("player") == 3 and 2 or 1] end
 -- Puts the feet on that spot: looks where they are on the screen and corrects the height, a few times after the screen opens.
-function T.Stand(f)
+function T.Stand(f, pz)
   local _, race = UnitRace("player")
   local x, up, far = OwOTailFeet(f.model)
   if not up or math.abs(far) < .1 then return end
-  local spot, cam = T.spots[race] or T.spots.Human, (T.cams[race] or T.cams.Human)[UnitSex("player") == 3 and 2 or 1]
+  local spot = T.spots[race] or T.spots.Human
   local h, w, top, bottom, width = f:GetHeight(), f:GetWidth(), f.stage[1], f.stage[2], f.stage[3]
   local inner = h - top - bottom
-  local function open(angle, aspect) return 2 * math.tan(angle / math.sqrt(1 + aspect * aspect) / 2) end
-  local ground = (.5 + spot[2] / open(spot[1], w / h)) * h
-  local miss = (.5 - (ground - top) / inner) * open(cam, width / inner) * math.abs(far) - up
+  local ground = (.5 + spot[2] / T.Tall(spot[1], w / h)) * h
+  local miss = (.5 - (ground - top) / inner) * T.Tall(T.Cam(), width / inner) * math.abs(far) - (up - pz)
   f.modelz = math.max(-1.5, math.min(1, (f.modelz or 0) + miss * .5))
   f.settle = math.abs(miss) > .003 and f.settle - 1 or 0
   T.Place(f)
 end
 T.near = {[2] = {"head", 9, 0}, [3] = {"neck", 11, 1.3}}      -- Ears and Collar: what to look at, how many times its half width fits the frame, and how far above it to look
-function T.Focus(f, dt)      -- glides there and stays with it while the character moves
+function T.Focus(f, dt, px, pz)      -- glides there and stays with it while the character moves
   local n, m = T.near[T.tab], f.model
-  if not n then if f.at then f.at = nil T.Place(f) end return end
+  if not n then if f.at then f.at, f.px, f.pz = nil, 0, 0 T.Place(f) end return end
   local x, up, far, r = OwOTailFeet(m, n[1])
   if not x or far < .02 then return end
-  if not f.at or f.at.tab ~= T.tab then f.at = {x = f.at and f.at.x or f.zoom, y = f.at and f.at.y or 0, z = f.at and f.at.z or f.modelz or 0, near = 1, tab = T.tab} end
-  local _, race = UnitRace("player")
-  local cam, aspect = (T.cams[race] or T.cams.Human)[UnitSex("player") == 3 and 2 or 1], m:GetWidth() / m:GetHeight()
-  local want = n[2] * f.at.near * r / math.min(1, aspect) / (2 * math.tan(cam / math.sqrt(1 + aspect * aspect) / 2))
+  if not f.at or f.at.tab ~= T.tab then      -- glides from where it is, and what was moved is forgotten
+    f.at = {x = f.at and f.at.x or f.zoom, y = (f.at and f.at.y or 0) + f.px, z = (f.at and f.at.z or f.modelz or 0) + f.pz, near = 1, tab = T.tab}
+    f.px, f.pz, px, pz = 0, 0, 0, 0
+  end
+  local aspect = m:GetWidth() / m:GetHeight()
+  local want = n[2] * f.at.near * r / math.min(1, aspect) / T.Tall(T.Cam(), aspect)
   local k, a = 1 - math.exp(-math.min(dt, .1) * 7), f.at
-  a.x = math.max(-3, math.min(8, a.x + (far - want) * k)) a.y = math.max(-3, math.min(3, a.y - x * k)) a.z = math.max(-5, math.min(3, a.z - (up + n[3] * r) * k))
-  m:SetPosition(a.x, a.y, a.z)
+  a.x = math.max(-3, math.min(8, a.x + (far - want) * k)) a.y = math.max(-3, math.min(3, a.y - (x - px) * k)) a.z = math.max(-5, math.min(3, a.z - (up - pz + n[3] * r) * k))
+  T.Place(f)
+end
+-- Moves the character dx, dy across the frame. px, pz: how far it was moved in the picture on the screen now, which is the one that is measured.
+-- Some of it always stays in sight.
+function T.Pan(f, dx, dy, px, pz)
+  local m, n = f.model, T.near[T.tab]
+  local x, up, far, r = OwOTailFeet(m, n and n[1])
+  if not x or math.abs(far) < .02 then return end
+  local wide = r
+  if not n then      -- the whole body: from the feet to the head
+    local _, top = OwOTailFeet(m, "head")
+    r = math.max(.2, math.abs((top or up + 2) - up) / 2) up, wide = up + r, r * .4
+  end
+  local aspect = m:GetWidth() / m:GetHeight()
+  local tall = T.Tall(T.Cam(), aspect) * math.abs(far)
+  local s = m:GetEffectiveScale()
+  local yard, w, h = tall / m:GetHeight(), tall * aspect * .4 + wide * .5, tall * .4 + r * .5
+  x, up = x - px * s, up - pz * s
+  f.px = math.max(-w - x, math.min(w - x, f.px * s + dx * yard)) / s f.pz = math.max(-h - up, math.min(h - up, f.pz * s + dy * yard)) / s
+  T.Place(f)
 end
 function T.Place(f)
-  if f.at then return f.model:SetPosition(f.at.x, f.at.y, f.at.z) end
-  local _, race = UnitRace("player")
-  f.model:SetPosition(f.zoom, 0, f.modelz or 0)
+  local a = f.at
+  f.model:SetPosition(a and a.x or f.zoom, (a and a.y or 0) + f.px, (a and a.z or f.modelz or 0) + f.pz)
 end
 
--- The character, turned by dragging, zoomed with the wheel. drag: the frame that takes the mouse.
+-- The character, turned by dragging, moved with the right button or Shift, zoomed with the wheel. drag: the frame that takes the mouse.
 function T.Preview(f, drag)
   local m = CreateFrame("DressUpModel", nil, f)
-  f.model, f.facing, f.zoom = m, 2.4, 0
+  f.model, f.facing, f.zoom, f.px, f.pz = m, 2.4, 0, 0, 0
   drag:EnableMouse(true) drag:EnableMouseWheel(true)
-  drag:SetScript("OnMouseDown", function() f.turn = GetCursorPosition() end)
-  drag:SetScript("OnMouseUp", function() f.turn = nil end)
+  drag:SetScript("OnMouseDown", function()
+    f.turn, f.pan = nil, nil
+    if arg1 == "RightButton" or IsShiftKeyDown() then f.pan = {GetCursorPosition()} else f.turn = GetCursorPosition() end
+  end)
+  drag:SetScript("OnMouseUp", function() f.turn, f.pan = nil, nil end)
+  drag:SetScript("OnHide", function() f.turn, f.pan, f.px, f.pz = nil, nil, 0, 0 end)      -- centred again the next time
   drag:SetScript("OnMouseWheel", function()
     if f.at then f.at.near = math.max(.45, math.min(4, f.at.near * (1 - arg1 * .12))) return end
     f.zoom = math.max(-1, math.min(2.5, f.zoom + arg1 * .2)) T.Place(f) end)
@@ -887,8 +913,13 @@ function T.Preview(f, drag)
     if f.spin then f.facing = f.facing + f.spin * arg1 end
     m:SetFacing(f.facing)
     if f.stage and f.zoom ~= f.base then f.base, f.settle = f.base or f.zoom, f.base and 0 or 40 end
-    if f.stage and f.settle > 0 and not f.at then T.Stand(f) end
-    T.Focus(f, arg1)
+    local px, pz, s = f.px, f.pz, m:GetEffectiveScale()      -- as in the picture on the screen; the small window's models shrink with the UI scale, and what is measured with them
+    if f.stage and f.settle > 0 and not f.at then T.Stand(f, pz) end
+    if f.pan then
+      local x, y = GetCursorPosition()
+      T.Pan(f, (x - f.pan[1]) / s, (y - f.pan[2]) / s, px, pz) f.pan[1], f.pan[2] = x, y
+    elseif px ~= 0 or pz ~= 0 then T.Pan(f, 0, 0, px, pz) end      -- zooming in leaves less room
+    T.Focus(f, arg1, px * s, pz * s)
     if f.poseIn then
       f.poseIn = f.poseIn - arg1
       if f.poseIn <= 0 then f.poseIn = nil T.Place(f) end
