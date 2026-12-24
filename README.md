@@ -18,19 +18,20 @@ It only changes what players with the mod see. The game itself is not touched.
 
 ## Install
 
-You need:
-
-- a client that loads DLLs from `dlls.txt`, through [VanillaFixes](https://github.com/hannesmann/vanillafixes)
-- `customassets.dll` from [WeirdUtils](https://codeberg.org/MarcelineVQ/WeirdUtils) in that `dlls.txt`: it lets the game
-  load the tail models from the `Data` folder. Without it you get a message in chat and no tails.
+You need a client that loads DLLs from `dlls.txt`, through [VanillaFixes](https://github.com/hannesmann/vanillafixes).
+`customassets.dll` is not needed: OwO Tails loads its own models. The two work side by side. If you only added it for
+OwO Tails 0.1.0 you can take it out of `dlls.txt`; keep it if you use other loose files in `Data` or patches with long names.
 
 1. Close the game.
-2. Unzip `OwOTails-x.y.z.zip` into your game folder, the one with `WoW.exe`. `OwOTails.dll` must end up next to it.
+2. Unzip `OwOTails.dll` into your game folder, next to `WoW.exe`.
 3. Open `dlls.txt` there and add a line with `OwOTails.dll`.
 4. Start the game the way you normally do. VanillaFixes may ask once if you want to load the new DLL.
 
-To update, unzip the new version over the old one. To remove it, delete that line, `OwOTails.dll`, `OwOTails.ini`,
-`Data\OwOTails` and `Interface\AddOns\OwOTails`.
+Everything is inside the DLL. When the game starts it writes the models and icons to `Interface\AddOns\OwOTails`, because
+the game can only read them from there.
+
+To update, replace `OwOTails.dll`. If you had 0.1.0 you can delete `Data\OwOTails`: it isn't used any more. To remove the
+mod, delete its line in `dlls.txt`, `OwOTails.dll`, `OwOTails.ini` and `Interface\AddOns\OwOTails`.
 
 ## Use
 
@@ -55,8 +56,8 @@ Visual Studio 2022 (C++), and Python 3 with numpy and Pillow for the models and 
 
 ```
 python tools/make_tail.py      models, patterns and icons (build\data)
-build.cmd                      the DLL with log and tester
-deploy.cmd <game folder>       copies both into the game
+build.cmd                      the DLL with all of that inside, with log and tester
+deploy.cmd <game folder>       copies the DLL into the game
 package.cmd 0.1.0              a quiet release build and its zip
 ```
 

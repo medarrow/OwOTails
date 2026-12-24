@@ -128,7 +128,7 @@ const char* pathOf(uintptr_t model) {
 }
 bool isTail(uintptr_t model) {
   const char* p = pathOf(model); size_t n = strlen(p);
-  for (size_t i = 0; i + 14 <= n; ++i) if (!_strnicmp(p + i, "OwOTails\\Tail_", 14)) return true;
+  for (size_t i = 0; i + 14 <= n; ++i) if (!_strnicmp(p + i, "OwOTails\\", 9) && (!_strnicmp(p + i + 9, "Tail_", 5) || !_strnicmp(p + i + 9, "models\\Tail_", 12))) return true;
   return false;
 }
 bool isPlayerBody(uintptr_t model) { return _strnicmp(pathOf(model), "character\\", 10) == 0; }
@@ -402,13 +402,43 @@ std::string readFile(const std::string& path) {
   fclose(f); return s;
 }
 
-// The client only knows the loose files that were there when it started: it looks them up in a table (0x647E60). Ours
-// are made while it runs, so for the fur folder the disk is asked instead. May run on the client's loading thread.
+// Our files are inside the DLL (build.cmd puts build\data there). The client can only read them from disk, so at start
+// the ones that are missing or different are written to our folder. coats.bin is used straight from the DLL.
+std::string resource(HMODULE m, const char* name, const char* type) {
+  HRSRC r = FindResourceA(m, name, type); if (!r) return "";
+  return std::string(static_cast<const char*>(LockResource(LoadResource(m, r))), SizeofResource(m, r));
+}
+int g_unpacked = 0, g_unpackFailed = 0;
+BOOL CALLBACK unpackOne(HMODULE m, LPCSTR type, LPSTR name, LONG_PTR) {
+  if (IS_INTRESOURCE(name)) return TRUE;
+  std::string file = gamePath(std::string(kDir) + (strcmp(type, "OWO_ICON") ? "models\\" : "icons\\") + name + (strcmp(type, "OWO_ICON") ? ".m2" : ".blp")), data = resource(m, name, type);
+  if (readFile(file) == data) return TRUE;
+  // written beside it first and then swapped in: another client may be starting or reading the same file
+  std::string part = file + "." + std::to_string(GetCurrentProcessId()); FILE* f = nullptr;
+  bool ok = !fopen_s(&f, part.c_str(), "wb") && f && fwrite(data.data(), 1, data.size(), f) == data.size();
+  if (f) ok = !fclose(f) && ok;
+  ok = ok && MoveFileExA(part.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING);
+  if (ok) ++g_unpacked; else { ++g_unpackFailed; logf("cannot write %s (%lu)", file.c_str(), GetLastError()); DeleteFileA(part.c_str()); }
+  return TRUE;
+}
+void unpack(HMODULE m) {
+  std::string dir; for (const char* d : {"Interface", "\\AddOns", "\\OwOTails"}) CreateDirectoryA(gamePath(dir += d).c_str(), nullptr);
+  for (const char* d : {"\\models", "\\icons", "\\fur"}) CreateDirectoryA(gamePath(dir + d).c_str(), nullptr);
+  EnumResourceNamesA(m, "OWO_MODEL", &unpackOne, 0); EnumResourceNamesA(m, "OWO_ICON", &unpackOne, 0);
+  std::string c = resource(m, "COATS", "OWO_DATA"); g_masks.assign(c.begin(), c.end());
+  if (g_masks.size() != (size_t)(look::kPatterns + 2) * look::kW * look::kH * 3) logf("coats.bin: %u bytes, unusable", (unsigned)g_masks.size()), g_masks.clear();
+  logf("files: %d written, %d failed", g_unpacked, g_unpackFailed);
+}
+
+// Where the client looks up a file (0x647E60). It only knows the loose files under Interface that were there when it
+// started, and reads no models from there. So for our folder the disk is asked instead, with "OwOTails\Tail_..." meaning
+// a model; every other file goes the client's own way (or customassets.dll's). May run on the client's loading thread.
 int(__fastcall* oLocate)(const char* path, char* out, uint32_t size, uint32_t flags, int* type, int* archive);
 int __fastcall hkLocate(const char* path, char* out, uint32_t size, uint32_t flags, int* type, int* archive) {
-  static const char dir[] = "Interface\\AddOns\\OwOTails\\fur\\";
-  if (path && out && type && !_strnicmp(path, dir, sizeof dir - 1)) {
-    std::string full = gamePath(path);
+  static const char dir[] = "Interface\\AddOns\\OwOTails\\", models[] = "OwOTails\\";
+  bool model = path && !_strnicmp(path, models, sizeof models - 1);
+  if (path && out && type && (model || !_strnicmp(path, dir, sizeof dir - 1))) {
+    std::string full = gamePath(model ? std::string(kDir) + "models\\" + (path + sizeof models - 1) : path);
     if (full.size() < size && GetFileAttributesA(full.c_str()) != INVALID_FILE_ATTRIBUTES) {
       memcpy(out, full.c_str(), full.size() + 1); *type = 0;   // 0 = a file on disk
       if (archive) *archive = 0;
@@ -423,11 +453,7 @@ std::string furTexture(const Look& l, int kind = 0) {
   char light[40]; snprintf(light, sizeof light, "%s_%d_%06X", kind == 1 ? "bolt" : kind == 2 ? "glow" : "surge", kind == 2 ? l.pattern : 0, l.colour[2]);
   std::string rel = std::string(kDir) + "fur\\" + (kind ? light : look::textureKey(l)) + ".blp", full = gamePath(rel);
   if (GetFileAttributesA(full.c_str()) != INVALID_FILE_ATTRIBUTES) return rel;
-  if (g_masks.empty()) {
-    std::string m = readFile(gamePath(std::string(kDir) + "coats.bin")); g_masks.assign(m.begin(), m.end());
-    if (g_masks.size() != (look::kPatterns + 2) * look::kW * look::kH * 3) logf("coats.bin: %u bytes, unusable", (unsigned)g_masks.size()), g_masks.assign(1, 0);
-  }
-  if (g_masks.size() < 2) return "";
+  if (g_masks.empty()) return "";
   CreateDirectoryA(gamePath(std::string(kDir) + "fur").c_str(), nullptr);
   size_t mi = (size_t)(kind == 3 ? look::kPatterns : l.pattern) * look::kW * look::kH * 3; if (mi + look::kW * look::kH * 3 > g_masks.size()) return "";
   const uint8_t* mask = &g_masks[mi]; std::string blp = kind ? look::lightBlp(mask, l.colour[2], kind >= 2) : look::makeBlp(mask, &g_masks[(look::kPatterns + 1) * look::kW * look::kH * 3], l); FILE* f = nullptr;
@@ -501,8 +527,8 @@ void setTail(uintptr_t body, const Look* want, double wind, bool dead = false, b
     if (!isTail(tail)) {   // files missing: the client hands out its error cube
       pRelease(tail);
       static bool told = false; if (!told) {
-        told = true; logf("tail models missing: Data\\OwOTails");
-        pExecute("DEFAULT_CHAT_FRAME:AddMessage('OwO Tails: the tail models could not be loaded. Is the folder Data/OwOTails there, and customassets.dll in dlls.txt?', 1, .3, .3)", "OwOTails");
+        told = true; logf("tail models missing");
+        pExecute("DEFAULT_CHAT_FRAME:AddMessage('OwO Tails: the tail models could not be loaded. Can the game write to its folder Interface/AddOns/OwOTails?', 1, .3, .3)", "OwOTails");
       }
       return;
     }
@@ -752,8 +778,9 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
   if (GetPrivateProfileIntA("debug", "log", 0, gamePath("OwOTails.ini").c_str()))
 #endif
   g_log = _fsopen(p, "w", _SH_DENYNO);
+  unpack(module);
   bool ok = MH_Initialize() == MH_OK && hook(0x714260, &hkAnimate, oAnimate) && hook(0x511BC0, &hkOnFrame, oOnFrame) && hook(0x490250, &hkLoadScripts, oLoadScripts) &&
             hook(0x647E60, &hkLocate, oLocate);
-  logf("OwOTails 0.1.0 build " BUILD_ID ": hooks %s", ok ? "ok" : "FAILED");
+  logf("OwOTails 0.1.1 build " BUILD_ID ": hooks %s", ok ? "ok" : "FAILED");
   return TRUE;
 }
