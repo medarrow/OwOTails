@@ -1,10 +1,10 @@
--- OwOTails: the minimap button, the character sheet button and the "OwO Tails" page in the client's Options window.
+-- OwOTails: the minimap button, the character sheet button and the "OwO Tails" pages in the client's Options window.
 -- Embedded in OwOTails.dll, run once per Lua state after menu.lua. These settings are shared by all characters.
 local T = OwOTails
 
 -- ------------------------------------------------------------------------------------------------ settings
 -- key = {default, lowest, highest}; the last two only for sliders
-T.view = {worgen = {1}, show = {1}, others = {1}, move = {1}, inraid = {1}, hd = {0}, wag = {1}, autos = {1}, bell = {1}, bells = {0}, news = {1}, voices = {1}, paw = {1, 0, 2}, pawicon = {1, 1, 3}, most = {15, 1, 40}, range = {40, 10, 100}, moverange = {40, 10, 60}, minimap = {1}, sheet = {1}, angle = {232, 0, 360}}
+T.view = {worgen = {1}, show = {1}, others = {1}, move = {1}, inraid = {1}, hd = {0}, wag = {1}, autos = {1}, bell = {1}, bells = {1}, bellvol = {100, 0, 200}, bellsvol = {100, 0, 200}, voicevol = {100, 0, 200}, bellsrange = {20, 5, 60}, voicerange = {100, 25, 200}, falloff = {2, 0, 3}, news = {1}, voices = {1}, paw = {1, 0, 2}, pawicon = {1, 1, 3}, most = {15, 1, 40}, range = {40, 10, 100}, moverange = {40, 10, 60}, minimap = {1}, sheet = {1}, angle = {232, 0, 360}}
 function T.Get(key)
   local d, v = T.view[key], tonumber(OwOTailLoad("view." .. key) or "")
   if not v then return d[1] end
@@ -19,6 +19,7 @@ function T.Apply()
   local others = T.Get("others")
   if T.Get("inraid") == 0 and GetNumRaidMembers() > 0 then others = 0 end
   OwOTailView(T.Get("show"), others, T.Get("most"), T.Get("range"), T.Get("moverange"), T.Get("hd"), T.Get("wag"), T.Get("autos"), T.Get("bell"), T.Get("bells"), T.Get("voices"), T.Get("worgen"))
+  OwOTailLoudness(T.Get("bellvol"), T.Get("bellsvol"), T.Get("voicevol"), T.Get("bellsrange"), T.Get("voicerange"), T.Get("falloff"))
   OwOTailPhysics(T.Get("move"))
   T.paw, T.pawicon = T.Get("paw"), T.Get("pawicon")
   if T.pawlook then T.pawlook:SetTexture("Interface\\AddOns\\OwOTails\\icons\\Paw" .. T.pawicon) end
@@ -28,11 +29,23 @@ end
 
 -- ------------------------------------------------------------------------------------------------ buttons
 local function toggle() if T.shown then T.Close() else T.Open() end end
-function T.ShowOptions()
+function T.ShowOptions(page)
   if not (GameOptions and OptionsFrame and T.page) then return end
   if T.shown then T.Close() end
   ShowUIPanel(OptionsFrame)
-  for i = 1, table.getn(GameOptions) do if GameOptions[i] == T.page then OptionsListButton_OnClick(i) end end
+  T.ShowPage(page or T.page)
+end
+-- The window shows 18 rows of its list at a time and can only open a page whose row is among them.
+function T.ShowPage(page)
+  for i = 1, table.getn(GameOptions) do
+    if GameOptions[i] == page then
+      local rows, at = NUM_CATEGORIES_TO_DISPLAY, FauxScrollFrame_GetOffset(OptionsFrameCategoryListScrollFrame)
+      if at < i - rows or at >= i then
+        OptionsFrameCategoryListScrollFrameScrollBar:SetValue(18 * math.max(0, math.min(i + 2, table.getn(GameOptions)) - rows))
+      end
+      return OptionsListButton_OnClick(i)
+    end
+  end
 end
 
 local b = CreateFrame("Button", "OwOTailsMinimapButton", Minimap)
@@ -85,9 +98,11 @@ end
 -- ------------------------------------------------------------------------------------------------ Options window
 -- Turtle builds that window from the global table GameOptions; names are names of global strings, and getters and
 -- setters names of global functions. Search, Defaults and Cancel then work by themselves.
+T.sample = {      -- played when the slider is let go
+  bellvol = function() OwOTailSound("cat", 0, 0) end, bellsvol = function() OwOTailSound("cat", 0, 1) end, voicevol = function() OwOTailSound("meow", 0) end}
 if GameOptions then
-  local page = {name = "OwO Tails", options = {}}
-  local function add(kind, key, label, desc, depends, unit, choices)
+  local page
+  local function add(kind, key, label, desc, depends, unit, choices, step)
     local id, d = "OWOTAILS_" .. string.upper(key), T.view[key]
     local function name() setglobal(id, unit and string.format("%s: %d%s", label, T.Get(key), unit) or label) end
     name()
@@ -95,6 +110,7 @@ if GameOptions then
     setglobal("OwOTailsSet_" .. key, function(v)
       T.Set(key, v)
       name()
+      if T.sample[key] and arg1 == "LeftButton" and this and this.GetValueStep then T.sample[key]() end      -- let go of the slider: this loud
       -- a slider only shows its ends, so the label has the value
       for i = 1, 20 do
         local r = getglobal("OptionsFrameSlider" .. i)
@@ -114,7 +130,7 @@ if GameOptions then
       end)
     end
     table.insert(page.options, {name = id, desc = desc, type = kind, identifier = choices and "OwOTails" .. key, getter = "OwOTailsGet_" .. key, setter = "OwOTailsSet_" .. key,
-      defaultValue = tostring(d[1]), minval = d[2], maxval = d[3], step = unit and 1 or nil, numberLabels = unit and true or nil,
+      defaultValue = tostring(d[1]), minval = d[2], maxval = d[3], step = unit and (step or 1) or nil, numberLabels = unit and true or nil,
       dependency = depends and {"OwOTailsGet_" .. depends .. "()", "1"} or nil})
   end
   local function button(func, name, text, go)
@@ -127,30 +143,43 @@ if GameOptions then
     end)
     table.insert(page.options, {name = name, type = "button", func = func})
   end
+  -- a header, and its pages below it, like the client's own "Sound" and "Interface"
+  T.pages = {{name = "OwO Tails"}}
+  local function start(name) page = {name = name, options = {}} table.insert(T.pages, page) return page end
+  T.page = start(GENERAL or "General")
   button("OwOTailsCustomize", "OWOTAILS_CUSTOMIZE", "Customize your tail", function() T.Open() end)
   add("checkbutton", "show", "Show tails", "Show tails on characters in the world. Turn this off if you need every frame per second.")
   add("checkbutton", "others", "Show other players' tails", "Off shows only your own tail.", "show")
-  add("checkbutton", "inraid", "Show them in raids", "Off hides other players' tails while you are in a raid group.", "show")
-  add("checkbutton", "hd", "HD tails", "Smooth tails with many more triangles. Off shows low-poly tails that match the game's original 2004 models.", "show")
-  add("slider", "most", "Most tails at once", "How many other players can have a tail at the same time. The nearest ones win. Lower is faster.", "show", "")
-  add("slider", "range", "Tail distance", "How far away other players' tails are shown. Lower is faster.", "show", " yards")
-  add("checkbutton", "move", "Tail physics", "Tails swing, hang and curl up with the body. Off leaves a simple sway, which is faster.", "show")
-  add("slider", "moverange", "Physics distance", "Tails further from the camera only sway. Lower is faster.", "move", " yards")
   add("checkbutton", "autos", "Automatic tails", "Everybody in the OwO guild has a tail, also those who don't have OwO Tails. Off shows only the tails people chose themselves.", "others")
   add("checkbutton", "worgen", "Show worgen", "Guild members who turned into a worgen look like one to you. Off shows them as themselves. Your own form is on the Worgen tab, or type /worgen.", "others")
   add("checkbutton", "wag", "Tails wag", "Tails wag now and then, and react to emotes. Off keeps everybody's tail calm for you.", "show")
-  add("checkbutton", "bell", "My bell jingles", "The bell on your collar makes a sound when it swings.", "show")
-  add("checkbutton", "bells", "Other bells jingle", "Hear the bells of other players near you, too.", "others")
-  add("checkbutton", "voices", "Hear voices", "Hear characters near you purr, meow, bark, pant and howl, by emote or when they type it in say, yell or guild chat. What your own character does is on the Habits tab of the tail screen.")
   add("dropdown", "paw", "Paw over OwO Tails users", "Shows a paw when your mouse is over somebody in the guild who has OwO Tails too: as the cursor, or on their tooltip. The cursors for attacking, casting and looting stay as they are.", nil, nil, {"Off", "Cursor", "Tooltip"})
   add("dropdown", "pawicon", "Paw", "Which paw that is.", nil, nil, {"Furry paw", "Paw print", "Gold paw"})
   add("checkbutton", "minimap", "Minimap button", "Show the tail button on the minimap. /tails always works.")
   add("checkbutton", "sheet", "Character sheet button", "Show the tail button on your character sheet.")
   add("checkbutton", "news", "Update notices", "Show what's new after an update, and tell you when somebody in the guild has a newer version.")
   button("OwOTailsShowNews", "OWOTAILS_SHOWNEWS", "What's new", function() T.News() end)
+
+  start("Performance")
+  add("checkbutton", "inraid", "Show them in raids", "Off hides other players' tails while you are in a raid group.", "show")
+  add("checkbutton", "hd", "HD tails", "Smooth tails with many more triangles. Off shows low-poly tails that match the game's original 2004 models.", "show")
+  add("slider", "most", "Most tails at once", "How many other players can have a tail at the same time. The nearest ones win. Lower is faster.", "show", "")
+  add("slider", "range", "Tail distance", "How far away other players' tails are shown. Lower is faster.", "show", " yards")
+  add("checkbutton", "move", "Tail physics", "Tails swing, hang and curl up with the body. Off leaves a simple sway, which is faster.", "show")
+  add("slider", "moverange", "Physics distance", "Tails further from the camera only sway. Lower is faster.", "move", " yards")
+
+  start("Sounds")
+  add("checkbutton", "bell", "My bell jingles", "The bell on your collar makes a sound when it swings.", "show")
+  add("slider", "bellvol", "My bell's volume", "How loud your own bell is. Let go of the slider to hear it. The game's own sound volume counts too.", "bell", "%", nil, 5)
+  add("checkbutton", "bells", "Other bells jingle", "Hear the bells of other players near you, too.", "others")
+  add("slider", "bellsvol", "Other bells' volume", "How loud other players' bells are, right beside you.", "bells", "%", nil, 5)
+  add("slider", "bellsrange", "Other bells' distance", "Bells further away from you than this are silent.", "bells", " yards")
+  add("checkbutton", "voices", "Hear voices", "Hear characters near you purr, meow, bark, pant and howl, by emote or when they type it in say, yell or guild chat. What your own character does is on the Habits tab of the tail screen.")
+  add("slider", "voicevol", "Voices' volume", "How loud purring, meowing, barking, panting, howling and the worgen are.", "voices", "%", nil, 5)
+  add("slider", "voicerange", "Voices' distance", "How far voices carry. At 100% you hear a purr up to 30 yards away, a meow 45, a bark 60 and a howl 100.", "voices", "%", nil, 5)
+  add("dropdown", "falloff", "Quieter with distance", "How quickly bells and voices get quieter the further away they are. With None they stay nearly as loud until the distance set above, where they fade out.", nil, nil, {"None", "A little", "Normal", "A lot"})
   button("OwOTailsShowCredits", "OWOTAILS_SHOWCREDITS", "Sound credits", function() if T.creditsframe then T.creditsframe:Hide() end T.Credits() end)
-  T.page = page
-  table.insert(GameOptions, page)
+  for _, p in ipairs(T.pages) do table.insert(GameOptions, p) end
   if OptionsFrame_UpdateCategories then OptionsFrame_UpdateCategories() end
 end
 

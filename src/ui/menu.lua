@@ -24,7 +24,7 @@ T.tabs = {"Tail", "Ears", "Collar", "Habits", "Worgen"}
 T.wolfs = {"Yourself", "Worgen"}
 -- The buttons on the Worgen tab, each with its furs: numbers of T.coats, from 0. A later kind of model is one more line here.
 T.eras = {{"2004", {5, 6, 7, 8, 0, 1, 2, 3, 4}, "The worgen from 2004, plain, and the ones from Northrend in armour of their own."},
-  {"Cataclysm", {9}, "Wears your own gear, with furs, faces, manes and ears to choose from. To get it, close the game and run OwOTails-Worgen.exe once: it comes with the download of OwO Tails."}}
+  {"Cataclysm", {9}, "Wears your own gear, with furs, faces, manes and ears to choose from. If this button is grey, click it to see how to get it."}}
 T.coats = {"Black (Northrend)", "Brown (Northrend)", "Grey (Northrend)", "Red (Northrend)", "White (Northrend)", "Brown (2004)", "Black (2004)", "White (2004)", "Grey (2004)", "Cataclysm"}      -- as in worgen.h; the last one only with its files
 T.furnames = {{"Grey", "Brown", "Black", "White", "Dark brown", "Ghostly grey", "Ghostly violet", "Ghostly blue"},
   {"Grey", "Light grey", "Cream", "Brown", "Dark brown", "Auburn", "Red", "Blue-black", "Black", "Ghostly white", "Ghostly moss", "Ghostly black"}}
@@ -267,7 +267,7 @@ function T.Era(coat) for i, e in ipairs(T.eras) do for _, c in ipairs(e[2]) do i
 function T.HasEra(i) return T.HasCoat(T.eras[i][2][1]) end
 function T.SetEra(i)
   local o, e = T.form, T.eras[i]
-  if not T.HasEra(i) then return UIErrorsFrame:AddMessage("To get the " .. e[1] .. " worgen, close the game and run OwOTails-Worgen.exe once.", 1, .1, .1) end
+  if not T.HasEra(i) then return T.GetCata() end
   T.eras[T.Era()].last = o.coat
   o.coat = e.last or e[2][1]
   if o.shift == 1 and o.wolf == 0 then T.peek = true else o.wolf = 1 end
@@ -710,12 +710,17 @@ end
 -- Escape, for every layout: first closes a box that is open on top, then the menu; asks when there is something to lose.
 function T.Stamp() local o = T.form return (T.off and "0" or T.look.own .. T.Encode(T.look)) .. "|" .. o.wolf .. o.coat .. ":" .. o.wolftail .. o.shift .. T.PickCode() end
 function T.Escape()
-  for _, b in ipairs({T.codebox or false, T.soundbox or false, T.creditsframe or false, ColorPickerFrame or false, T.shown.list or false}) do if b and b:IsVisible() then return b:Hide() end end
-  if T.Stamp() == T.stamp then return T.Close() end
+  for _, b in ipairs({T.codebox or false, T.soundbox or false, T.creditsframe or false, T.catabox or false, ColorPickerFrame or false, T.shown.list or false, T.shown.pages or false}) do if b and b:IsVisible() then return b:Hide() end end
+  T.Leave()
+end
+-- page: the page of the game's options to go to from here
+function T.Leave(page)
+  T.goal = page
+  if T.Stamp() == T.stamp then T.Close() if page then T.ShowOptions(page) end return end
   local p = StaticPopup_Show("OWOTAILS_UNSAVED")
   if p then p = type(p) == "table" and p or getglobal(p) T.Front(p) end
 end
-StaticPopupDialogs["OWOTAILS_UNSAVED"] = {text = "Leave without saving your new look?", button1 = "Leave", button2 = "Keep editing", timeout = 0, whileDead = 1, hideOnEscape = 1, OnAccept = function() if T.shown then T.Close() end end}
+StaticPopupDialogs["OWOTAILS_UNSAVED"] = {text = "Leave without saving your new look?", button1 = "Leave", button2 = "Keep editing", timeout = 0, whileDead = 1, hideOnEscape = 1, OnAccept = function() local page = T.goal if T.shown then T.Close() end if page then T.ShowOptions(page) end end}
 T.escape = CreateFrame("Frame", "OwOTailsEscape")      -- the game hides what is on its list when Escape is pressed
 T.escape:Hide()
 T.escape:SetScript("OnHide", function() if T.shown then T.escape:Show() T.Escape() end end)
@@ -725,7 +730,7 @@ function T.Close()
   T.shown, T.dirty = nil, false
   T.escape:Hide() StaticPopup_Hide("OWOTAILS_UNSAVED")
   T.Veil()
-  if T.codebox then T.codebox:Hide() end if T.soundbox then T.soundbox:Hide() end if T.creditsframe then T.creditsframe:Hide() end
+  if T.codebox then T.codebox:Hide() end if T.soundbox then T.soundbox:Hide() end if T.creditsframe then T.creditsframe:Hide() end if T.catabox then T.catabox:Hide() end
   if f then f:Hide() end
   if ColorPickerFrame then ColorPickerFrame:Hide() end
   for w, strata in pairs(T.lifted) do w:SetFrameStrata(strata) T.lifted[w] = nil end
@@ -1139,7 +1144,7 @@ end
 function T.Label(b, text) if b.label then b.label:SetText(text) else b:SetText(text) end end
 -- What the character does: a button that opens a list, above it or below.
 function T.PoseBar(f, p, w, h, kind, down)
-  local b = T.Button(p, "Pose", w, h, kind, function() if f.list:IsVisible() then f.list:Hide() else f.list:Show() end end)
+  local b = T.Button(p, "Pose", w, h, kind, function() if f.list:IsVisible() then f.list:Hide() else if f.pages then f.pages:Hide() end f.list:Show() end end)
   f.poseButton = b
   local mark = b:CreateTexture(nil, "OVERLAY") mark:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up") mark:SetWidth(20) mark:SetHeight(20) mark:SetPoint("RIGHT", b, "RIGHT", -8, kind == "glue" and 3 or 0)
   local l, cols, n = CreateFrame("Frame", nil, p), 3, table.getn(T.poses)
@@ -1155,6 +1160,27 @@ function T.PoseBar(f, p, w, h, kind, down)
     local c = T.Button(l, T.poses[i][1], 90, 20, "flat", function() PlaySound("igMainMenuOptionCheckBoxOn") T.SetPose(k) end)
     c:SetPoint("TOPLEFT", l, "TOPLEFT", 10 + math.mod(i - 1, cols) * 92, -10 - math.floor((i - 1) / cols) * 22 - (i >= first and 8 or 0))
     f.poses[i] = c
+  end
+  l:Hide() l:SetScript("OnHide", function() l:Hide() end)
+  return b
+end
+-- Options: opens a list of our pages in the game's options.
+function T.OptionsBar(f, p, w, h, kind, down)
+  if not GameOptions then return end
+  local l
+  local b = T.Button(p, "Options", w, h, kind, function() if l:IsVisible() then l:Hide() else if f.list then f.list:Hide() end l:Show() end end)
+  local mark = b:CreateTexture(nil, "OVERLAY") mark:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up") mark:SetWidth(20) mark:SetHeight(20) mark:SetPoint("RIGHT", b, "RIGHT", kind == "glue" and -10 or -2, kind == "glue" and 3 or 0)
+  l = CreateFrame("Frame", nil, p)
+  f.pages, f.pagesButton = l, b
+  l:SetWidth(120) l:SetHeight(86) l:EnableMouse(true) T.Above(l, f, 40)
+  l:SetBackdrop({bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 16, insets = {left = 4, right = 4, top = 4, bottom = 4}})
+  l:SetBackdropColor(.06, .05, .05, 1) l:SetBackdropBorderColor(.6, .5, .3)
+  if down then l:SetPoint("TOPLEFT", b, "BOTTOMLEFT", 0, -2) else l:SetPoint("BOTTOM", b, "TOP", 0, 2) end
+  l.rows = {}
+  for i, name in ipairs({"General", "Performance", "Sounds"}) do
+    local k = i
+    l.rows[i] = T.Button(l, name, 100, 20, "flat", function() l:Hide() T.Leave(T.pages[k + 1]) end)
+    l.rows[i]:SetPoint("TOPLEFT", l, "TOPLEFT", 10, 12 - i * 22)
   end
   l:Hide() l:SetScript("OnHide", function() l:Hide() end)
   return b
@@ -1182,6 +1208,7 @@ function T.Scene(f)
   f.scene = m
   return m
 end
+function T.Beside(b, ...) if b then b:SetPoint(unpack(arg)) end end
 function T.Above(f, base, n) f:SetFrameLevel(base:GetFrameLevel() + n) end
 
 -- ------------------------------------------------------------------------------------------------ layouts
@@ -1253,6 +1280,7 @@ T.build.classic = function()
   T.Turner(f, stage, 1):SetPoint("LEFT", l, "RIGHT", -19, 0)
   T.Fader(f, stage):SetPoint("BOTTOMLEFT", p, "BOTTOMRIGHT", 14, 0)
   local back = T.Button(stage, "Back", 130, 34, "glue", T.Close) back:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -50, 20)
+  T.Beside(T.OptionsBar(f, stage, 130, 34, "glue"), "RIGHT", back, "LEFT", -14, 0)
   local ok = T.Button(stage, "Accept", 170, 40, "glue", T.Accept) ok:SetPoint("BOTTOM", back, "TOP", 0, 4)
   local none = T.Button(stage, "No tail", 130, 34, "glue", function() T.off = true T.Changed() end) none:SetPoint("BOTTOM", ok, "TOP", 0, 4)
   local mt, cd, ms = T.Extras(stage, 150, 34, "glue") mt:SetPoint("BOTTOM", none, "TOP", 0, 4) ms:SetPoint("BOTTOM", mt, "TOP", 0, 0) cd:SetPoint("BOTTOM", ms, "TOP", 0, 0)
@@ -1291,7 +1319,8 @@ T.build.modern = function()
   local mt, cd, ms = T.Extras(p, 164, 24, "flat") mt:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 88) ms:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 88) cd:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 116)
   T.Button(p, "Cancel", 164, 34, "flat", T.Close):SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 22)
   T.Button(p, "Accept", 164, 34, "flat", T.Accept):SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 22)
-  T.PoseBar(f, stage, 200, 28, "flat"):SetPoint("BOTTOM", f, "BOTTOM", -190, 26)
+  local pose = T.PoseBar(f, stage, 200, 28, "flat") pose:SetPoint("BOTTOM", f, "BOTTOM", -190, 26)
+  T.Beside(T.OptionsBar(f, stage, 100, 28, "flat"), "LEFT", pose, "RIGHT", 8, 0)
   T.StyleBar(stage, 96, 22, "flat", 6):SetPoint("TOPLEFT", f, "TOPLEFT", 20, -18)
   T.Fader(f, stage):SetPoint("TOPLEFT", f, "TOPLEFT", 446, -19)
   return f
@@ -1332,7 +1361,8 @@ T.build.barber = function()
   local mt, cd, ms = T.Extras(q, 102, 24, "panel") mt:SetPoint("BOTTOM", q, "BOTTOM", -53, 148) ms:SetPoint("BOTTOM", q, "BOTTOM", 53, 148) cd:SetPoint("BOTTOM", q, "BOTTOM", 0, 174)
   f.text = q:CreateFontString(nil, "OVERLAY") f.text:SetFont("Fonts\\FRIZQT__.TTF", 11) f.text:SetTextColor(.16, .09, .02)
   f.text:SetWidth(196) f.text:SetPoint("BOTTOM", q, "BOTTOM", 0, 78) f.text:SetHeight(64)
-  T.PoseBar(f, stage, 200, 24, "panel"):SetPoint("BOTTOM", f, "BOTTOM", 0, 18)
+  local pose = T.PoseBar(f, stage, 200, 24, "panel") pose:SetPoint("BOTTOM", f, "BOTTOM", 0, 18)
+  T.Beside(T.OptionsBar(f, stage, 96, 24, "panel"), "LEFT", pose, "RIGHT", 6, 0)
   T.StyleBar(stage, 90, 22, "panel", 4):SetPoint("TOPLEFT", f, "TOPLEFT", 16, -14)
   T.Fader(f, stage):SetPoint("TOPLEFT", f, "TOPLEFT", 20, -44)
   return f
@@ -1349,6 +1379,7 @@ T.build.window = function()
   local head = T.Tex(f, "ARTWORK", "Interface\\DialogFrame\\UI-DialogBox-Header", 280, 64) head:SetPoint("TOP", f, "TOP", 0, 12)
   T.Text(f, "GameFontNormal", "OwO Tails"):SetPoint("TOP", head, "TOP", 0, -14)
   local x = CreateFrame("Button", nil, f, "UIPanelCloseButton") x:SetPoint("TOPRIGHT", f, "TOPRIGHT", -5, -5) x:SetScript("OnClick", T.Close)
+  T.Beside(T.OptionsBar(f, f, 96, 20, "panel", true), "TOPLEFT", f, "TOPLEFT", 22, -14)
   local INSET = {bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 16, insets = {left = 4, right = 4, top = 4, bottom = 4}}
   local v = CreateFrame("Frame", nil, f) v:SetWidth(320) v:SetHeight(330) v:SetPoint("TOPLEFT", f, "TOPLEFT", 22, -36)
   v:SetBackdrop(INSET) v:SetBackdropColor(.05, .05, .08, 1)
@@ -1388,7 +1419,7 @@ function T.Open(style)
     T.PickLists()      -- the body may be another one than at login
     T.stamp = T.Stamp()
   end
-  if T.codebox then T.codebox:Hide() end if T.soundbox then T.soundbox:Hide() end if T.creditsframe then T.creditsframe:Hide() end
+  if T.codebox then T.codebox:Hide() end if T.soundbox then T.soundbox:Hide() end if T.creditsframe then T.creditsframe:Hide() end if T.catabox then T.catabox:Hide() end
   T.shown = nil          -- switching layouts keeps the edits
   if old then old:Hide() end
   if not T.frames[style] then T.frames[style] = T.build[style]() end

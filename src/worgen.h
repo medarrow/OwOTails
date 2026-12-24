@@ -150,7 +150,7 @@ void puff(uint64_t g, uintptr_t unit, bool wolf, const Look* usual) {
   static uint32_t kit[35] = {}; uintptr_t rows = rd<uintptr_t>(kKits), from = valid(rows) && rd<uint32_t>(kMostKits) >= 3609 ? rd<uintptr_t>(rows + 3609 * 4) : 0;
   if (!kit[0] && valid(from)) { memcpy(kit, reinterpret_cast<const void*>(from), sizeof kit); kit[13] = 0; }      // 13: its sound
   if (kit[0]) pPlayKit(unit, nullptr, kit, 2, nullptr);
-  ++puffs; tail::V3 at, my; if (!wolf || !g_rings.voices || (usual && usual->voice == 3) || !whereIs(g, at) || !whereIs(pActivePlayer(), my) || tail::len(at - my) > 60) return;
+  ++puffs; tail::V3 at, my; if (!wolf || !g_rings.voices || (usual && usual->voice == 3) || !whereIs(g, at) || !whereIs(pActivePlayer(), my) || tail::len(at - my) > 60 * g_loud.voiceReach) return;
   EnterCriticalSection(&g_cs); g_cues.push_back({kGrowls[((uint32_t)(g ^ halfMinute()) * 0x9E3779B1u >> 16) % 3], at, g, 10, 60, false});
   if (const Form* f = formOf(unit)) if (std::string own = recording(unit, "howl", halfMinute()); f->on) g_cues.push_back({own.empty() ? "Creature\\Worgen\\mWorgenFidget3a.wav" : own, at, g, 15, 100, false, .8, 0, GetTickCount() + 700});
   LeaveCriticalSection(&g_cs);

@@ -7,6 +7,10 @@ local PAGE = "https://github.com/medarrow/OwOTails/releases"
 
 -- newest first; the first one is this version
 T.news = {
+  {"0.6.2", {"OwO Tails has its own category in Escape > Options, with the pages General, Performance and Sounds. The Options button in the tail menu takes you there.",
+    "Volume sliders for your bell, other players' bells and voices, how far you hear them, and how quickly they fade with distance.",
+    "No Cataclysm worgen yet? Click the grey button on the Worgen tab: it explains how to get it, with the link.",
+    "You now hear the bells of other players near you, unless you turn that off."}},
   {"0.6.1", {"Fixed: the game closed with \"Invalid function pointer\" for everybody who doesn't also have a mod like SuperWoW or nampower."}},
   {"0.6.0", {"Worgen! Turn into one with /worgen or on the new Worgen tab: the Cataclysm worgen in your own gear (run OwOTails-Worgen.exe once to get it) or the ones from 2004 and Northrend, a tail in the same colour (or your own), and if you like you turn into one by yourself in combat. Guild members with this version see it too.",
     "A slider for the backdrop of the full screens: fade it to see the game world behind your character.",
@@ -190,6 +194,49 @@ function T.Credits()
   local function lift(f, n) f:SetFrameStrata("FULLSCREEN_DIALOG") f:SetFrameLevel(n) for _, q in ipairs({f:GetChildren()}) do lift(q, n + 2) end end
   w:SetParent(T.shown or UIParent) w:ClearAllPoints() w:SetPoint("CENTER", T.shown or UIParent, "CENTER", 0, 0)
   lift(w, 50) w.scroll:SetVerticalScroll(0) w:Show() w.Pick(1) w.edit:ClearFocus()
+end
+
+-- The Cataclysm worgen isn't installed: how to get it, with the link to copy.
+local FILES = "https://github.com/medarrow/OwOTails/releases/download/v0.6.0/OwOTails.zip"
+function T.GetCata()
+  local w = T.catabox
+  if w and w:IsVisible() then return w:Hide() end
+  if not w then
+    w = CreateFrame("Frame", "OwOTailsGetCata", UIParent)
+    T.catabox = w
+    w:SetWidth(530) w:SetHeight(346) w:EnableMouse(true)
+    w:SetBackdrop({bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = true, tileSize = 32, edgeSize = 32, insets = {left = 11, right = 12, top = 12, bottom = 11}})
+    local bg = T.Tex(w, "BORDER", {.04, .04, .05, .94}) bg:SetPoint("TOPLEFT", w, "TOPLEFT", 11, -11) bg:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -11, 11)
+    T.Text(w, "GameFontNormalLarge", "Get the Cataclysm worgen"):SetPoint("TOP", w, "TOP", 0, -24)
+    local above
+    local function say(font, text, x, gap)
+      local t = T.Text(w, font, text)
+      t:SetWidth(470 - x) t:SetJustifyH("LEFT")
+      if above then t:SetPoint("TOPLEFT", above, "BOTTOMLEFT", x - above.x, -gap) else t:SetPoint("TOPLEFT", w, "TOPLEFT", 30 + x, -gap) end
+      t.x, above = x, t
+      return t
+    end
+    say("GameFontHighlight", "It needs extra files that aren't on your computer yet. You only have to do this once.", 0, 54)
+    say("GameFontNormal", "1.  Copy this link with Ctrl+C and paste it into your web browser:", 0, 14)
+    local e = CreateFrame("EditBox", nil, w)
+    w.edit = e
+    e:SetWidth(456) e:SetHeight(22) e:SetPoint("TOPLEFT", above, "BOTTOMLEFT", 6, -8) e:SetFontObject(GameFontHighlightSmall) e:SetAutoFocus(false)
+    local back = T.Tex(w, "ARTWORK", {.25, .22, .16, .9}) back:SetPoint("TOPLEFT", e, "TOPLEFT", -6, 0) back:SetPoint("BOTTOMRIGHT", e, "BOTTOMRIGHT", 6, 0)
+    e:SetScript("OnTextChanged", function() if this:GetText() ~= FILES then this:SetText(FILES) this:HighlightText() end end)
+    e:SetScript("OnEditFocusGained", function() this:HighlightText() end)
+    e:SetScript("OnEditFocusLost", function() this:HighlightText(0, 0) end)
+    e:SetScript("OnEscapePressed", function() this:ClearFocus() w:Hide() end)
+    say("GameFontNormal", "2.  Close the game.", 0, 42)
+    say("GameFontNormal", "3.  Extract the zip into your Interface\\AddOns folder.", 0, 12)
+    say("GameFontHighlight", "Interface is in your game folder, next to WoW.exe. Right-click the zip, choose Extract All and pick the AddOns folder. If Windows asks, replace the files.", 22, 4)
+    say("GameFontHighlight", "It is right when you have Interface\\AddOns\\OwOTails\\worgen.", 22, 6)
+    say("GameFontNormal", "4.  Start the game and come back to the Worgen tab.", 0, 12)
+    T.Button(w, "Close", 100, 24, "panel", function() w:Hide() end):SetPoint("BOTTOM", w, "BOTTOM", 0, 22)
+    table.insert(UISpecialFrames, "OwOTailsGetCata")      -- Escape closes it
+  end
+  local function lift(f, n) f:SetFrameStrata("FULLSCREEN_DIALOG") f:SetFrameLevel(n) for _, q in ipairs({f:GetChildren()}) do lift(q, n + 2) end end
+  w:SetParent(T.shown or UIParent) w:ClearAllPoints() w:SetPoint("CENTER", T.shown or UIParent, "CENTER", 0, 0)
+  lift(w, 50) w:Show() w.edit:SetText(FILES) w.edit:SetText("") w.edit:SetFocus()      -- changing the text fills in the link; set directly, it isn't drawn
 end
 
 -- Said once per version and session, and only in your own chat window.

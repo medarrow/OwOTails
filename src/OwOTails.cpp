@@ -13,7 +13,7 @@
 // Some offsets come from VanillaHelpers (https://github.com/isfir/VanillaHelpers) and WeirdUtils. MIT license.
 
 #define NOMINMAX
-#define VERSION "0.6.1"      // the first entry in src/ui/news.lua must be the same
+#define VERSION "0.6.2"      // the first entry in src/ui/news.lua must be the same
 #include <windows.h>
 #include <share.h>
 
@@ -542,9 +542,11 @@ struct Collar {
   Bob bob[2]; tail::V3 at[2], speed[2]; uint32_t ms = 0; DWORD seen = 0, rang = 0, gap = 450;
 };
 std::unordered_map<uintptr_t, Collar> g_collars;      // by collar model
-struct Rings { bool mine = true, others = false, voices = true; } g_rings;
+struct Rings { bool mine = true, others = true, voices = true; } g_rings;
+enum CueKind { kVoice, kMyBell, kOtherBell };
+struct Loudness { double mine = 1, others = 1, voices = 1, bellYards = 20, voiceReach = 1, falloff = 1; } g_loud;      // from the options; falloff: how strongly it gets quieter with distance, 1 as in nature
 struct Said { DWORD at = 0; int what = 0; }; std::unordered_map<uint64_t, Said> g_said;      // who made which sound when
-struct Cue { std::string name; tail::V3 at; uint64_t guid; double full, most; bool flat; double loud = 1; int what = 0; DWORD from = 0; };      // a sound to play: loud up to `full` yards, gone at `most`; it moves with guid; from: not before then; flat: in a window, not in the world
+struct Cue { std::string name; tail::V3 at; uint64_t guid; double full, most; bool flat; double loud = 1; int what = 0; DWORD from = 0; int kind = kVoice; };      // a sound to play: loud up to `full` yards, gone at `most`; it moves with guid; from: not before then; flat: in a window, not in the world
 std::vector<Cue> g_cues; double g_shake = 0;           // g_shake: the bell's strongest shake, for tests
 
 const neck::Ring* neckOf(uintptr_t body, int height) {
@@ -573,7 +575,7 @@ bool collarSafe(uintptr_t c, float* out) { __try { return collarMatrix(c, out); 
 void jingle(int kind, uint32_t ticked, bool loud, tail::V3 at, int who) {
   int pick = look::choose(ticked, 0, 4 + kind, (uint32_t)rand(), 0); if (pick < 0) return;      // bells ring by the physics here, which nobody shares: any will do
   EnterCriticalSection(&g_cs);
-  if (g_cues.size() < 8) g_cues.push_back({look::kVoices[4 + kind][pick].file, at, who == 1 ? pActivePlayer() : 0, 4, 25, !who, loud ? .5 : .3});
+  if (g_cues.size() < 8) g_cues.push_back({look::kVoices[4 + kind][pick].file, at, who == 1 ? pActivePlayer() : 0, 4, 20, !who, loud ? .5 : .3, 0, 0, who == 2 ? kOtherBell : kMyBell});
   LeaveCriticalSection(&g_cs);
 }
 // Bends the band around the neck, and lets the bell and the tag swing.
@@ -613,7 +615,7 @@ void poseCollar(uintptr_t c) {
       for (int i = 0; i < steps; ++i) { V3 a = (pull - q.d * dot(pull, q.d)) * (pace * pace) - q.v * (2 * damp * pace); q.v = q.v + a * g; q.d = unit(q.d + q.v * g, {0, 0, -1}); q.v = q.v - q.d * dot(q.v, q.d); q.d = rest(q.d, &q.v); }
       if (!b) {        // the little ball inside doesn't follow at once
         q.lag = q.lag + (q.v - q.lag) * (1 - std::exp(-dt / .06)); double shake = len(q.v - q.lag); g_shake = std::max(g_shake, shake);
-        if (shake > 1.6 && l.bell % 4 && now - e.rang > e.gap && (e.who == 2 ? g_rings.others && len(apply(A, view)) < 14 : g_rings.mine)) e.gap = now - e.rang > 5000 ? 450 : std::min<DWORD>(3500, e.gap + 350 + rand() % 200), e.rang = now, jingle(l.bell % 4, l.sounds[4 + l.bell % 4], shake > 5, A, e.who);      // less and less often on a long run
+        if (shake > 1.6 && l.bell % 4 && now - e.rang > e.gap && (e.who == 2 ? g_rings.others && len(apply(A, view)) < g_loud.bellYards + 30 : g_rings.mine)) e.gap = now - e.rang > 5000 ? 450 : std::min<DWORD>(3500, e.gap + 350 + rand() % 200), e.rang = now, jingle(l.bell % 4, l.sounds[4 + l.bell % 4], shake > 5, A, e.who);      // less and less often on a long run
       }
     }
     e.at[b] = A; V3 z = q.d * -1., x = unit(ahead - z * dot(ahead, z), {1, 0, 0}), y = cross(z, x);
@@ -1011,9 +1013,14 @@ bool whereIs(uint64_t guid, tail::V3& at) {
   uintptr_t u = guid ? pObjectPtr(kPlayer, nullptr, guid, 0) : 0; if (!valid(u)) return false;
   at = {rd<float>(u + UnitPos), rd<float>(u + UnitPos + 4), rd<float>(u + UnitPos + 8) + 1.5}; return true;
 }
+// 0 to 1, at this many yards
+double loudness(const Cue& c, double d) {
+  const double reach = c.flat ? 1 : c.kind == kOtherBell ? g_loud.bellYards / 20 : c.kind == kVoice ? g_loud.voiceReach : 1, full = c.full * reach, most = c.most * reach, mine = c.kind == kOtherBell ? g_loud.others : c.kind == kMyBell ? g_loud.mine : g_loud.voices;
+  return std::clamp(std::pow(full / std::max(full, d), g_loud.falloff) * std::clamp((most - d) / (most * .3), 0., 1.) * c.loud * mine * (c.name.find('\\') == std::string::npos ? 1 : .7), 0., 1.);
+}
 void tune(int channel, Cue& c) {
   tail::V3 me; whereIs(c.guid, c.at); if (!whereIs(pActivePlayer(), me)) me = c.at; if (c.flat) c.at = me;
-  double d = tail::len(c.at - me), v = c.full / std::max(c.full, d) * std::clamp((c.most - d) / (c.most * .3), 0., 1.) * c.loud * setting("SoundVolume", 1) * (c.name.find('\\') == std::string::npos ? 1 : .7); float at[3] = {(float)-c.at.y, (float)c.at.z, (float)c.at.x};
+  double d = tail::len(c.at - me), v = loudness(c, d) * setting("SoundVolume", 1); float at[3] = {(float)-c.at.y, (float)c.at.z, (float)c.at.x};
   g_fmod.volume(channel, (int)std::lround(255 * std::clamp(v, 0., 1.))); g_fmod.place(channel, at, nullptr);
   char b[160]; snprintf(b, sizeof b, "%s %.1f yards, volume %d", c.name.c_str(), d, (int)std::lround(255 * std::clamp(v, 0., 1.))); g_heard = b;
 }
@@ -1036,6 +1043,8 @@ void playCues() {      // on the main thread, every frame
     if (!g_fmod.ok) { pExecute(("PlaySoundFile('Interface\\\\AddOns\\\\OwOTails\\\\sounds\\\\" + c.name + ".wav')").c_str(), "OwOTails"); continue; }
     if (c.flat) for (size_t i = 0; i < g_playing.size(); ++i) if (g_playing[i].cue.flat) g_fmod.stop(g_playing[i].channel), g_playing.erase(g_playing.begin() + i--);      // one preview at a time
     if (setting("MasterSoundEffects", 1) == 0) continue;
+    if (tail::V3 me; !c.flat && whereIs(pActivePlayer(), me) && loudness(c, tail::len(c.at - me)) < .004) continue;      // too far away, or turned down
+    if (c.kind == kOtherBell && std::count_if(g_playing.begin(), g_playing.end(), [](const Playing& p) { return p.cue.kind == kOtherBell; }) >= 6) continue;      // a raid full of bells
     void* s = sample(c.name); if (!s) continue;
     int channel = g_fmod.play(-1, s, nullptr, 1); if (channel < 0) continue;
     tune(channel, c); g_fmod.pause(channel, 0); g_playing.push_back({channel, c});
@@ -1053,7 +1062,7 @@ void say(uint64_t guid, int what, int how = 0) {
   static std::map<std::pair<uint64_t, int>, std::pair<uint32_t, int>> made; if (made.size() > 2000) made.clear();      // counted even when it isn't heard: the others count it too
   uint32_t half = halfMinute(); auto& count = made[{guid, what}]; if (count.first != half) count = {half, 0}; const int nth = count.second++;
   uint64_t me = pActivePlayer(); uintptr_t u = pObjectPtr(kPlayer, nullptr, guid, 0); tail::V3 at, my; if (!g_rings.voices || !whereIs(guid, at) || !whereIs(me, my)) return;
-  const Look* l = lookOf(guid, u, me); const auto& k = sounds[what]; if ((l && l->voice == 3) || tail::len(at - my) > k.most * reach[how]) return;
+  const Look* l = lookOf(guid, u, me); const auto& k = sounds[what]; if ((l && l->voice == 3) || tail::len(at - my) > k.most * reach[how] * g_loud.voiceReach) return;
   DWORD now = GetTickCount(); if (g_said.size() > 500) g_said.clear(); Said& s = g_said[guid]; if (s.what && now - s.at < sounds[s.what].ms) return;
   for (Playing& p : g_playing) if (p.cue.guid == guid && p.cue.what == s.what && s.what) return;
   int pick = look::choose(l ? l->sounds[what - 1] : look::kStandard[what - 1], guid, what, half, nth); if (pick < 0) return;
@@ -1302,13 +1311,13 @@ int __fastcall luaHeard(void* L) {
   float l = 0, r = 0; if (!g_playing.empty()) g_fmod.levels(g_playing.back().channel, &l, &r);
   pPushString(L, g_heard.c_str()); pPushNumber(L, (double)g_playing.size()); pPushNumber(L, l); pPushNumber(L, r); return 4;
 }
-// OwOTailSound(kind [, pick]): the names to choose from for "purr", "meow", "bark", "pant" or "howl", with | between; or plays one, for you only.
+// OwOTailSound(kind [, pick [, 0: a bell as loud as your own, 1: as other players']]): the names to choose from for "purr", "meow", "bark", "pant" or "howl", with | between; or plays one, for you only.
 int __fastcall luaSound(void* L) {
   std::string k = str(L, 1); int i = 0; while (i < look::kKinds && k != look::kKindNames[i]) ++i; if (i == look::kKinds) return 0;
   if (!pIsNumber(L, 2)) { std::string all; for (int n = 0; n < look::kVoiceCount; ++n) if (const look::Voice& v = look::kVoices[i][n]; v.name) all += std::string(all.empty() ? "" : "|") + (look::kStandard[i] >> n & 1 ? "+" : "-") + v.name + "^" + v.by; pPushString(L, all.c_str()); return 1; }
   int n = (int)pToNumber(L, 2); if (n < 0 || n >= look::kVoiceCount || !look::kVoices[i][n].name) return 0;
   std::string f = look::kVoices[i][n].file; if (g_fmod.ok && !sample(f)) return 0;
-  EnterCriticalSection(&g_cs); g_cues.push_back({f, {}, 0, 100, 200, true}); LeaveCriticalSection(&g_cs); pPushNumber(L, 1); return 1;
+  EnterCriticalSection(&g_cs); g_cues.push_back({f, {}, 0, 100, 200, true, i > 4 && pIsNumber(L, 3) ? .5 : 1., 0, 0, i < 5 ? kVoice : pIsNumber(L, 3) && pToNumber(L, 3) ? kOtherBell : kMyBell}); LeaveCriticalSection(&g_cs); pPushNumber(L, 1); return 1;
 }
 // OwOTailLook(unit): the code of what a player in sight wears, "0" for nothing
 int __fastcall luaLook(void* L) {
@@ -1405,6 +1414,15 @@ int __fastcall luaView(void* L) {
   worgen::shown = !pIsNumber(L, 12) || pToNumber(L, 12) != 0;
   return 0;
 }
+// OwOTailLoudness(my bell, other bells, voices, bell distance, voice distance, falloff [, 0 voice | 1 my bell | 2 other bell, yards]): volumes and the voices' distance in percent, the bells' in yards,
+// falloff 0 none to 3 steep. With the last two: how loud (0 to 1) a meow or a bell is from there
+int __fastcall luaLoudness(void* L) {
+  for (int i = 1; i <= 6; ++i) if (!pIsNumber(L, i)) return 0;
+  static const double steep[] = {0, .5, 1, 2}; auto percent = [&](int i, double least) { return std::clamp(pToNumber(L, i), least, 300.) / 100; };
+  g_loud = {percent(1, 0), percent(2, 0), percent(3, 0), std::clamp(pToNumber(L, 4), 5., 100.), percent(5, 10), steep[std::clamp((int)pToNumber(L, 6), 0, 3)]};
+  if (!pIsNumber(L, 7) || !pIsNumber(L, 8)) return 0;
+  int kind = (int)pToNumber(L, 7); pPushNumber(L, loudness(kind ? Cue{"", {}, 0, 4, 20, false, .5, 0, 0, kind} : Cue{"", {}, 0, 8, 45, false}, pToNumber(L, 8))); return 1;
+}
 // OwOTailPaw(1-3 | 0): that paw as the cursor for as long as the mouse stays over the player it is over now
 int __fastcall luaPaw(void* L) {
   int n = pIsNumber(L, 1) ? (int)pToNumber(L, 1) : 0; g_paw.over = n ? rd<uint64_t>(kMouseover) : 0; if (n == g_paw.icon || n < 1 || n > 3) return 0;
@@ -1475,6 +1493,7 @@ void __fastcall hkLoadScripts() {
   pRegister("OwOTailLook", reinterpret_cast<uintptr_t>(&luaLook));
   pRegister("OwOTailPlay", reinterpret_cast<uintptr_t>(&luaPlay));
   pRegister("OwOTailView", reinterpret_cast<uintptr_t>(&luaView));
+  pRegister("OwOTailLoudness", reinterpret_cast<uintptr_t>(&luaLoudness));
   pRegister("OwOTailPaw", reinterpret_cast<uintptr_t>(&luaPaw));
   pRegister("OwOTailCombat", reinterpret_cast<uintptr_t>(&luaCombat));
   pRegister("OwOTailBuild", reinterpret_cast<uintptr_t>(&luaBuild));

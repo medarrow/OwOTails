@@ -51,6 +51,8 @@ mod, delete its line in `dlls.txt`, `OwOTails.dll`, `OwOTails.ini` and `Interfac
 
 ### The Cataclysm worgen
 
+In the game, the grey **Cataclysm** button on the Worgen tab explains a short way to get it, with a link to copy. The other way:
+
 Its models, furs, helmets and voices are Blizzard's, so they are not part of OwO Tails. A small program in the download fetches them
 from another project on GitHub, [mod-worgoblin](https://github.com/heyitsbench/mod-worgoblin), and makes them fit this client. You do
 this once, and an update of OwO Tails doesn't undo it.
@@ -82,8 +84,8 @@ delete the folder `Interface\AddOns\OwOTails\worgen`, and `Worgen_M.m2` and `Wor
 - `/tails news` shows what changed. OwO Tails tells you when somebody in your guild has a newer version (it can't look on
   the internet itself).
 - `/tails guild` lists the guild members whose tails you have received.
-- Escape > Options has an **OwO Tails** page: how many tails to show, how far, physics, HD tails,
-  whose bells you hear, buttons.
+- Escape > Options (or the **Options** button in the tail screens) has an **OwO Tails** category: **General** (what to show, the paw, buttons), **Performance** (how many tails, how
+  far, physics, HD tails) and **Sounds** (whose bells and voices you hear, how loud, how far, and how quickly they fade with distance).
 
 **Sharing:** your tail code goes out as a hidden addon message on the guild channel when you log in, press Accept, or
 somebody else logs in and asks. It can take up to 40 seconds to arrive. Your client remembers the last tail of every guild
