@@ -95,6 +95,7 @@ constexpr Line kErrorLines[] = {{0, "errinventoryfull"}, {1, "errnoammo"}, {2, "
   {49, "errmustequipitem"}, {50, "errabilitycooldown"}, {51, "errcantuseitem"}, {52, "errchestinuse"}, {54, "errnotenoughmoney"}, {55, "erritemlocked"}, {57, "erroutofrange"}, {59, "errcanttradesoulbounditem"}, {61, "erritemlocked"},
   {62, "errguildpermissions"}, {63, "errnorage"}, {64, "errnoenergy"}};      // VocalUISounds.dbc
 constexpr int kSpeaks = 99;                             // Cue.what of a spoken line
+constexpr const char* kGrowls[] = {"Creature\\Worgen\\mWorgenAttackA.wav", "Creature\\Worgen\\mWorgenAttackB.wav", "Creature\\Worgen\\mWorgenAttackC.wav"};
 bool looked = false;                                    // for the recordings; again after /reload
 // A recording of this line for this unit, or "" when they are no worgen or there is none. take: which one, the same everywhere.
 std::string recording(uintptr_t unit, const char* line, uint32_t take) {
@@ -107,8 +108,9 @@ std::string recording(uintptr_t unit, const char* line, uint32_t take) {
     }
     for (auto& v : have) std::sort(v.second.begin(), v.second.end()); logf("worgen voices: %d recordings", n);
   }
-  if (have.empty() || !formOf(unit)) return {};
-  auto it = have.find((rd<uint32_t>(rd<uintptr_t>(unit + UnitFields) + 0x90) >> 16 & 255 ? "worgen\\female\\" : "worgen\\male\\") + std::string(line)); return it == have.end() ? std::string() : it->second[take % it->second.size()];
+  if (!formOf(unit)) return {};
+  auto it = have.find((rd<uint32_t>(rd<uintptr_t>(unit + UnitFields) + 0x90) >> 16 & 255 ? "worgen\\female\\" : "worgen\\male\\") + std::string(line)); if (it != have.end()) return it->second[take % it->second.size()];
+  return strcmp(line, "roar") ? "" : kGrowls[take % 3];      // the game has a growl for that at least
 }
 bool speak(uintptr_t unit, const std::string& file, bool flat) {
   uint64_t g = rd<uint64_t>(rd<uintptr_t>(unit + UnitFields)); tail::V3 at; if (file.empty() || !whereIs(g, at)) return false;
@@ -149,8 +151,7 @@ void puff(uint64_t g, uintptr_t unit, bool wolf, const Look* usual) {
   if (!kit[0] && valid(from)) { memcpy(kit, reinterpret_cast<const void*>(from), sizeof kit); kit[13] = 0; }      // 13: its sound
   if (kit[0]) pPlayKit(unit, nullptr, kit, 2, nullptr);
   ++puffs; tail::V3 at, my; if (!wolf || !g_rings.voices || (usual && usual->voice == 3) || !whereIs(g, at) || !whereIs(pActivePlayer(), my) || tail::len(at - my) > 60) return;
-  static const char* growls[] = {"Creature\\Worgen\\mWorgenAttackA.wav", "Creature\\Worgen\\mWorgenAttackB.wav", "Creature\\Worgen\\mWorgenAttackC.wav"};
-  EnterCriticalSection(&g_cs); g_cues.push_back({growls[((uint32_t)(g ^ halfMinute()) * 0x9E3779B1u >> 16) % 3], at, g, 10, 60, false});
+  EnterCriticalSection(&g_cs); g_cues.push_back({kGrowls[((uint32_t)(g ^ halfMinute()) * 0x9E3779B1u >> 16) % 3], at, g, 10, 60, false});
   if (const Form* f = formOf(unit)) if (std::string own = recording(unit, "howl", halfMinute()); f->on) g_cues.push_back({own.empty() ? "Creature\\Worgen\\mWorgenFidget3a.wav" : own, at, g, 15, 100, false, .8, 0, GetTickCount() + 700});
   LeaveCriticalSection(&g_cs);
 }

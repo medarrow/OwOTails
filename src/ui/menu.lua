@@ -24,7 +24,7 @@ T.tabs = {"Tail", "Ears", "Collar", "Habits", "Worgen"}
 T.wolfs = {"Yourself", "Worgen"}
 -- The buttons on the Worgen tab, each with its furs: numbers of T.coats, from 0. A later kind of model is one more line here.
 T.eras = {{"2004", {5, 6, 7, 8, 0, 1, 2, 3, 4}, "The worgen from 2004, plain, and the ones from Northrend in armour of their own."},
-  {"Cataclysm", {9}, "Wears your own gear, with furs, faces, manes and ears to choose from. Needs extra files."}}
+  {"Cataclysm", {9}, "Wears your own gear, with furs, faces, manes and ears to choose from. To get it, close the game and run OwOTails-Worgen.exe once: it comes with the download of OwO Tails."}}
 T.coats = {"Black (Northrend)", "Brown (Northrend)", "Grey (Northrend)", "Red (Northrend)", "White (Northrend)", "Brown (2004)", "Black (2004)", "White (2004)", "Grey (2004)", "Cataclysm"}      -- as in worgen.h; the last one only with its files
 T.furnames = {{"Grey", "Brown", "Black", "White", "Dark brown", "Ghostly grey", "Ghostly violet", "Ghostly blue"},
   {"Grey", "Light grey", "Cream", "Brown", "Dark brown", "Auburn", "Red", "Blue-black", "Black", "Ghostly white", "Ghostly moss", "Ghostly black"}}
@@ -267,7 +267,7 @@ function T.Era(coat) for i, e in ipairs(T.eras) do for _, c in ipairs(e[2]) do i
 function T.HasEra(i) return T.HasCoat(T.eras[i][2][1]) end
 function T.SetEra(i)
   local o, e = T.form, T.eras[i]
-  if not T.HasEra(i) then return UIErrorsFrame:AddMessage("The " .. e[1] .. " worgen needs extra files that aren't installed.", 1, .1, .1) end
+  if not T.HasEra(i) then return UIErrorsFrame:AddMessage("To get the " .. e[1] .. " worgen, close the game and run OwOTails-Worgen.exe once.", 1, .1, .1) end
   T.eras[T.Era()].last = o.coat
   o.coat = e.last or e[2][1]
   if o.shift == 1 and o.wolf == 0 then T.peek = true else o.wolf = 1 end

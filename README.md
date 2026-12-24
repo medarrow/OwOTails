@@ -20,8 +20,8 @@ one, and everybody who has the mod sees them.
   move, the bell jingles, and you can write your own text on the plate, in eight fonts and finishes. They fit the neck of every race.
 - **Worgen:** `/worgen` or the Worgen tab turns you into one, with a matching tail, and by itself in combat if you like. Guild
   members with the mod see it too. There are four plain furs from 2004 and five from Northrend in armour of their own, with models
-  that Turtle WoW already has. The **Cataclysm** button is for a worgen that wears your own gear; its models are Blizzard's and not
-  included, so without them it stays grey, and a guildmate who has them shows up as the nearest Northrend one. It is only a look.
+  that Turtle WoW already has, and the **Cataclysm** worgen, which wears your own gear and has furs, faces, manes, ears and beards to
+  choose from. It needs one [extra step](#the-cataclysm-worgen). It is only a look.
 - **Four screens** to pick from: 2004 character creation, modern, barbershop and a small window.
   The backdrop of the full screens can fade to show the game world.
   Drag to turn your character, right-drag (or Shift and drag) to move it, and use the wheel to zoom.
@@ -48,6 +48,24 @@ the game can only read them from there.
 
 To update, replace `OwOTails.dll`. If you had 0.1.0 you can delete `Data\OwOTails`: it isn't used any more. To remove the
 mod, delete its line in `dlls.txt`, `OwOTails.dll`, `OwOTails.ini` and `Interface\AddOns\OwOTails`.
+
+### The Cataclysm worgen
+
+Its models, furs, helmets and voices are Blizzard's, so they are not part of OwO Tails. A small program in the download fetches them
+from another project on GitHub, [mod-worgoblin](https://github.com/heyitsbench/mod-worgoblin), and makes them fit this client. You do
+this once, and an update of OwO Tails doesn't undo it.
+
+1. Close the game.
+2. Unzip `OwOTails-Worgen.exe` into your game folder, next to `WoW.exe`, and start it. It isn't signed, so Windows may say it protected
+   your PC: "More info", then "Run anyway".
+3. Check that the first line shows your game folder, and press **Install**. It downloads about 56 MB.
+4. When it says "Done", start the game, type `/tails` and open the **Worgen** tab. The **Cataclysm** button isn't grey any more.
+
+If the download doesn't work, get the [whole project as a zip](https://github.com/heyitsbench/mod-worgoblin/archive/refs/heads/master.zip)
+(it is large), choose "I have that project as a zip already", pick the zip and press **Install**.
+
+Without this step everything else works, and you see a guildmate's Cataclysm worgen as the nearest Northrend one. To take it out again,
+delete the folder `Interface\AddOns\OwOTails\worgen`, and `Worgen_M.m2` and `Worgen_F.m2` in `Interface\AddOns\OwOTails\models`.
 
 ## Use
 
@@ -85,7 +103,8 @@ log=1
 ## Build
 
 Run `build.cmd` with Visual Studio 2022 (C++) installed. The result is `build\OwOTails.dll`, with the models, patterns and
-icons from `assets` inside.
+icons from `assets` inside. `installer\build.cmd` makes `build\OwOTails-Worgen.exe`
+with the C# compiler that is part of Windows.
 
 Hooks use [MinHook](https://github.com/TsudaKageyu/minhook) (BSD licence, in `external`).
 
