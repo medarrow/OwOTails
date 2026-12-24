@@ -95,19 +95,20 @@ bool g_all = false; Look g_allLook;              // every player (test switch)
 struct FrameTail { Look look; double wind = 0; };
 std::map<uintptr_t, FrameTail> g_frames;         // UI model frames whose character gets a tail
 const char kDir[] = "Interface\\AddOns\\OwOTails\\";   // the client reads loose files here without an MPQ
-std::vector<uint8_t> g_masks;                    // patterns.bin
+std::vector<uint8_t> g_masks;                    // coats.bin
 bool g_uiRun = false;                            // the embedded Lua has run in this Lua state
 // Test measurements, per tail (OwOTailStat).
 struct Stat { int frames = 0, meshChecks = 0, clipped = 0; double clip = 0, lean = 0, jerk = 0, gap = 9, ground = 9, body[4] = {}; tail::V3 prev[2], pose[2]; };
 bool g_measure = false;
 struct Tune { float fwd = 0, up = 0, side = 0, pitch = 0, scale = 1; } g_tune;
 std::map<std::string, body::Info> g_bodies;   // by character model path
-struct Live { Look look; bool dead = false; double low = 0, rest = 0; std::string shown; double wind = 0; Stat stat; tail::State sim; uintptr_t body = 0; uint32_t ms = 0; DWORD seen = 0; };
+struct Live { Look look; bool dead = false, out = true; double grown = 1; DWORD grownAt = 0;  double low = 0, rest = 0; std::string shown; double wind = 0; Stat stat; tail::State sim; uintptr_t body = 0; uint32_t ms = 0; DWORD seen = 0; };
 std::unordered_map<uintptr_t, Live> g_live;    // by tail model
 tail::Tuning g_phys;
 bool g_physOn = true;
 // Viewing limits, set by the options (OwOTailView). Frames in the UI are not limited.
-struct View { bool show = true, others = true; int most = 15; double range = 40, move = 40; } g_view;
+struct View { bool show = true, others = true; int most = 15; double range = 40, move = 40; bool hd = false; } g_view;
+int g_combat = -1;                             // test switch: everybody in combat (1) or not (0)
 int g_wanted = 0, g_shown = 0;                 // other players' tails, for OwOTailInfo
 LONGLONG g_simTicks = 0; int g_simRuns = 0;
 float g_lean = 0;                              // how far the last tail's tip was from its pose, for tests
@@ -163,7 +164,10 @@ bool placement(uintptr_t tail, float* out) {
   EnterCriticalSection(&g_cs);
   const body::Info a = bodyInfo(body); Tune t = g_tune; ++g_placed;
   auto lv = g_live.find(tail);
-  if (lv != g_live.end()) { const float* v = lv->second.look.v; t.scale *= v[0]; t.up += v[2]; t.fwd -= v[3]; t.pitch -= v[4] * 0.0174533f; }
+  if (lv != g_live.end()) { const float* v = lv->second.look.v; t.scale *= v[0]; t.up += v[2]; t.fwd -= v[3]; t.pitch -= v[4] * 0.0174533f;
+    // tails that only show in combat grow out and draw back in
+    Live& l = lv->second; DWORD now = GetTickCount(); double dt = std::min<DWORD>(now - l.grownAt, 100) * .001; l.grownAt = now;
+    l.grown = std::clamp(l.grown + (l.out ? dt / .45 : -dt / .7), 0., 1.); t.scale *= (float)std::max(.02, l.grown * l.grown * (3 - 2 * l.grown)); }
   LeaveCriticalSection(&g_cs);
   if (!a.ok) return false;
   float s = a.size * t.scale, c = cosf(t.pitch) * s, n = sinf(t.pitch) * s;
@@ -196,13 +200,20 @@ const Widths& widths(uintptr_t tailModel, uintptr_t h) {
   Widths& w = known[pathOf(tailModel)]; double n[kPts] = {}; V3 p[kPts]; uintptr_t bones = rd<uintptr_t>(h + 0x38);
   for (int k = 0; k < kSeg; ++k) p[k] = vec(rd<body::P3>(bones + (k + 1) * 0x6C + 0x60));
   p[kSeg] = p[kSeg - 1] * 2 - p[kSeg - 2];
-  for (uint32_t i = 0; i < rd<uint32_t>(h + 0x44); ++i) {
+  uint32_t solid = rd<uint32_t>(h + 0x44); uintptr_t part = valid(rd<uintptr_t>(h + 0x50)) ? rd<uintptr_t>(rd<uintptr_t>(h + 0x50) + 0x1C) : 0;
+  if (valid(part)) solid = std::min<uint32_t>(solid, rd<uint16_t>(part + 6));   // lightning around it has no weight
+  for (uint32_t i = 0; i < solid; ++i) {
     V3 v = vec(rd<body::P3>(rd<uintptr_t>(h + 0x48) + i * 0x30)); int best = 0; double d = 1e9;
     for (int k = 0; k < kPts; ++k) if (len(v - p[k]) < d) d = len(v - p[k]), best = k;
     double across = 1e9; for (int k = 1; k < kPts; ++k) across = std::min(across, len(v - closest({p[k - 1], p[k], 0}, v)));
     w.r[best] += across; ++n[best];
   }
-  for (int k = 0; k < kPts; ++k) w.r[k] = n[k] ? w.r[k] / n[k] : k ? w.r[k - 1] : .02;
+  for (int k = 0; k < kPts; ++k) w.r[k] = n[k] ? w.r[k] / n[k] : 0;
+  // the low-poly tails have stretches without a vertex: in between the ones around them
+  for (int k = 0; k < kPts; ++k) if (!n[k]) {
+    int a = k, b = k; while (a >= 0 && !n[a]) --a; while (b < kPts && !n[b]) ++b;
+    w.r[k] = a < 0 && b >= kPts ? .02 : a < 0 ? w.r[b] : b >= kPts ? w.r[a] : w.r[a] + (w.r[b] - w.r[a]) * (k - a) / (b - a);
+  }
   return w;
 }
 
@@ -242,11 +253,14 @@ void simulate(uintptr_t tailModel) {
   using namespace tail;
   uintptr_t scene = rd<uintptr_t>(tailModel + MScene), body = rd<uintptr_t>(tailModel + MParent), h = rd<uintptr_t>(rd<uintptr_t>(tailModel + MShared) + SHeader);
   float* mats = rd<float*>(tailModel + MBones);
-  if (!valid(reinterpret_cast<uintptr_t>(mats)) || !valid(h) || rd<uint32_t>(h + 0x34) != kPts) return;
+  if (!valid(reinterpret_cast<uintptr_t>(mats)) || !valid(h) || (rd<uint32_t>(h + 0x34) != kPts && rd<uint32_t>(h + 0x34) != kPts + kSeg)) return;
+  bool tufted = rd<uint32_t>(h + 0x34) > kPts;   // a second set of bones, lying on the first, for the edges of the fur collars
   const float *view = reinterpret_cast<const float*>(scene + SceneView), *inv = reinterpret_cast<const float*>(scene + SceneInvView);
   uintptr_t bones = rd<uintptr_t>(h + 0x38);
   auto pivot = [&](int i) { return vec(rd<body::P3>(bones + i * 0x6C + 0x60)); };
   // point k is the pivot of bone k + 1; the last one is the tip
+  // The edges' bones start each frame where the tail's own are, whatever the client left in them.
+  if (tufted) memcpy(mats + kPts * 16, mats + 16, kSeg * 64);
   V3 pv[kPts]; Input in;
   for (int k = 0; k < kSeg; ++k) pv[k] = apply(pivot(k + 1), mats + (k + 1) * 16);
   pv[kSeg] = apply(pivot(kSeg) * 2 - pivot(kSeg - 1), mats + kSeg * 16);
@@ -254,13 +268,13 @@ void simulate(uintptr_t tailModel) {
   for (int k = 0; k < kPts; ++k) in.pose[k] = apply(pv[k], inv);
 
   LARGE_INTEGER t0, t1; QueryPerformanceCounter(&t0);
-  V3 out[kPts]; bool on; double thick = 1;
+  V3 out[kPts]; bool on; double thick = 1, bushy = 1;
   EnterCriticalSection(&g_cs);
   const body::Info& info = bodyInfo(body);
   uintptr_t bm = rd<uintptr_t>(body + MBones);
   double scale = len(turn({0, 0, 1}, reinterpret_cast<const float*>(body + MView)));
   Live& l = g_live[tailModel];
-  thick = l.look.v[1] / l.look.v[0];
+  thick = l.look.v[1] / l.look.v[0]; bushy = look::tuftReach(l.look);
   // the tail's thickness along its length, from its mesh
   const Widths& wide = widths(tailModel, h);
   double grown = len(pv[1] - pv[0]) / std::max(1e-6, len(pivot(2) - pivot(1))) * thick;
@@ -278,13 +292,15 @@ void simulate(uintptr_t tailModel) {
   in.groundZ = apply(apply({0, 0, 0}, rv), inv).z;
 
   uint32_t ms = rd<uint32_t>(scene + SceneTime);
-  if (l.body != body || GetTickCount() - l.seen > 500) l.sim.init = false, l.low = l.rest = 0;
+  uint32_t away = GetTickCount() - l.seen;   // not drawn: off screen, or the client stuttered
+  if (l.body != body || away > 5000) l.sim.init = false, l.low = l.rest = 0;
   double dt = (int32_t)(ms - l.ms) * .001;
   // Sitting or lying: the hips stay close to the ground for a moment.
   if (info.hips >= 0 && in.caps == info.limbs) {
     const Capsule& hc = in.cap[info.hips]; V3 hips = lerp(hc.a, hc.b, .5), legs{};
     bool low = in.ground && l.look.rest && !l.dead && hips.z - in.groundZ < .42 * info.limb[info.hips].a.z * scale;
     l.low = low ? l.low + std::clamp(dt, 0., .1) : 0;
+    if (away > 500 && low && l.look.rest) l.low = 1, l.rest = 1, l.sim.init = l.sim.init && l.body == body;   // was already sitting: no uncurling
     l.rest = std::clamp(l.rest + (l.low > .3 ? 1 : -1) * std::clamp(dt, 0., .1) * 1.8, 0., 1.);
     for (int k = 0; k < info.hips; ++k) legs = legs + (in.cap[k].b - hips) * (1. / info.hips);
     bool lying = info.torso >= 0 && std::fabs(unit(in.cap[info.torso].b - in.cap[info.torso].a, {0, 0, 1}).z) < .5;
@@ -301,7 +317,7 @@ void simulate(uintptr_t tailModel) {
 
   on = g_physOn;
   Tuning feel = g_phys;
-  double stiff = std::pow(1.6, 1 - 2 * l.look.v[5]) * (l.look.shape >= 8 ? 2 : 1);   // stubby tails barely swing
+  double stiff = std::pow(1.6, 1 - 2 * l.look.v[5]) * ((l.look.shape == 8 || l.look.shape == 9) ? 2 : 1);   // stubby tails barely swing
   feel.freqRoot *= stiff; feel.freqTip *= stiff; feel.damping *= 1.5 - l.look.v[5];
   if (on) step(l.sim, in, dt, feel); else l.sim.init = false;
   l.ms = ms; l.body = body; l.seen = GetTickCount();
@@ -323,12 +339,15 @@ void simulate(uintptr_t tailModel) {
     double c = dot(u, d), f = c > -.999 ? 1 / (1 + c) : 0;
     auto swing = [&](V3 p) { return p * c + cross(ax, p) + ax * (dot(ax, p) * f); };
     ex = swing(ex); ey = swing(ey); ez = swing(ez);
-    auto rot = [&](V3 p) { return turned(p * thick + u0 * (dot(p, u0) * (1 - thick))); };   // thicker across, not along
-    float* m = mats + (k + 1) * 16;
+    for (int twin = 0; twin <= (int)tufted; ++twin) {
+    double wide = twin ? thick * bushy : thick;
+    auto rot = [&](V3 p) { return turned(p * wide + u0 * (dot(p, u0) * (1 - wide))); };   // thicker across, not along
+    float* m = mats + (twin ? kPts + k : k + 1) * 16;
     for (int row = 0; row < 4; ++row) {
       V3 p{m[row * 4], m[row * 4 + 1], m[row * 4 + 2]};
       p = row < 3 ? rot(p) : rot(p - pv[k]) + at;
       m[row * 4] = (float)p.x, m[row * 4 + 1] = (float)p.y, m[row * 4 + 2] = (float)p.z;
+    }
     }
     at = at + d * len(seg);
   }
@@ -383,29 +402,50 @@ std::string readFile(const std::string& path) {
   fclose(f); return s;
 }
 
-// The fur texture for a look, made the first time it is needed.
-std::string furTexture(const Look& l) {
-  std::string rel = std::string(kDir) + "fur\\" + look::textureKey(l) + ".blp", full = gamePath(rel);
+// The client only knows the loose files that were there when it started: it looks them up in a table (0x647E60). Ours
+// are made while it runs, so for the fur folder the disk is asked instead. May run on the client's loading thread.
+int(__fastcall* oLocate)(const char* path, char* out, uint32_t size, uint32_t flags, int* type, int* archive);
+int __fastcall hkLocate(const char* path, char* out, uint32_t size, uint32_t flags, int* type, int* archive) {
+  static const char dir[] = "Interface\\AddOns\\OwOTails\\fur\\";
+  if (path && out && type && !_strnicmp(path, dir, sizeof dir - 1)) {
+    std::string full = gamePath(path);
+    if (full.size() < size && GetFileAttributesA(full.c_str()) != INVALID_FILE_ATTRIBUTES) {
+      memcpy(out, full.c_str(), full.size() + 1); *type = 0;   // 0 = a file on disk
+      if (archive) *archive = 0;
+      return 1;
+    }
+  }
+  return oLocate(path, out, size, flags, type, archive);
+}
+
+// The fur texture for a look, made the first time it is needed. kind: 0 fur, 1 a lightning bolt, 2 glowing cracks, 3 surges.
+std::string furTexture(const Look& l, int kind = 0) {
+  char light[40]; snprintf(light, sizeof light, "%s_%d_%06X", kind == 1 ? "bolt" : kind == 2 ? "glow" : "surge", kind == 2 ? l.pattern : 0, l.colour[2]);
+  std::string rel = std::string(kDir) + "fur\\" + (kind ? light : look::textureKey(l)) + ".blp", full = gamePath(rel);
   if (GetFileAttributesA(full.c_str()) != INVALID_FILE_ATTRIBUTES) return rel;
   if (g_masks.empty()) {
-    std::string m = readFile(gamePath(std::string(kDir) + "patterns.bin")); g_masks.assign(m.begin(), m.end());
-    if (g_masks.size() != look::kPatterns * look::kW * look::kH * 3) logf("patterns.bin: %u bytes, unusable", (unsigned)g_masks.size()), g_masks.assign(1, 0);
+    std::string m = readFile(gamePath(std::string(kDir) + "coats.bin")); g_masks.assign(m.begin(), m.end());
+    if (g_masks.size() != (look::kPatterns + 2) * look::kW * look::kH * 3) logf("coats.bin: %u bytes, unusable", (unsigned)g_masks.size()), g_masks.assign(1, 0);
   }
   if (g_masks.size() < 2) return "";
   CreateDirectoryA(gamePath(std::string(kDir) + "fur").c_str(), nullptr);
-  std::string blp = look::makeBlp(&g_masks[l.pattern * look::kW * look::kH * 3], l); FILE* f = nullptr;
+  size_t mi = (size_t)(kind == 3 ? look::kPatterns : l.pattern) * look::kW * look::kH * 3; if (mi + look::kW * look::kH * 3 > g_masks.size()) return "";
+  const uint8_t* mask = &g_masks[mi]; std::string blp = kind ? look::lightBlp(mask, l.colour[2], kind >= 2) : look::makeBlp(mask, &g_masks[(look::kPatterns + 1) * look::kW * look::kH * 3], l); FILE* f = nullptr;
   if (fopen_s(&f, full.c_str(), "wb") || !f) { logf("cannot write %s", full.c_str()); return ""; }
   fwrite(blp.data(), 1, blp.size(), f); fclose(f);
   return rel;
 }
 
 void dress(uintptr_t tail, const Look& l) {
-  std::string path = furTexture(l);
+  bool storm = !strcmp(look::kShapes[l.shape].file, "Scorpion");
+  for (int kind = 0; kind < (storm ? 4 : 1); ++kind) {
+  std::string path = furTexture(l, kind);
   if (path.empty()) return;
   uint32_t flags = 0;
   pTexFlags(&flags, 3, 0, 0, 0, 0, 0, 1, 0);
   if (uintptr_t tex = pTextureCreate(path.c_str(), kItemStatus, flags, 1, 1))   // last 1: loose files allowed
-    { pSetTexture(tail, 2, tex); pTextureRelease(tex); }
+    { pSetTexture(tail, kind ? 10 + kind : 2, tex); pTextureRelease(tex); }
+  }
 }
 
 // Hides the tail a body has by itself (tauren) while it wears one of ours. The client keeps a switch per mesh piece
@@ -436,32 +476,50 @@ void hideOwnTail(uintptr_t body, bool hide) {
 }
 
 // Makes the body's tail match: none (null), or this look. Main thread only.
-void setTail(uintptr_t body, const Look* want, double wind, bool dead = false) {
+// out: false draws it back in, and takes it off once it is gone. Only the world uses that.
+void setTail(uintptr_t body, const Look* want, double wind, bool dead = false, bool out = true, bool grow = false) {
   if (want && !isPlayerBody(body)) want = nullptr;
   uintptr_t tail = findTail(body);
+  if (want && !out) {
+    EnterCriticalSection(&g_cs);
+    auto l = g_live.find(tail); bool gone = !tail || l == g_live.end() || l->second.grown <= 0 || GetTickCount() - l->second.grownAt > 1000;
+    LeaveCriticalSection(&g_cs);
+    if (gone) want = nullptr;
+  }
+  std::string file = want ? std::string(g_view.hd ? "HD_" : "LP_") + look::kShapes[want->shape].file : "";
   if (tail && want) {   // another shape needs another model
     const char* p = strstr(pathOf(tail), "ail_"); 
-    if (!p || _stricmp(p + 4, look::kShapes[want->shape].file)) { pDetach(tail); tail = 0; ++g_detached; }
+    if (!p || _stricmp(p + 4, file.c_str())) { pDetach(tail); tail = 0; ++g_detached; }
   }
   if (tail && !want) { pDetach(tail); ++g_detached; }
   hideOwnTail(body, want != nullptr);
   if (!want) return;
   bool fresh = !tail;
   if (fresh) {
-    tail = pCreateModel(rd<uintptr_t>(body + MScene), (std::string("OwOTails\\Tail_") + look::kShapes[want->shape].file + ".m2").c_str(), 0);
+    tail = pCreateModel(rd<uintptr_t>(body + MScene), (std::string("OwOTails\\Tail_") + file + ".m2").c_str(), 0);
     if (!tail) return;
     if (!isTail(tail)) {   // files missing: the client hands out its error cube
       pRelease(tail);
-      static bool told = false; if (!told) { told = true; logf("tail models missing: Data\\OwOTails"); }
+      static bool told = false; if (!told) {
+        told = true; logf("tail models missing: Data\\OwOTails");
+        pExecute("DEFAULT_CHAT_FRAME:AddMessage('OwO Tails: the tail models could not be loaded. Is the folder Data/OwOTails there, and customassets.dll in dlls.txt?', 1, .3, .3)", "OwOTails");
+      }
       return;
     }
   }
   EnterCriticalSection(&g_cs);
   Live& l = g_live[tail];
-  if (fresh) l = Live();
+  if (fresh) { l = Live(); l.grownAt = GetTickCount(); if (grow) l.grown = 0; }
+  l.out = out;
   l.look = *want; l.wind = wind; l.dead = dead; std::string key = look::textureKey(*want); bool same = l.shown == key; l.shown = key;
   LeaveCriticalSection(&g_cs);
   if (!same) dress(tail, *want);
+  // no tufts at all: the collars, the second piece of the model, are switched off
+  if (!g_view.hd && look::kShapes[want->shape].tuft > 0 && rd<uint32_t>(tail + MLoaded)) {
+    bool changed = false;
+    for (int k = 0; k < 2; ++k) { int* on = rd<int*>(tail + 0x98 + k * 4); if (valid(reinterpret_cast<uintptr_t>(on)) && (on[1] != 0) != (want->bushy > 0)) on[1] = want->bushy > 0, changed = true; }
+    if (changed) pGeosetsChanged(tail);
+  }
   if (!fresh) return;
   pAttach(tail, body, kAttachId);
   pRelease(tail);   // the body holds the only reference now
@@ -473,7 +531,7 @@ bool __fastcall collect(void* ctx, void*, uint64_t guid) { static_cast<std::vect
 void update() {
   if (!pActivePlayer()) return;
   uint64_t me = pActivePlayer(); uintptr_t self = pObjectPtr(kPlayer, nullptr, me, 0);
-  struct Other { uintptr_t body; const Look* look; bool dead; double far2; };
+  struct Other { uintptr_t body; const Look* look; bool dead, out; double far2; };
   std::vector<Other> others; std::vector<uint64_t> guids;
   pEnumVisible(&collect, &guids);
   for (uint64_t g : guids) {
@@ -486,20 +544,23 @@ void update() {
     if (it != g_show.end()) want = it->second.on ? &it->second.look : nullptr;
     else if (!g_defaults.empty())
       if (const char* name = pPlayerName(u, 0)) { auto d = g_defaults.find(name); if (d != g_defaults.end()) want = &d->second; }
+    if (want && !g_all && !look::allowed(want->shape, want->pattern, pPlayerName(u, 0))) want = nullptr;
     uintptr_t fields = rd<uintptr_t>(u + 0x110);   // health: the dead don't curl up
     bool dead = valid(fields) && rd<int>(fields + 0x58) <= 0;
-    if (g == me || !want) { setTail(body, g_view.show ? want : nullptr, 0, dead); continue; }
+    bool out = !want || !want->when || g_combat > 0 || (g_combat < 0 && valid(fields) && rd<uint32_t>(fields + 0xB8) & 0x80000);   // unit flag: in combat
+    if (g == me || !want) { setTail(body, g_view.show ? want : nullptr, 0, dead, out, want && want->when); continue; }
     double d2 = 0;
     if (valid(self)) for (int k = 0; k < 3; ++k) { double d = rd<float>(u + UnitPos + k * 4) - rd<float>(self + UnitPos + k * 4); d2 += d * d; }
     if (findTail(body)) d2 *= .8;   // who has one keeps it a little longer, so tails at the limit don't flicker
-    others.push_back({body, want, dead, d2});
+    if (!out && !findTail(body)) { setTail(body, nullptr, 0); continue; }   // hidden ones don't use up a place
+    others.push_back({body, want, dead, out, d2});
   }
   // The nearest ones within the limits; the rest is taken off, which costs nothing.
   std::sort(others.begin(), others.end(), [](const Other& a, const Other& b) { return a.far2 < b.far2; });
   int shown = 0;
   for (const Other& o : others) {
     bool on = g_view.show && g_view.others && shown < g_view.most && o.far2 <= g_view.range * g_view.range;
-    shown += on; setTail(o.body, on ? o.look : nullptr, 0, o.dead);
+    shown += on; setTail(o.body, on ? o.look : nullptr, 0, o.dead, o.out, o.look->when);
   }
   g_wanted = (int)others.size(); g_shown = shown;
 }
@@ -516,7 +577,7 @@ void runUi() {
   g_uiRun = true;
   HMODULE self = nullptr;
   GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(&runUi), &self);
-  for (const char* name : {"PRESETS_LUA", "MENU_LUA", "OPTIONS_LUA", "TESTER_LUA"})
+  for (const char* name : {"PRESETS_LUA", "MENU_LUA", "OPTIONS_LUA", "SYNC_LUA", "TESTER_LUA"})
     if (HRSRC res = FindResourceA(self, name, MAKEINTRESOURCEA(10))) {
       std::string code(static_cast<const char*>(LockResource(LoadResource(self, res))), SizeofResource(self, res));
       logf("%s: %u bytes, %s", name, (unsigned)code.size(), pExecute(code.c_str(), name) ? "run" : "FAILED");
@@ -553,7 +614,22 @@ int __fastcall luaTail(void* L) {
   g_show[g] = {on, l};
   pPushNumber(L, 1); return 1;
 }
-int __fastcall luaDefault(void* L) { Look l; if (look::parse(str(L, 2).c_str(), l)) g_defaults[str(L, 1)] = l; return 0; }   // (name, code)
+// OwOTailAuto(unit [, code]): the code of the tail that suits this player's race, hair and skin; with a code, that tail in
+// their colours. Nil if the race shown is unknown.
+bool autoLook(uint64_t guid, Look& l, bool keep) {
+  uintptr_t u = guid ? pObjectPtr(kPlayer, nullptr, guid, 0) : 0, body = valid(u) ? rd<uintptr_t>(u + UnitModel) : 0, f = valid(u) ? rd<uintptr_t>(u + 0x110) : 0;
+  if (!valid(body) || !valid(f)) return false;
+  const char* p = strrchr(pathOf(body), '\\'); if (!p) return false;
+  std::string model(p + 1); model = model.substr(0, model.find('.'));
+  uint32_t bytes = rd<uint32_t>(f + 0x304);   // PLAYER_BYTES: skin, face, hair style, hair colour
+  return keep ? look::match(model.c_str(), bytes & 255, bytes >> 24, l) : look::automatic(model.c_str(), bytes & 255, bytes >> 24, pPlayerName(u, 0), l);
+}
+int __fastcall luaAuto(void* L) {
+  Look l; std::string c = str(L, 2); bool keep = !c.empty();
+  if ((keep && !look::parse(c.c_str(), l)) || !autoLook(pGuidFromName(str(L, 1).c_str()), l, keep)) { pPushNil(L); return 1; }
+  pPushString(L, look::encode(l).c_str()); return 1;
+}
+int __fastcall luaDefault(void* L) { Look l; std::string c = str(L, 2); if (c == "0") g_defaults.erase(str(L, 1)); else if (look::parse(c.c_str(), l)) g_defaults[str(L, 1)] = l; return 0; }   // (name, code or 0)
 // OwOTailFrame(modelFrame, code | 1 | 0 [, headwind]): the frame must be a Model (PlayerModel, DressUpModel...)
 int __fastcall luaFrame(void* L) {
   uintptr_t f = frameArg(L); std::string c = str(L, 2); Look l;
@@ -595,12 +671,13 @@ int __fastcall luaPlay(void* L) {
   }
   pPushNil(L); return 1;
 }
-// OwOTailView(show, others, most, range, move): viewing limits; range is from you, move (physics) from the camera
+// OwOTailView(show, others, most, range, move, hd): viewing limits, and the smooth models instead of the low-poly ones; range is from you, move (physics) from the camera
 int __fastcall luaView(void* L) {
   for (int i = 1; i <= 5; ++i) if (!pIsNumber(L, i)) return 0;
-  g_view = {pToNumber(L, 1) != 0, pToNumber(L, 2) != 0, (int)pToNumber(L, 3), pToNumber(L, 4), pToNumber(L, 5)};
+  g_view = {pToNumber(L, 1) != 0, pToNumber(L, 2) != 0, (int)pToNumber(L, 3), pToNumber(L, 4), pToNumber(L, 5), pIsNumber(L, 6) && pToNumber(L, 6) != 0};
   return 0;
 }
+int __fastcall luaCombat(void* L) { g_combat = pIsNumber(L, 1) ? pToNumber(L, 1) != 0 : -1; return 0; }   // OwOTailCombat(1 | 0 | nil), for tests
 int __fastcall luaBuild(void* L) { pPushString(L, BUILD_ID); return 1; }
 // OwOTailSave(key, value) and OwOTailLoad(key): OwOTails.ini next to the DLL
 int __fastcall luaSave(void* L) { std::string k = str(L, 1), v = str(L, 2); if (!k.empty()) WritePrivateProfileStringA("tails", k.c_str(), v.empty() ? nullptr : v.c_str(), gamePath("OwOTails.ini").c_str()); return 0; }
@@ -644,10 +721,12 @@ void __fastcall hkLoadScripts() {
   pRegister("OwOTail", reinterpret_cast<uintptr_t>(&luaTail));
   pRegister("OwOTailTune", reinterpret_cast<uintptr_t>(&luaTune));
   pRegister("OwOTailPhysics", reinterpret_cast<uintptr_t>(&luaPhysics));
+  pRegister("OwOTailAuto", reinterpret_cast<uintptr_t>(&luaAuto));
   pRegister("OwOTailDefault", reinterpret_cast<uintptr_t>(&luaDefault));
   pRegister("OwOTailFrame", reinterpret_cast<uintptr_t>(&luaFrame));
   pRegister("OwOTailPlay", reinterpret_cast<uintptr_t>(&luaPlay));
   pRegister("OwOTailView", reinterpret_cast<uintptr_t>(&luaView));
+  pRegister("OwOTailCombat", reinterpret_cast<uintptr_t>(&luaCombat));
   pRegister("OwOTailBuild", reinterpret_cast<uintptr_t>(&luaBuild));
   pRegister("OwOTailStat", reinterpret_cast<uintptr_t>(&luaStat));
   pRegister("OwOTailSave", reinterpret_cast<uintptr_t>(&luaSave));
@@ -669,8 +748,12 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
   InitializeCriticalSection(&g_cs);
   char p[MAX_PATH]; GetModuleFileNameA(module, p, MAX_PATH);
   if (char* s = strrchr(p, '\\')) strcpy_s(s + 1, MAX_PATH - (s + 1 - p), "OwOTails.log");
+#ifdef OWO_RELEASE   // quiet, unless OwOTails.ini has log=1 under [debug]
+  if (GetPrivateProfileIntA("debug", "log", 0, gamePath("OwOTails.ini").c_str()))
+#endif
   g_log = _fsopen(p, "w", _SH_DENYNO);
-  bool ok = MH_Initialize() == MH_OK && hook(0x714260, &hkAnimate, oAnimate) && hook(0x511BC0, &hkOnFrame, oOnFrame) && hook(0x490250, &hkLoadScripts, oLoadScripts);
-  logf("OwOTails 0.0.6-dev build " BUILD_ID ": hooks %s", ok ? "ok" : "FAILED");
+  bool ok = MH_Initialize() == MH_OK && hook(0x714260, &hkAnimate, oAnimate) && hook(0x511BC0, &hkOnFrame, oOnFrame) && hook(0x490250, &hkLoadScripts, oLoadScripts) &&
+            hook(0x647E60, &hkLocate, oLocate);
+  logf("OwOTails 0.1.0 build " BUILD_ID ": hooks %s", ok ? "ok" : "FAILED");
   return TRUE;
 }

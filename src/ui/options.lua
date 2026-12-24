@@ -4,7 +4,7 @@ local T = OwOTails
 
 -- ------------------------------------------------------------------------------------------------ settings
 -- key = {default, lowest, highest}; the last two only for sliders
-T.view = {show = {1}, others = {1}, move = {1}, inraid = {1}, most = {15, 1, 40}, range = {40, 10, 100}, moverange = {40, 10, 60}, minimap = {1}, sheet = {1}, angle = {232, 0, 360}}
+T.view = {show = {1}, others = {1}, move = {1}, inraid = {1}, hd = {0}, most = {15, 1, 40}, range = {40, 10, 100}, moverange = {40, 10, 60}, minimap = {1}, sheet = {1}, angle = {232, 0, 360}}
 function T.Get(key)
   local d, v = T.view[key], tonumber(OwOTailLoad("view." .. key) or "")
   if not v then return d[1] end
@@ -18,7 +18,7 @@ end
 function T.Apply()
   local others = T.Get("others")
   if T.Get("inraid") == 0 and GetNumRaidMembers() > 0 then others = 0 end
-  OwOTailView(T.Get("show"), others, T.Get("most"), T.Get("range"), T.Get("moverange"))
+  OwOTailView(T.Get("show"), others, T.Get("most"), T.Get("range"), T.Get("moverange"), T.Get("hd"))
   OwOTailPhysics(T.Get("move"))
   T.PlaceMinimap()
   if T.Get("sheet") == 1 then T.sheet:Show() else T.sheet:Hide() end
@@ -113,6 +113,7 @@ if GameOptions then
   add("checkbutton", "show", "Show tails", "Show tails on characters in the world. Turn this off if you need every frame per second.")
   add("checkbutton", "others", "Show other players' tails", "Off shows only your own tail.", "show")
   add("checkbutton", "inraid", "Show them in raids", "Off hides other players' tails while you are in a raid group.", "show")
+  add("checkbutton", "hd", "HD tails", "Smooth tails with many more triangles. Off shows low-poly tails that match the game's original 2004 models.", "show")
   add("slider", "most", "Most tails at once", "How many other players can have a tail at the same time. The nearest ones win. Lower is faster.", "show", "")
   add("slider", "range", "Tail distance", "How far away other players' tails are shown. Lower is faster.", "show", " yards")
   add("checkbutton", "move", "Tail physics", "Tails swing, hang and curl up with the body. Off leaves a simple sway, which is faster.", "show")

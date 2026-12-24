@@ -1,4 +1,7 @@
 PRESETS_LUA RCDATA "presets.lua"
 MENU_LUA RCDATA "menu.lua"
 OPTIONS_LUA RCDATA "options.lua"
+SYNC_LUA RCDATA "sync.lua"
+#ifndef OWO_RELEASE
 TESTER_LUA RCDATA "tester.lua"
+#endif

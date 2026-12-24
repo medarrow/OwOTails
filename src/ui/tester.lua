@@ -94,7 +94,7 @@ function V.Play(i)
   V.anim, V.time = i, 0
   for c = 1, W * H do
     local code = V.code
-    if code == "presets" then code = OwOTailsPresets[c].code end
+    if code == "presets" then code = OwOTailsAllPresets[c].code end
     OwOTailFrame(V.cells[c], code, V.anims[i][3])
     V.Place(V.cells[c])
     OwOTailStat(V.cells[c], 1)

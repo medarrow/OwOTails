@@ -5,7 +5,7 @@ local function row(key)
     if r:IsShown() and r.option and r.option.name == "OWOTAILS_" .. string.upper(key) then return r end
   end
 end
-local keys = {"show", "others", "inraid", "most", "range", "move", "moverange", "minimap", "sheet"}
+local keys = {"show", "others", "inraid", "hd", "most", "range", "move", "moverange", "minimap", "sheet"}
 local was = {}
 for _, k in ipairs(keys) do was[k] = OwOTailLoad("view." .. k) OwOTailSave("view." .. k, "") end
 T.Apply() T.ShowOptions()
@@ -20,6 +20,7 @@ end
 for _, k in ipairs({"minimap", "sheet", "move", "others", "inraid", "show"}) do local r = row(k) r.control:Click() ok(T.Get(k) == 0, k .. " unchecks") end
 ok(not OwOTailsMinimapButton:IsShown(), "minimap button hides") ok(not OwOTailsSheetButton:IsShown(), "sheet button hides")
 ok(row("range").enabled == false and row("others").enabled == false, "greyed out without Show tails")
+row("show").control:Click() row("hd").control:Click() ok(T.Get("hd") == 1, "hd checks")
 OptionsFrame_RevertOptions()
 for _, k in ipairs(keys) do ok(T.Get(k) == T.view[k][1], "Cancel restores " .. k) end
 ok(OwOTailsMinimapButton:IsShown() and OwOTailsSheetButton:IsShown(), "buttons back after Cancel")

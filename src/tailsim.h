@@ -120,11 +120,6 @@ inline void curl(Input& in, V3 hips, V3 across, V3 toward, bool lying, double si
   }
 }
 
-inline void reset(State& s, const Input& in) {
-  for (int i = 0; i < kPts; ++i) s.x[i] = in.pose[i], s.v[i] = {};
-  s.last = in; s.init = true;
-}
-
 inline void substep(State& s, const Input& in, V3 rootVel, double h, const Tuning& t) {
   constexpr double kPi = 3.14159265358979;
   V3 old[kPts], free[kPts]; bool held[kPts] = {};   // free: the speed before constraints. held: something was in the way
@@ -187,10 +182,26 @@ inline void substep(State& s, const Input& in, V3 rootVel, double h, const Tunin
   }
 }
 
+// Starts over from the pose, but clear of the ground and the body.
+inline void reset(State& s, const Input& in, const Tuning& t) {
+  for (int i = 0; i < kPts; ++i) s.x[i] = in.pose[i], s.v[i] = {};
+  s.last = in; s.init = true;
+  for (int k = 0; k < 2; ++k) substep(s, in, {}, 1 / 120., t);
+}
+
+// After a stutter: what happened in between is unknown, so carry the tail along and let it settle for a moment.
+inline void resume(State& s, const Input& in, const Tuning& t) {
+  V3 moved = in.pose[0] - s.last.pose[0];
+  for (int i = 0; i < kPts; ++i) s.x[i] = s.x[i] + moved, s.v[i] = {};
+  s.last = in;
+  for (int k = 0; k < 30; ++k) substep(s, in, {}, 1 / 120., t);
+}
+
 inline void step(State& s, const Input& in, double dt, const Tuning& t) {
   double jump = len(in.pose[0] - s.last.pose[0]);
   // first frame, loading screen, teleport, or another model shape
-  if (!s.init || dt < 0 || dt > .25 || jump > 3 + 60 * dt) { reset(s, in); return; }
+  if (!s.init || dt < 0 || dt > 5 || jump > 3 + 60 * std::min(dt, .5)) { reset(s, in, t); return; }
+  if (dt > .25) { resume(s, in, t); return; }
   if (dt == 0) return;
   int n = std::clamp((int)std::ceil(dt * 120), 1, 30); double h = dt / n;
   V3 rootVel = (in.pose[0] - s.last.pose[0]) * (1 / dt);
@@ -202,7 +213,7 @@ inline void step(State& s, const Input& in, double dt, const Tuning& t) {
     substep(s, m, rootVel, h, t);
   }
   for (int i = 0; i < kPts; ++i)
-    if (!(len(s.x[i] - in.pose[0]) < 1e3)) { reset(s, in); return; }   // also catches NaN
+    if (!(len(s.x[i] - in.pose[0]) < 1e3)) { reset(s, in, t); return; }   // also catches NaN
   s.last = in;
 }
 

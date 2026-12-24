@@ -5,6 +5,7 @@
 #include <iterator>
 #include <string>
 #include "../src/body.h"
+#include "../src/look.h"
 #include "../src/tailsim.h"
 using namespace tail;
 int fails = 0;
@@ -62,7 +63,7 @@ int main(int argc, char** argv) {
     State g; zlow = 9; for (int i = 0; i < 2 * fps; ++i) { in = pose(kBase + V3{0, 0, -.95}, 0, false); in.groundZ = kBase.z; step(g, in, dt, t); }
     for (int k = 2; k < kPts; ++k) zlow = std::min(zlow, g.x[k].z - in.groundZ);
     check(zlow > .03, "sitting: tail lies on the ground, not in it", zlow);
-    step(s, in = pose(kBase + V3{500, 0, 0}, 0), dt, t); check(off(s, in) < 1e-9, "teleport: starts over", off(s, in));
+    step(s, in = pose(kBase + V3{500, 0, 0}, 0), dt, t); check(off(s, in) < .02, "teleport: starts over", off(s, in));
   }
   check(fabs(runLag[0] - runLag[2]) < .06, "same trail at 20 and 200 fps", fabs(runLag[0] - runLag[2]));
   { State a, b; Input p, q; for (int i = 0; i < 300; ++i) step(a, p = pose(kBase + V3{i * 7 / 60., 0, 0}, 0), 1 / 60., t), q = pose(kBase, 0), q.wind = {-7, 0, 0}, step(b, q, 1 / 60., t);
@@ -80,6 +81,20 @@ int main(int argc, char** argv) {
     for (int i = 0; i < 600; ++i) { step(s, q, 1 / 30., t); if (i > 200) for (int k = 2; k < kPts; ++k) fast = std::max(fast, len(s.v[k])), far = std::max(far, s.x[k].x - kBase.x); }
     check(far < -.1, "pose inside the back: stays behind it", far); check(fast < .05, "pose inside the back: lies still", fast);
   }
+  // a stutter: the next frame comes much later, in another place and another pose
+  for (double gap : {.3, .6, 2., 9.}) {
+    State s; Input in; for (int i = 0; i < 120; ++i) step(s, in = pose(kBase + V3{i * 7 / 60., 0, 0}, 0), 1 / 60., t);
+    V3 at = kBase + V3{14 + std::min(gap, 2.) * 2, 0, 0}; double low = 9, deep = 9, jerk = 0; V3 a{}, b{};
+    auto frame = [&](double dt) { in = pose(at + V3{0, 0, -.95}, .4); in.groundZ = at.z; in.caps = 0; in.cap[in.caps++] = {at + V3{-.3, .3, .1}, at + V3{-.3, -.3, .1}, .08}; step(s, in, dt, t); };
+    frame(gap);
+    for (int i = 0; i < 60; ++i) {
+      for (int k = 2; k < kPts; ++k) low = std::min(low, s.x[k].z - in.groundZ), deep = std::min(deep, len(s.x[k] - closest(in.cap[0], s.x[k])) - in.cap[0].r - in.r[k]);
+      V3 c = s.x[kSeg]; if (i > 1) jerk = std::max(jerk, len((c - a) - (a - b))); b = a; a = c; frame(1 / 60.);
+    }
+    printf("     after %.1f s\n", gap); check(low > .03, "stutter: not in the ground", low); for (int i = 0; i < 600; ++i) frame(1 / 60.);
+    double rest = 9; for (int k = 2; k < kPts; ++k) rest = std::min(rest, len(s.x[k] - closest(in.cap[0], s.x[k])) - in.cap[0].r - in.r[k]);
+    printf("     settled depth %.3f\n", rest); check(deep > rest - .01, "stutter: no deeper in the body than at rest", deep - rest); check(jerk < .05, "stutter: no jerk afterwards", jerk);
+  }
   // curled up: a body sitting with its legs out in front, and one lying on its back
   for (int lying = 0; lying < 2; ++lying) for (int side = -1; side <= 1; side += 2) {
     Input in = pose(kBase + V3{0, 0, -.9}, 0, false); in.groundZ = kBase.z; State s;
@@ -96,6 +111,20 @@ int main(int argc, char** argv) {
     check(tip.y * -side > .1, "curl: tip on the chosen side", tip.y * -side);
     check(tip.z > .05 && tip.z < .15, "curl: tip on the floor", tip.z); if (!lying) check(tip.x > -.1, "curl: reaches round to the front", tip.x);
   }
+  puts("-- looks");
+  { int bad = 0, made = 0, dull = 0, all[4] = {}; look::Look l;
+    for (const look::AutoBody& b : look::kAuto) for (int s = 0; s < b.skins; ++s) for (int h = 0; h < b.hairs; ++h) {
+      if (!look::automatic(b.model, s, h, "Somebody", l)) { ++bad; continue; }
+      look::Look q; ++made; if (!look::parse(look::encode(l).c_str(), q) || look::encode(q) != look::encode(l) || !look::allowed(l.shape, l.pattern, "x")) ++bad;
+      if (fabs(look::light(l.colour[0]) - look::light(l.colour[1])) < .04 || fabs(look::light(l.colour[0]) - look::light(l.colour[2])) < .04) ++dull;
+    }
+    printf("     %d looks\n", made); check(bad == 0 && made > 1000, "automatic look for every race, skin and hair", bad); check(dull == 0, "markings can be told from the fur", dull);
+    for (int i = 0; i < 900; ++i) { char n[8]; snprintf(n, 8, "P%d", i); look::automatic("HumanMale", 1, 1, n, l); ++all[l.shape == 3 ? 0 : l.shape == 2 ? 1 : l.shape == 1 ? 2 : 3]; }
+    check(all[0] > 200 && all[1] > 200 && all[2] > 200 && !all[3], "species spread over names", all[0]);
+    look::Look a, b; look::automatic("TrollFemale", 3, 2, "Ann", a); look::automatic("trollfemale", 3, 2, "Ann", b); check(look::encode(a) == look::encode(b), "same character, same tail", 0);
+    check(look::automatic("HumanMale", 1, 99, "x", l) && !look::automatic("HumanMale", 99, 99, "x", l) && !look::automatic("Worgen", 0, 0, "x", l), "unknown hair, skin or body", 0);
+    for (const char* c : {"T1:22C8602AF4EEE42A1C1474748080808010", "T1:A8EBDDAAA8323AF2F6FF80808080804611", "T1:22C8602AF4EEE42A1C147474808080801000", "T1:22C8602AF4EEE42A1C1474748080808010FF"}) { look::parse(c, l); check(std::string(look::encode(l)).substr(0, strlen(c)) == c, "code survives a round trip", 0); }
+    for (const char* c : {"", "T1:", "T2:22C8602AF4EEE42A1C14747480808080100", "T1:F2C8602AF4EEE42A1C147474808080801000", "T1:22G8602AF4EEE42A1C1474748080808010", "T1:22C8602AF4EEE42A1C147474808080801000000"}) check(!look::parse(c, l), "bad code refused", 0); }
   puts("-- bodies");
   for (int i = 1; i < argc; ++i) {
     std::ifstream f(argv[i], std::ios::binary); std::string d((std::istreambuf_iterator<char>(f)), {});
