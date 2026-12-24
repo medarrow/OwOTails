@@ -3,7 +3,8 @@
 // Code: "T1:" + hex digits: shape 1, pattern 1, three colours of 6, then length, thickness, height, depth, tilt and
 // floppiness of 2 each (00-FF across the ranges in kRange), and what it does when sitting or lying down, 1: 0 nothing,
 // 1 curls around the right side, 2 the left; then when it shows, 1: 0 always, 1 in combat. 37 characters; without the
-// last one it always shows. Two more, 39, if the bushiness is not the usual 80.
+// last one it always shows. Two more, 39, if the bushiness is not the usual 80. One more, 40, if it wags other than now and
+// then: 1 often, 2 only when somebody uses an emote, 3 never. Six more, 46, with ears: shape 1 (0 none), markings 1, size 2, spread 2.
 #pragma once
 
 #include <algorithm>
@@ -22,7 +23,14 @@ struct Shape { const char* file; float radius, tuft; };
 // tuft: how much of the way from the middle to the edge of a collar is its standing out (0: no collars)
 constexpr Shape kShapes[] = {{"BigCat", .088f, .21f}, {"Cat", .042f, .25f}, {"Fox", .115f, .35f}, {"Wolf", .09f, .37f}, {"Curl", .08f, .33f},
                              {"Squirrel", .125f, .30f}, {"Rat", .026f, 0}, {"Lizard", .088f, 0}, {"Bunny", .078f, .20f}, {"Deer", .048f, .30f}, {"Scorpion", .09f, 0}};
+// Ears: where on the head (degrees from the top), which way they point, and how far they open sideways.
+struct Ear { const char* file; float place, point, yaw; };
+constexpr Ear kEars[] = {{"", 0, 0, 0}, {"Cat", 38, 24, 18}, {"Fox", 34, 20, 15}, {"Wolf", 38, 27, 20}, {"Bunny", 20, 8, 12}, {"Mouse", 46, 38, 8}, {"Floppy", 50, 42, 35}, {"Deer", 55, 62, 30}};
+constexpr int kEarCount = sizeof kEars / sizeof *kEars, kMarks = 3;
 constexpr int kRests = 3;
+// How each shape wags: beats per second, degrees to each side, how much of it only the tip does.
+constexpr double kWag[][3] = {{.9, 26, .8}, {1.2, 26, .8}, {2.2, 28, .4}, {2.6, 30, .3}, {2.8, 22, .3}, {2.4, 12, .7}, {1.2, 24, .7}, {.8, 22, .6}, {5, 14, 0}, {4.5, 20, 0}, {.5, 12, .8}};
+
 // Shapes and patterns made for one character. Nobody else can wear them.
 inline bool allowed(int shape, int pattern, const char* name) { return (shape != 10 && pattern != 8) || (name && !strcmp(name, "Notivy")); }
 inline bool bare(int shape) { return shape == 6 || shape == 7; }   // rat, lizard: skin instead of fur
@@ -32,14 +40,15 @@ constexpr float kRange[6][2] = {{.5f, 1.6f}, {.5f, 1.6f}, {-.2f, .2f}, {-.15f, .
 struct Look {
   int shape = 0, pattern = 4;
   uint32_t colour[3] = {0xCEC8BE, 0xEEEBE4, 0x343032};   // main, second, markings
-  int rest = 1, when = 0, bushy = 128;                   // bushy: 0 no tufts, 1-255 flat to wide open, 128 as drawn
+  int ear = 0, mark = 0, earSize = 128, earSpread = 128; // ear: 0 none; mark: 0 plain, 1 tipped, 2 edged
+  int rest = 1, when = 0, bushy = 128, wag = 0;          // bushy: 0 no tufts, 1-255 flat to wide open, 128 as drawn
   float v[6] = {1, 1, 0, 0, 0, .5f};                     // length, thickness, height, depth (yards), tilt (degrees), floppiness
 };
 
 inline bool parse(const char* s, Look& o) {
   size_t n = s ? strlen(s) : 0;
-  if ((n != 36 && n != 37 && n != 39) || strncmp(s, "T1:", 3)) return false;
-  uint8_t d[36] = {};
+  if ((n != 36 && n != 37 && n != 39 && n != 40 && n != 46) || strncmp(s, "T1:", 3)) return false;
+  uint8_t d[43] = {};
   for (int i = 0; i < (int)n - 3; ++i) {
     char c = s[3 + i];
     if (c >= '0' && c <= '9') d[i] = c - '0'; else if (c >= 'A' && c <= 'F') d[i] = c - 'A' + 10; else if (c >= 'a' && c <= 'f') d[i] = c - 'a' + 10; else return false;
@@ -49,7 +58,12 @@ inline bool parse(const char* s, Look& o) {
   if (l.shape >= kShapeCount || l.pattern >= kPatterns || (l.rest = d[32]) >= kRests || (l.when = d[33]) > 1) return false;
   for (int c = 0; c < 3; ++c) { l.colour[c] = 0; for (int i = 0; i < 6; ++i) l.colour[c] = l.colour[c] << 4 | d[2 + c * 6 + i]; }
   for (int i = 0; i < 6; ++i) l.v[i] = kRange[i][0] + (kRange[i][1] - kRange[i][0]) * (d[20 + i * 2] * 16 + d[21 + i * 2]) / 255;
-  if (n == 39) l.bushy = d[34] * 16 + d[35];
+  if (n >= 39) l.bushy = d[34] * 16 + d[35];
+  if ((l.wag = d[36]) > 3) return false;
+  if (n == 46) {
+    if ((l.ear = d[37]) >= kEarCount || (l.mark = d[38]) >= kMarks) return false;
+    l.earSize = d[39] * 16 + d[40]; l.earSpread = d[41] * 16 + d[42];
+  }
   o = l; return true;
 }
 // How far out the edges of the collars go, 1 as drawn.
@@ -64,12 +78,17 @@ inline std::string textureKey(const Look& l) {
 }
 
 inline std::string encode(const Look& l) {
-  char b[48]; int n = snprintf(b, sizeof b, "T1:%X%X%06X%06X%06X", l.shape, l.pattern, l.colour[0], l.colour[1], l.colour[2]);
+  char b[64]; int n = snprintf(b, sizeof b, "T1:%X%X%06X%06X%06X", l.shape, l.pattern, l.colour[0], l.colour[1], l.colour[2]);
   for (int i = 0; i < 6; ++i) n += snprintf(b + n, sizeof b - n, "%02X", (int)std::lround(std::clamp((l.v[i] - kRange[i][0]) / (kRange[i][1] - kRange[i][0]), 0.f, 1.f) * 255));
-  n += snprintf(b + n, sizeof b - n, "%d%d", l.rest, l.when); if (l.bushy != 128) snprintf(b + n, sizeof b - n, "%02X", l.bushy); return b;
+  n += snprintf(b + n, sizeof b - n, "%d%d", l.rest, l.when); if (l.bushy != 128 || l.wag || l.ear) n += snprintf(b + n, sizeof b - n, "%02X", l.bushy);
+  if (l.wag || l.ear) n += snprintf(b + n, sizeof b - n, "%d", l.wag);
+  if (l.ear) snprintf(b + n, sizeof b - n, "%X%X%02X%02X", l.ear, l.mark, l.earSize, l.earSpread);
+  return b;
 }
 
-// ---- automatic look: from the body's model ("HumanMale"), its skin and hair colour, and the name. The same for every viewer.
+// ---- automatic look: from race and sex ("HumanMale"), class, skin, hair colour and name. All of that is known to every
+// client that sees the character, so everybody works out the same tail and nothing has to be sent. That only holds while
+// everybody has the same tables and rules: any change here, or to the species' codes, gives people another tail until all have updated.
 inline uint32_t mix(uint32_t a, uint32_t b, double t) {
   uint32_t o = 0; for (int s = 16; s >= 0; s -= 8) o |= (uint32_t)((a >> s & 255) * (1 - t) + (b >> s & 255) * t + .5) << s; return o;
 }
@@ -85,12 +104,15 @@ inline bool match(const char* model, int skin, int hair, Look& l) {
   l.colour[2] = light(c) < .16 ? mix(c, 0xB0A8A0, .45) : mix(c, 0x0C0A0C, .68);   // black fur gets paler markings, or they'd vanish
   return true;
 }
-inline bool automatic(const char* model, int skin, int hair, const char* name, Look& l) {
+inline bool automatic(const char* model, int cls, int skin, int hair, const char* name, Look& l) {
   const AutoBody* b = autoBody(model); if (!b) return false;
-  int n = 0; while (n < 4 && b->species[n]) ++n;
+  const char* pool[8]; int n = 0; for (const char* c : b->species) if (c) pool[n++] = c;
+  if (n > 1 && cls > 0 && cls < 12) for (const char* c : kClassTails[cls]) if (c) pool[n++] = c;   // tauren keep the tail they have
   uint32_t k = 2166136261u; for (const char* p = name ? name : ""; *p; ++p) k = (k ^ (uint8_t)*p) * 16777619u;
-  Look o; if (!n || !parse(b->species[(k >> 8) % n], o) || !match(model, skin, hair, o)) return false;
-  l = o; return true;
+  Look o; if (!n || !parse(pool[(k >> 8) % n], o) || !match(model, skin, hair, o)) return false;
+  // a little longer or shorter, thinner or fuller than the next one
+  o.v[0] *= .92f + .16f * (k >> 12 & 15) / 15; o.v[1] *= .92f + .16f * (k >> 18 & 15) / 15;
+  parse(encode(o).c_str(), l); return true;   // exactly what its code says
 }
 
 // ---- texture: the pattern (second colour, marking, shade per pixel) mixed with the colours, as a DXT1 BLP. Fur also has
@@ -156,6 +178,23 @@ inline std::string makeBlp(const uint8_t* mask, const uint8_t* coat, const Look&
     }
   }
   return packBlp(px, kW, kH, alpha);
+}
+// The ears' texture: left half the outside, right half the inside, from the base (top) to the tip.
+inline std::string earKey(const Look& l) { char b[48]; snprintf(b, sizeof b, "ear2_%d_%06X_%06X_%06X", l.mark, l.colour[0], l.colour[1], l.mark ? l.colour[2] : 0); return b; }
+inline std::string earBlp(const uint8_t* coat, const Look& l) {
+  std::vector<uint8_t> px(kW * kH * 3); uint32_t inner = mix(l.colour[1], 0xF0A8A0, .42);
+  auto soft = [](double a, double b, double x) { x = std::clamp((x - a) / (b - a), 0., 1.); return x * x * (3 - 2 * x); };
+  for (int y = 0; y < kH; ++y) for (int x = 0; x < kW; ++x) {
+    int i = y * kW + x, h = kW / 2; bool inside = x >= h; double u = std::fabs((x % h + .5) / h * 2 - 1), t = (y + .5) / kH;
+    double fur = coat[i * 3 + 1] / 128., rough = (fur - .85) * .35, in = inside ? 1 - soft(.62, .80, u + rough) : 0; in *= 1 - soft(.80, .95, t + rough);
+    double mark = l.mark == 1 ? soft(.60, .72, t + rough) : l.mark == 2 ? soft(.80, .92, std::max(u, t) + rough) : 0;
+    double shade = fur * (1 - in) + (.92 + .12 * t) * (.86 + .2 * u) * in; if (!inside) shade *= .92 + .1 * t;
+    for (int c = 0; c < 3; ++c) {
+      int s = 16 - c * 8; double v = (l.colour[0] >> s & 255) * (1 - in) + (inner >> s & 255) * in; v = v * (1 - mark) + (l.colour[2] >> s & 255) * mark;
+      px[i * 3 + c] = (uint8_t)std::clamp(v * shade, 0., 255.);
+    }
+  }
+  return packBlp(px, kW, kH);
 }
 
 inline std::string packBlp(std::vector<uint8_t> px, int width, int height, std::vector<uint8_t> alpha) {

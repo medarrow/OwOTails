@@ -157,4 +157,68 @@ inline std::vector<int> ownTail(uintptr_t h, uintptr_t skin, uintptr_t base) {
   return out;
 }
 
+// ---- the head, for ears
+struct Head { int bone = -1; P3 middle{}; float r = 0; };   // r: half its width
+
+// Casts a line in the y-z plane from `from` through the head's surface; how far away it comes out. pieces: which submeshes
+// count. outer: the last surface (hair), otherwise the first one (skull). 0: nothing hit.
+template <typename F> float through(uintptr_t h, uintptr_t skin, uintptr_t base, P3 from, float dy, float dz, float most, bool outer, F pieces) {
+  uint32_t nv = at<uint32_t>(h + 0x44), ns = at<uint32_t>(skin + 0x18), ni = at<uint32_t>(skin + 8);
+  uintptr_t verts = base + at<uint32_t>(h + 0x48), sub = base + at<uint32_t>(skin + 0x1C), list = base + at<uint32_t>(skin + 4), tris = base + at<uint32_t>(skin + 0xC);
+  float best = 0;
+  for (uint32_t s = 0; s < ns && s < 512; ++s) {
+    uintptr_t r = sub + s * 0x20; if (at<uint16_t>(r) >= 100 || !pieces((int)s, (int)at<uint16_t>(r))) continue;
+    for (uint32_t k = at<uint16_t>(r + 8), e = std::min<uint32_t>(ni, k + at<uint16_t>(r + 10)); k + 2 < e; k += 3) {
+      P3 p[3]; bool ok = true;
+      for (int j = 0; j < 3; ++j) { uint32_t i = at<uint16_t>(list + at<uint16_t>(tris + (k + j) * 2) * 2); if (i >= nv) { ok = false; break; } p[j] = at<P3>(verts + i * 0x30); }
+      if (!ok) continue;
+      // in the line's own frame: x, across, along
+      float q[3][3]; for (int j = 0; j < 3; ++j) { float y = p[j].y - from.y, z = p[j].z - from.z; q[j][0] = p[j].x - from.x; q[j][1] = y * dz - z * dy; q[j][2] = y * dy + z * dz; }
+      float a = q[1][0] * q[2][1] - q[2][0] * q[1][1], b = q[2][0] * q[0][1] - q[0][0] * q[2][1], c = q[0][0] * q[1][1] - q[1][0] * q[0][1], d = a + b + c;
+      if (std::fabs(d) < 1e-12f || !((a >= 0 && b >= 0 && c >= 0) || (a <= 0 && b <= 0 && c <= 0))) continue;
+      float t = (a * q[0][2] + b * q[1][2] + c * q[2][2]) / d;
+      if (t > .005f && t < most && (best == 0 || (outer ? t > best : t < best))) best = t;
+    }
+  }
+  return best;
+}
+
+// The same, straight ahead (way 1) or back (-1) to the first surface of the skull.
+inline float ahead(uintptr_t h, uintptr_t skin, uintptr_t base, P3 from, float way, float most) {
+  uint32_t nv = at<uint32_t>(h + 0x44), ns = at<uint32_t>(skin + 0x18), ni = at<uint32_t>(skin + 8);
+  uintptr_t verts = base + at<uint32_t>(h + 0x48), sub = base + at<uint32_t>(skin + 0x1C), list = base + at<uint32_t>(skin + 4), tris = base + at<uint32_t>(skin + 0xC);
+  float best = 0;
+  for (uint32_t s = 0; s < ns && s < 512; ++s) {
+    uintptr_t r = sub + s * 0x20; if (at<uint16_t>(r) > 1) continue;
+    for (uint32_t k = at<uint16_t>(r + 8), e = std::min<uint32_t>(ni, k + at<uint16_t>(r + 10)); k + 2 < e; k += 3) {
+      float q[3][3]; bool ok = true;
+      for (int j = 0; j < 3; ++j) { uint32_t i = at<uint16_t>(list + at<uint16_t>(tris + (k + j) * 2) * 2); if (i >= nv) { ok = false; break; } P3 p = at<P3>(verts + i * 0x30); q[j][0] = p.y - from.y; q[j][1] = p.z - from.z; q[j][2] = (p.x - from.x) * way; }
+      if (!ok) continue;
+      float a = q[1][0] * q[2][1] - q[2][0] * q[1][1], b = q[2][0] * q[0][1] - q[0][0] * q[2][1], c = q[0][0] * q[1][1] - q[1][0] * q[0][1], d = a + b + c;
+      if (std::fabs(d) < 1e-12f || !((a >= 0 && b >= 0 && c >= 0) || (a <= 0 && b <= 0 && c <= 0))) continue;
+      float t = (a * q[0][2] + b * q[1][2] + c * q[2][2]) / d; if (t > .005f && t < most && (best == 0 || t < best)) best = t;
+    }
+  }
+  return best;
+}
+
+inline Head readHead(uintptr_t h, uintptr_t skin, uintptr_t base) {
+  Head o; int nb = (int)at<uint32_t>(h + 0x34); uintptr_t bones = base + at<uint32_t>(h + 0x38), marks = base + at<uint32_t>(h + 0x108); P3 top{};
+  for (uint32_t i = 0, n = at<uint32_t>(h + 0x104); i < n && i < 256; ++i) if (at<uint32_t>(marks + i * 0x30) == 11) top = at<P3>(marks + i * 0x30 + 8);   // where helmets go
+  int bone = -1; for (int i = 0; i < nb && nb <= 1024 && bone < 0; ++i) if (at<int32_t>(bones + i * 0x6C) == 6) bone = i;
+  if (bone < 0 || top.z < .1f) return o;
+  auto skull = [](int, int id) { return id <= 1; };
+  P3 neck = at<P3>(bones + bone * 0x6C + 0x60); float up = through(h, skin, base, {top.x, top.y, neck.z}, 0, 1, 1, true, skull);
+  float z = up > .05f ? neck.z + up : top.z - .04f, r = .09f;
+  for (int k = 0; k < 6; ++k) {
+    float a = through(h, skin, base, {top.x, top.y, z - r}, 1, 0, .4f, false, skull), b = through(h, skin, base, {top.x, top.y, z - r}, -1, 0, .4f, false, skull);
+    float w = a > 0 && b > 0 ? (a + b) / 2 : std::max(a, b); if (w > 0) r = (r + std::clamp(w, .05f, .2f)) / 2;
+  }
+  o.bone = bone; o.middle = {top.x - .6f * r, top.y, z - r}; o.r = r;
+  // The helmet point is far back on some races (gnomes, dwarves): never behind 55% of the way from the back of the skull to the forehead
+  P3 brow = {o.middle.x, top.y, z - .6f * r}; float f = ahead(h, skin, base, brow, 1, 3.5f * r), b = ahead(h, skin, base, brow, -1, 3.5f * r);
+  if (f > 0 && b > 0 && b < .55f * (f + b)) o.middle.x += .55f * (f + b) - b;
+  return o;
+}
+
 }  // namespace body

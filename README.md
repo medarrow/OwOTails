@@ -1,7 +1,7 @@
 # OwO Tails
 
-Furry tails for your character in the WoW 1.12.1 client (Turtle WoW 1.18.1). Everybody in your guild who has the mod
-sees each other's tails.
+Furry tails for your character in the WoW 1.12.1 client (Turtle WoW 1.18.1). Everybody in the guild **OwO** has
+one, and everybody who has the mod sees them.
 
 ![The customization screen](docs/menu.jpg)
 
@@ -9,6 +9,12 @@ sees each other's tails.
   length, thickness, bushiness, angle and swing.
 - **They move:** tails swing with physics of their own, stay out of your legs and the ground, and curl around you when you
   sit or lie down.
+- **They wag:** by themselves now and then, with `/wag`, and when somebody uses an emote like `/hug` or `/pat` on you. They
+  puff up at a `/growl` and droop after a `/slap`.
+- **Automatic tails:** every member of OwO has a tail that suits their race, class, hair and skin until they pick their own,
+  also those who don't have the mod. Everybody sees the same one.
+- **Ears** too, if you like: cat, fox, wolf, bunny, mouse, floppy or deer. They fit every race and hair style, twitch now and
+  then, and lie flat or hang with your mood.
 - **Four screens** to pick from: 2004 character creation, modern, barbershop and a small window.
 - **Match my hair** gives the tail your character's own colours. **Tail code** lets you copy your design or paste a
   friend's.
@@ -36,12 +42,15 @@ mod, delete its line in `dlls.txt`, `OwOTails.dll`, `OwOTails.ini` and `Interfac
 ## Use
 
 - `/tails`, the minimap button or the button on the character sheet opens the screen. Press **Accept** to keep your tail.
+- `/wag` wags your tail.
 - `/tails guild` lists the guild members whose tails you have received.
 - Escape > Options has an **OwO Tails** page: how many tails to show, how far, physics, HD tails, buttons.
 
 **Sharing:** your tail code goes out as a hidden addon message on the guild channel when you log in, press Accept, or
-somebody else logs in and asks. It can take up to 40 seconds to arrive. Nothing else is sent, and nobody outside your
-guild gets it.
+somebody else logs in and asks. It can take up to 40 seconds to arrive. `/wag` is sent the same way. Nothing else is sent,
+and nobody outside your guild gets it. Automatic tails are not sent at all: every client works them out by itself.
+
+**No tail, please:** press **No tail** and Accept. Members without the mod can have `[notail]` in their public guild note.
 
 If something goes wrong, add this to `OwOTails.ini` next to `WoW.exe`, restart, and look in `OwOTails.log`:
 

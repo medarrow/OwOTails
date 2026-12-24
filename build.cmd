@@ -12,7 +12,7 @@ rem An ID of its own for every build, shown in the menu.
 for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyMMdd-HHmmss"') do set BUILD_ID=%%i
 rem models, icons and patterns go into the DLL
 > assets.rc echo COATS OWO_DATA "..\\assets\\coats.bin"
-for %%f in (..\assets\Tail_*.m2) do >> assets.rc echo %%~nf OWO_MODEL "..\\assets\\%%~nxf"
+for %%f in (..\assets\Tail_*.m2 ..\assets\Ears_*.m2) do >> assets.rc echo %%~nf OWO_MODEL "..\\assets\\%%~nxf"
 for %%f in (..\assets\icons\*.blp) do >> assets.rc echo %%~nf OWO_ICON "..\\assets\\icons\\%%~nxf"
 rc /nologo /fo assets.res assets.rc || (popd & exit /b 1)
 rc /nologo %OWO_FLAGS% /fo ui.res "%ROOT%src\ui\ui.rc" || (popd & exit /b 1)

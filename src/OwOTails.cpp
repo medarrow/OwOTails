@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -72,7 +73,8 @@ const auto pExecute = reinterpret_cast<bool(__fastcall*)(const char* script, con
 const auto pPushString = reinterpret_cast<void(__fastcall*)(void*, const char*)>(0x6F3890);
 
 enum : uint32_t {
-  UnitModel = 0xD8, UnitPos = 0x9B8, FrameModel = 0x318,
+  UnitModel = 0xD8, UnitFields = 8,   // all of the fields, from the object's own (+0x110 points past those: 0x18 further)
+  UnitPos = 0x9B8, FrameModel = 0x318,
   MLoaded = 0x10, MUniform = 0x19C, MScale = 0x1A0, MPos = 0x1AC, MScene = 0x2C, MShared = 0x30, MFrame = 0x40, MBones = 0x94, MView = 0xFC, MParent = 0x1CC, MAttachId = 0x1D0,
   MAttachIndex = 0x1D4, MFirstChild = 0x1DC, MNextSibling = 0x1E4,
   SceneTime = 0x0C, SceneView = 0x9C, SceneInvView = 0xDC,
@@ -91,23 +93,35 @@ using look::Look;
 struct Choice { bool on = true; Look look; };
 std::map<uint64_t, Choice> g_show;               // players who chose (a tail, or none)
 std::map<std::string, Look> g_defaults;          // tails of players who did not, by name
+std::set<std::string> g_none;                    // players who want no tail, by name
+std::string g_guild = "OwO";                     // everybody in this guild gets an automatic tail
+struct Auto { uint64_t key = 0; bool ok = false; Look look; };
+std::map<uint64_t, Auto> g_auto;                 // by player
+struct Guild { bool known = false, ours = false; DWORD asked = 0; };
+std::map<uint32_t, Guild> g_guilds;              // by guild number
 bool g_all = false; Look g_allLook;              // every player (test switch)
-struct FrameTail { Look look; double wind = 0; };
+// What a tail is doing right now, and until when.
+enum Act { kNothing, kWagging, kFlick, kPuffed, kDrooping };
+struct Acting { Act act = kNothing; DWORD since = 0, ms = 0; double zest = 0; bool on(DWORD now) const { return act && now - since < ms; } };
+struct Idle { DWORD next = 0, still = 0, seen = 0; float at[2] = {}; };
+std::map<uint64_t, Acting> g_acting;             // by player
+std::map<uint64_t, Idle> g_idle;                 // when each player's tail wags by itself
+struct FrameTail { Look look; double wind = 0; Acting acting; };
 std::map<uintptr_t, FrameTail> g_frames;         // UI model frames whose character gets a tail
 const char kDir[] = "Interface\\AddOns\\OwOTails\\";   // the client reads loose files here without an MPQ
 std::vector<uint8_t> g_masks;                    // coats.bin
 bool g_uiRun = false;                            // the embedded Lua has run in this Lua state
 // Test measurements, per tail (OwOTailStat).
-struct Stat { int frames = 0, meshChecks = 0, clipped = 0; double clip = 0, lean = 0, jerk = 0, gap = 9, ground = 9, body[4] = {}; tail::V3 prev[2], pose[2]; };
+struct Stat { int frames = 0, meshChecks = 0, clipped = 0; double clip = 0, lean = 0, jerk = 0, gap = 9, ground = 9, body[4] = {}, side[2] = {}, rise[2] = {9, -9}; tail::V3 prev[2], pose[2]; };
 bool g_measure = false;
 struct Tune { float fwd = 0, up = 0, side = 0, pitch = 0, scale = 1; } g_tune;
 std::map<std::string, body::Info> g_bodies;   // by character model path
-struct Live { Look look; bool dead = false, out = true; double grown = 1; DWORD grownAt = 0;  double low = 0, rest = 0; std::string shown; double wind = 0; Stat stat; tail::State sim; uintptr_t body = 0; uint32_t ms = 0; DWORD seen = 0; };
+struct Live { Look look; bool dead = false, out = true; double grown = 1; DWORD grownAt = 0;  double low = 0, rest = 0; std::string shown; double wind = 0; Acting acting; tail::Mood mood; Stat stat; tail::State sim; uintptr_t body = 0; uint32_t ms = 0; DWORD seen = 0; };
 std::unordered_map<uintptr_t, Live> g_live;    // by tail model
 tail::Tuning g_phys;
 bool g_physOn = true;
 // Viewing limits, set by the options (OwOTailView). Frames in the UI are not limited.
-struct View { bool show = true, others = true; int most = 15; double range = 40, move = 40; bool hd = false; } g_view;
+struct View { bool show = true, others = true; int most = 15; double range = 40, move = 40; bool hd = false, wag = true, autos = true; } g_view;
 int g_combat = -1;                             // test switch: everybody in combat (1) or not (0)
 int g_wanted = 0, g_shown = 0;                 // other players' tails, for OwOTailInfo
 LONGLONG g_simTicks = 0; int g_simRuns = 0;
@@ -126,17 +140,19 @@ const char* pathOf(uintptr_t model) {
   uintptr_t sh = model ? rd<uintptr_t>(model + MShared) : 0;
   return valid(sh) ? reinterpret_cast<const char*>(sh + SPath) : "";
 }
-bool isTail(uintptr_t model) {
+bool isOurs(uintptr_t model, const char* kind) {   // "Tail_" or "Ears_"
   const char* p = pathOf(model); size_t n = strlen(p);
-  for (size_t i = 0; i + 14 <= n; ++i) if (!_strnicmp(p + i, "OwOTails\\", 9) && (!_strnicmp(p + i + 9, "Tail_", 5) || !_strnicmp(p + i + 9, "models\\Tail_", 12))) return true;
+  for (size_t i = 0; i + 14 <= n; ++i) if (!_strnicmp(p + i, "OwOTails\\", 9) && !_strnicmp(p + i + (_strnicmp(p + i + 9, "models\\", 7) ? 9 : 16), kind, 5)) return true;
   return false;
 }
+bool isTail(uintptr_t model) { return isOurs(model, "Tail_"); }
+bool isEars(uintptr_t model) { return isOurs(model, "Ears_"); }
 bool isPlayerBody(uintptr_t model) { return _strnicmp(pathOf(model), "character\\", 10) == 0; }
 
-uintptr_t findTail(uintptr_t body) {
+uintptr_t findTail(uintptr_t body, bool ears = false) {
   int n = 0;
   for (uintptr_t c = rd<uintptr_t>(body + MFirstChild); valid(c) && n < 64; c = rd<uintptr_t>(c + MNextSibling), ++n)
-    if (isTail(c)) return c;
+    if (ears ? isEars(c) : isTail(c)) return c;
   return 0;
 }
 
@@ -295,6 +311,15 @@ void simulate(uintptr_t tailModel) {
   uint32_t away = GetTickCount() - l.seen;   // not drawn: off screen, or the client stuttered
   if (l.body != body || away > 5000) l.sim.init = false, l.low = l.rest = 0;
   double dt = (int32_t)(ms - l.ms) * .001;
+  tail::WagStyle style{look::kWag[l.look.shape][0], look::kWag[l.look.shape][1], look::kWag[l.look.shape][2]};
+  {
+    DWORD now = GetTickCount(); const Acting& a = l.acting; bool go = g_view.wag && l.look.wag < 3 && !l.dead && a.on(now);
+    double hz = a.act == kFlick ? std::max(style.hz, 2.5) : style.hz;
+    l.mood.ease(go && (a.act == kWagging || a.act == kFlick) ? a.zest : 0, go && a.act == kPuffed ? a.zest : 0, go && a.act == kDrooping ? a.zest : 0, a.act == kFlick, hz, dt);
+    V3 across = unit(turn(turn({0, 1, 0}, reinterpret_cast<const float*>(body + MView)), inv), {0, 1, 0});
+    express(in, l.mood, style, across);
+    bushy *= 1 + .45 * l.mood.puff; thick *= 1 + .2 * l.mood.puff;
+  }
   // Sitting or lying: the hips stay close to the ground for a moment.
   if (info.hips >= 0 && in.caps == info.limbs) {
     const Capsule& hc = in.cap[info.hips]; V3 hips = lerp(hc.a, hc.b, .5), legs{};
@@ -306,6 +331,7 @@ void simulate(uintptr_t tailModel) {
     bool lying = info.torso >= 0 && std::fabs(unit(in.cap[info.torso].b - in.cap[info.torso].a, {0, 0, 1}).z) < .5;
     V3 across = hc.a - hc.b;   // towards the right side
     curl(in, hips, across, legs, lying, l.look.rest == 1 ? 1 : -1, l.rest * l.rest * (3 - 2 * l.rest));
+    thump(in, l.mood, l.rest);
   }
 
   if (l.rest < 1) {
@@ -319,10 +345,15 @@ void simulate(uintptr_t tailModel) {
   Tuning feel = g_phys;
   double stiff = std::pow(1.6, 1 - 2 * l.look.v[5]) * ((l.look.shape == 8 || l.look.shape == 9) ? 2 : 1);   // stubby tails barely swing
   feel.freqRoot *= stiff; feel.freqTip *= stiff; feel.damping *= 1.5 - l.look.v[5];
+  feel = brisk(feel, l.mood, style.hz);
   if (on) step(l.sim, in, dt, feel); else l.sim.init = false;
   l.ms = ms; l.body = body; l.seen = GetTickCount();
   for (int k = 0; k < kPts && on; ++k) out[k] = l.sim.x[k];
-  if (g_measure && on) measure(l, in, info, body, inv, dt, scale);
+  if (g_measure && on) {
+    measure(l, in, info, body, inv, dt, scale);
+    V3 across = unit(turn(turn({0, 1, 0}, reinterpret_cast<const float*>(body + MView)), inv), {0, 1, 0}); double y = dot(l.sim.x[kSeg] - l.sim.x[0], across), z = l.sim.x[kSeg].z - l.sim.x[0].z;
+    if (l.stat.frames > 6) l.stat.side[y > 0] = std::max(l.stat.side[y > 0], std::fabs(y)), l.stat.rise[0] = std::min(l.stat.rise[0], z), l.stat.rise[1] = std::max(l.stat.rise[1], z);
+  }
   if (on) g_lean = (float)len(out[kSeg] - in.pose[kSeg]);
   if (g_live.size() > 200)
     for (auto it = g_live.begin(); it != g_live.end();) it = it->second.body && GetTickCount() - it->second.seen > 60000 ? g_live.erase(it) : std::next(it);
@@ -353,13 +384,85 @@ void simulate(uintptr_t tailModel) {
   }
 }
 
+// ------------------------------------------------------------------------------------------------- ears
+struct EarSet {
+  Look look; Acting acting; tail::Mood mood; std::string shown; body::Head head; uint64_t key = 0; float out[2] = {}, low[2] = {};   // low: the same for its root; out: how far from the head's middle each ear stands
+  DWORD at = 0, next[2] = {}, since[2] = {};      // twitches
+};
+std::unordered_map<uintptr_t, EarSet> g_ears;     // by ear model
+float earPlace(const Look& l) { return std::clamp(look::kEars[l.ear].place + (l.earSpread - 128) / 127.f * 16, 4.f, 85.f) * .0174533f; }
+
+// Where the ears of this body go: on its skull, or on the hair it has now. Main thread, under the lock.
+void placeEars(EarSet& e, uintptr_t body) {
+  uintptr_t sh = rd<uintptr_t>(body + MShared), h = rd<uintptr_t>(sh + SHeader), skin = rd<uintptr_t>(sh + SSkin); const int* on = rd<const int*>(body + 0x98);
+  if (!valid(h) || !valid(skin)) return;
+  bool known = valid(reinterpret_cast<uintptr_t>(on)); uint32_t ns = rd<uint32_t>(skin + 0x18); uintptr_t sub = rd<uintptr_t>(skin + 0x1C);
+  uint64_t key = h * 31ull + e.look.ear * 1000 + e.look.earSpread;
+  for (uint32_t s = 0; s < ns && s < 512 && known; ++s) if (rd<uint16_t>(sub + s * 0x20) < 100) key = key * 1099511628211ull + (on[s] != 0);
+  if (key == e.key) return;
+  e.key = key; e.head = body::readHead(h, skin, 0); const body::Head& d = e.head; if (d.bone < 0) return;
+  float a = earPlace(e.look);
+  for (int s = 0; s < 2; ++s) {
+    float hit[5]; int n = 0;      // the middle one of five lines around the place: a single spike of hair must not lift the ear
+    for (int k = 0; k < 5; ++k) {
+      float b = a + (k == 1 ? -.2f : k == 2 ? .2f : 0); body::P3 from = d.middle; from.x += k == 3 ? .25f * d.r : k == 4 ? -.25f * d.r : 0;
+      float o = body::through(h, skin, 0, from, s ? -sinf(b) : sinf(b), cosf(b), d.r * 2.2f, true, [&](int i, int id) { return id == 0 || !known || on[i]; });
+      if (o > d.r * .6f) hit[n++] = o;
+    }
+    std::sort(hit, hit + n); e.low[s] = n ? hit[0] : d.r; e.out[s] = n ? std::min(hit[n / 2], e.low[s] + .3f * d.r) : d.r;
+  }
+  logf("ears on %s: bone %d middle %.3f %.3f %.3f radius %.3f at %.3f %.3f", pathOf(body), d.bone, d.middle.x, d.middle.y, d.middle.z, d.r, e.out[0], e.out[1]);
+}
+bool headMatrix(uintptr_t ears, float* out) {
+  uintptr_t body = rd<uintptr_t>(ears + MParent), mats = valid(body) && rd<uint32_t>(body + MLoaded) ? rd<uintptr_t>(body + MBones) : 0; if (!valid(mats)) return false;
+  EnterCriticalSection(&g_cs); auto e = g_ears.find(ears); body::Head d = e != g_ears.end() ? e->second.head : body::Head(); LeaveCriticalSection(&g_cs);
+  if (d.bone < 0) return false;
+  const float* b = reinterpret_cast<const float*>(mats + d.bone * 0x40); memcpy(out, b, 64);
+  tail::V3 m = apply(vec(d.middle), b); out[12] = (float)m.x; out[13] = (float)m.y; out[14] = (float)m.z; return true;
+}
+// Puts each ear's bone in its place. head: the matrix from headMatrix, whose origin is the middle of the head.
+void poseEars(uintptr_t ears, const float* head) {
+  float* mats = rd<float*>(ears + MBones); uintptr_t h = rd<uintptr_t>(rd<uintptr_t>(ears + MShared) + SHeader);
+  if (!valid(reinterpret_cast<uintptr_t>(mats)) || !valid(h) || rd<uint32_t>(h + 0x34) != 5) return;
+  using namespace tail; constexpr double deg = 3.14159265358979 / 180;
+  EnterCriticalSection(&g_cs);
+  auto it = g_ears.find(ears); if (it == g_ears.end()) { LeaveCriticalSection(&g_cs); return; }
+  EarSet& e = it->second; DWORD now = GetTickCount(); const Acting& a = e.acting; bool go = g_view.wag && a.on(now);
+  e.mood.ease(go && (a.act == kWagging || a.act == kFlick) ? a.zest : 0, go && a.act == kPuffed ? 1 : 0, go && a.act == kDrooping ? 1 : 0, false, 1, e.at ? (now - e.at) * .001 : 0); e.at = now;
+  const look::Ear& k = look::kEars[e.look.ear]; double normal = e.head.r / .08, size = normal * (.4 + 1.2 * e.look.earSize / 255.), place = earPlace(e.look);
+  double r[2], low[2], twitch[2];
+  for (int s = 0; s < 2; ++s) {
+    if (!e.next[s] || (int32_t)(now - e.next[s]) > 30000) e.next[s] = now + 1000 + rand() % 9000;
+    if ((int32_t)(now - e.next[s]) >= 0) { e.since[s] = now; e.next[s] = now + (rand() % 3 ? 3000 + rand() % 12000 : 350); }   // now and then twice in a row
+    double t = (now - e.since[s]) / 260.; twitch[s] = g_view.wag && e.look.wag < 3 && e.since[s] && t < 1 ? std::sin(3.14159 * t) * (1 - .4 * t) : 0;
+    r[s] = e.out[s] - .10 * e.head.r;      // the base sinks in a little
+    low[s] = e.low[s] - .10 * e.head.r;
+  }
+  Mood m = e.mood; double spread = (e.look.earSpread - 128) / 127. * 28;
+  LeaveCriticalSection(&g_cs);
+  for (int i = 0; i < 4; ++i) {     // the ears, then their roots, which stay as they are
+    int s = i & 1; if (i == 2) m = Mood();
+    if (i > 1) twitch[s] = 0, r[s] = low[s], size = std::min(size, normal);   // big ears would push theirs out of the other side
+    double side = s ? -1 : 1, point = side * deg * (k.point + spread + 38 * m.droop + 14 * m.puff - 6 * m.wag + 7 * twitch[s]), yaw = side * deg * (k.yaw + 30 * m.puff + 32 * twitch[s]), back = deg * (4 + 48 * m.puff + 12 * m.droop + 6 * twitch[s]);
+    V3 at{0, side * std::sin(place) * r[s], std::cos(place) * r[s]};
+    float* out = mats + (i + 1) * 16;
+    for (int row = 0; row < 4; ++row) {
+      V3 v = row == 3 ? at : V3{row == 0 ? size : 0., row == 1 ? size : 0., row == 2 ? size : 0.};
+      if (row < 3) { v = rotate(v, {0, 0, 1}, yaw); v = rotate(v, {0, 1, 0}, -back); v = rotate(v, {1, 0, 0}, -point); }
+      v = row == 3 ? apply(v, head) : turn(v, head);
+      out[row * 4] = (float)v.x; out[row * 4 + 1] = (float)v.y; out[row * 4 + 2] = (float)v.z; out[row * 4 + 3] = row == 3 ? 1.f : 0.f;
+    }
+  }
+}
+bool headSafe(uintptr_t ears, float* out) { __try { return headMatrix(ears, out); } __except (EXCEPTION_EXECUTE_HANDLER) { unlockAfterFault(); ++g_faults; return false; } }
+
 typedef void(__fastcall* AnimateFn)(uintptr_t, void*, const float*, void*, void*, float);
 AnimateFn oAnimate = nullptr;
 template <typename F> void eachChild(uintptr_t model, F f) {
   int n = 0;
   for (uintptr_t c = rd<uintptr_t>(model + MFirstChild); valid(c) && n < 64; c = rd<uintptr_t>(c + MNextSibling), ++n) f(c);
 }
-bool ours(uintptr_t c) { return rd<int>(c + MAttachId) == kAttachId && isTail(c); }
+bool ours(uintptr_t c) { return rd<int>(c + MAttachId) == kAttachId && (isTail(c) || isEars(c)); }
 
 void hideTails(uintptr_t model, int depth) {
   eachChild(model, [depth](uintptr_t c) {
@@ -376,11 +479,11 @@ void animateTails(uintptr_t model, int depth) {
   eachChild(model, [model, depth](uintptr_t c) {
     float m[16];
     if (!ours(c)) { if (depth < 4) animateTails(c, depth + 1); return; }
-    if (!placementSafe(c, m)) return;
+    bool ears = isEars(c); if (!(ears ? headSafe(c, m) : placementSafe(c, m))) return;
     uint32_t stamp = rd<uint32_t>(c + MFrame);
     oAnimate(c, nullptr, m, reinterpret_cast<void*>(model + MScale), reinterpret_cast<void*>(model + MPos), rd<float>(model + MUniform));
     *reinterpret_cast<uint32_t*>(c + MAttachIndex) = attachIndex(model);
-    if (rd<uint32_t>(c + MLoaded) && rd<uint32_t>(c + MFrame) != stamp) simulate(c);   // animated just now, not already done
+    if (rd<uint32_t>(c + MLoaded) && rd<uint32_t>(c + MFrame) != stamp) { if (ears) poseEars(c, m); else simulate(c); }   // animated just now, not already done
   });
 }
 void tailsSafe(void (*f)(uintptr_t, int), uintptr_t model) { __try { f(model, 0); } __except (EXCEPTION_EXECUTE_HANDLER) { unlockAfterFault(); ++g_faults; } }
@@ -462,15 +565,18 @@ std::string furTexture(const Look& l, int kind = 0) {
   return rel;
 }
 
+void wearTexture(uintptr_t model, int slot, const std::string& path) {
+  uint32_t flags = 0;
+  pTexFlags(&flags, 3, 0, 0, 0, 0, 0, 1, 0);
+  if (uintptr_t tex = pTextureCreate(path.c_str(), kItemStatus, flags, 1, 1))   // last 1: loose files allowed
+    { pSetTexture(model, slot, tex); pTextureRelease(tex); }
+}
 void dress(uintptr_t tail, const Look& l) {
   bool storm = !strcmp(look::kShapes[l.shape].file, "Scorpion");
   for (int kind = 0; kind < (storm ? 4 : 1); ++kind) {
   std::string path = furTexture(l, kind);
   if (path.empty()) return;
-  uint32_t flags = 0;
-  pTexFlags(&flags, 3, 0, 0, 0, 0, 0, 1, 0);
-  if (uintptr_t tex = pTextureCreate(path.c_str(), kItemStatus, flags, 1, 1))   // last 1: loose files allowed
-    { pSetTexture(tail, kind ? 10 + kind : 2, tex); pTextureRelease(tex); }
+  wearTexture(tail, kind ? 10 + kind : 2, path);
   }
 }
 
@@ -503,7 +609,7 @@ void hideOwnTail(uintptr_t body, bool hide) {
 
 // Makes the body's tail match: none (null), or this look. Main thread only.
 // out: false draws it back in, and takes it off once it is gone. Only the world uses that.
-void setTail(uintptr_t body, const Look* want, double wind, bool dead = false, bool out = true, bool grow = false) {
+void setTail(uintptr_t body, const Look* want, double wind, bool dead = false, bool out = true, bool grow = false, const Acting* acting = nullptr) {
   if (want && !isPlayerBody(body)) want = nullptr;
   uintptr_t tail = findTail(body);
   if (want && !out) {
@@ -537,6 +643,7 @@ void setTail(uintptr_t body, const Look* want, double wind, bool dead = false, b
   Live& l = g_live[tail];
   if (fresh) { l = Live(); l.grownAt = GetTickCount(); if (grow) l.grown = 0; }
   l.out = out;
+  l.acting = acting ? *acting : Acting();
   l.look = *want; l.wind = wind; l.dead = dead; std::string key = look::textureKey(*want); bool same = l.shown == key; l.shown = key;
   LeaveCriticalSection(&g_cs);
   if (!same) dress(tail, *want);
@@ -552,12 +659,128 @@ void setTail(uintptr_t body, const Look* want, double wind, bool dead = false, b
   if (g_attached++ < 60) logf("attached %s to %s (index %d)", pathOf(tail), pathOf(body), rd<int>(tail + MAttachIndex));
 }
 
+// The same for the ears.
+void setEars(uintptr_t body, const Look* want, const Acting* acting) {
+  if (want && (!want->ear || !isPlayerBody(body))) want = nullptr;
+  uintptr_t ears = findTail(body, true); std::string file = want ? look::kEars[want->ear].file : "";
+  if (ears) {
+    const char* p = want ? strstr(pathOf(ears), "Ears_") : nullptr; size_t n = file.size();
+    if (!p || _strnicmp(p + 5, file.c_str(), n) || (p[5 + n] && p[5 + n] != '.')) { pDetach(ears); EnterCriticalSection(&g_cs); g_ears.erase(ears); LeaveCriticalSection(&g_cs); ears = 0; }
+  }
+  if (!want) return;
+  bool fresh = !ears;
+  if (fresh) {
+    ears = pCreateModel(rd<uintptr_t>(body + MScene), ("OwOTails\\Ears_" + file + ".m2").c_str(), 0); if (!ears) return;
+    if (!isEars(ears)) { pRelease(ears); return; }
+  }
+  EnterCriticalSection(&g_cs);
+  if (g_ears.size() > 400) g_ears.clear();
+  EarSet& e = g_ears[ears]; if (fresh) e = EarSet();
+  e.look = *want; e.acting = acting ? *acting : Acting(); placeEars(e, body);
+  std::string key = look::earKey(*want); bool same = e.shown == key; e.shown = key;
+  LeaveCriticalSection(&g_cs);
+  if (!same && !g_masks.empty()) {
+    std::string rel = std::string(kDir) + "fur\\" + key + ".blp", full = gamePath(rel);
+    if (GetFileAttributesA(full.c_str()) == INVALID_FILE_ATTRIBUTES) {
+      std::string blp = look::earBlp(&g_masks[(look::kPatterns + 1) * look::kW * look::kH * 3], *want); FILE* f = nullptr;
+      if (fopen_s(&f, full.c_str(), "wb") || !f) logf("cannot write %s", full.c_str()); else fwrite(blp.data(), 1, blp.size(), f), fclose(f);
+    }
+    wearTexture(ears, 2, rel);
+  }
+  if (!fresh) return;
+  pAttach(ears, body, kAttachId); pRelease(ears);
+  if (g_attached++ < 60) logf("attached %s to %s", pathOf(ears), pathOf(body));
+}
+
+// ---- wagging. Emotes come from the server's packet, so this works in every language and for everybody in sight.
+DWORD between(double a, double b) { return (DWORD)(1000 * (a + (b - a) * rand() / RAND_MAX)); }
+void act(uint64_t guid, Act what, double seconds, double zest) { if (guid && what) g_acting[guid] = {what, GetTickCount(), (DWORD)(seconds * 1000), zest}; }
+// What somebody's emote does to a tail. mine: they used it themselves; otherwise it was used on them.
+void emote(uint64_t guid, uint32_t id, bool mine) {
+  auto in = [id](std::initializer_list<int> l) { for (int i : l) if (id == (uint32_t)i) return true; return false; };
+  if (in({56, 58, 62, 79, 110, 111, 122, 134, 225, 328, 364})) act(guid, kWagging, mine ? 3 : 6, mine ? .7 : 1);   // hug, kiss, massage, scratch, comfort, cuddle, praise, soothe, love, flirt, pat
+  else if (in({60, 45, 23, 76, 20, 52, 21, 5, 24, 26, 243, 343, 15, 54, 34, 365, 100, 123, 163, 205, 121})) act(guid, kWagging, 4, .85);   // laughing, cheering, clapping, happy, dance, victory, purr, smile, bark, pounce
+  else if (in({101, 55, 48, 53, 17, 102, 97, 363, 78, 33, 19, 7, 67, 114, 126})) act(guid, kWagging, 2.2, .6);   // greetings, thanks, wink, nod
+  else if (in({142, 73, 116, 96, 13, 132, 9, 137, 49, 91, 2, 43})) act(guid, kFlick, .5, .9);                 // tickle, poke, lick, tap, bonk, sniff, bite, tease, surprised
+  else if (in({204, 75, 88, 98, 3, 129, 46, 183, 136, 305})) act(guid, kPuffed, 4, 1);                            // growl, roar, snarl, threaten, angry, shoo, glare, taunt, charge
+  else if (in({130, 89, 77, 113, 119, 133, 42, 203})) act(guid, mine ? kPuffed : kDrooping, mine ? 2 : 5, mine ? .5 : 1);   // slap, spit, rude, insult, mock, snub, frown
+  else if (mine && in({31, 65, 85, 103, 28, 223, 71, 14, 99, 6, 84, 69})) act(guid, kDrooping, 5, .9);        // cry, mourn, sigh, whine, cower, scared, plead, bored, tired, shy, panic
+}
 bool __fastcall collect(void* ctx, void*, uint64_t guid) { static_cast<std::vector<uint64_t>*>(ctx)->push_back(guid); return true; }
+
+// ---- automatic tails
+enum : uint32_t { FBytes0 = 0x90, FGuild = 0x2FC, FBytes = 0x304 };   // race, class, sex; guild number; skin, face, hair style, hair colour
+const auto pGuildRecord = reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t cache, uint32_t id, const uint64_t* who, uintptr_t done, void*, int)>(0x560E30);   // as GetGuildInfo does it (0x4C9330)
+bool autoLook(uint64_t guid, Look& l, bool keep) {
+  static const char* races[] = {"", "Human", "Orc", "Dwarf", "NightElf", "Scourge", "Tauren", "Gnome", "Troll", "Goblin", "BloodElf"};
+  uintptr_t u = guid ? pObjectPtr(kPlayer, nullptr, guid, 0) : 0, f = valid(u) ? rd<uintptr_t>(u + UnitFields) : 0; if (!valid(f)) return false;
+  uint32_t who = rd<uint32_t>(f + FBytes0), bytes = rd<uint32_t>(f + FBytes), race = who & 255; const char* name = pPlayerName(u, 0);
+  if (!race || race > 10 || (!keep && (!name || !*name || !_stricmp(name, "Unknown")))) return false;
+  uint32_t sex = who >> 16 & 255, skin = bytes & 255, hair = bytes >> 24;
+  // Matching somebody's colours goes by what is on the screen, which morphs can change: race, sex, hair colour, skin
+  if (uintptr_t c = keep ? rd<uintptr_t>(u + 0xD30) : 0; valid(c) && rd<uint32_t>(c + 0x18) - 1 < 10) race = rd<uint32_t>(c + 0x18), sex = rd<uint32_t>(c + 0x1C), hair = rd<uint32_t>(c + 0x20), skin = rd<uint32_t>(c + 0x24);
+  std::string model = std::string(races[race]) + (sex ? "Female" : "Male");
+  return keep ? look::match(model.c_str(), skin, hair, l) : look::automatic(model.c_str(), who >> 8 & 255, skin, hair, name, l);
+}
+// In the guild whose members all have tails? The client knows every visible player's guild number, and the names it has shown.
+bool inGuild(uint64_t g, uintptr_t fields) {
+  if (g_guild == "*") return true;     // test switch
+  uint32_t id = rd<uint32_t>(fields + FGuild); if (!id || g_guild.empty()) return false;
+  Guild& k = g_guilds[id]; DWORD now = GetTickCount();
+  if (!k.known && (!k.asked || now - k.asked > 3000)) {
+    k.asked = now | 1; uint64_t who = g;
+    if (uintptr_t r = pGuildRecord(0xC0E1EC, id, &who, 0x4C9470, nullptr, 0)) k.known = true, k.ours = g_guild == reinterpret_cast<const char*>(r + 4), logf("guild %u is '%s'", id, reinterpret_cast<const char*>(r + 4));
+  }
+  return k.ours;
+}
+const Look* guildLook(uint64_t g, uintptr_t fields) {
+  if (!valid(fields) || !inGuild(g, fields)) return nullptr;
+  uint64_t key = (uint64_t)rd<uint32_t>(fields + FBytes) << 32 | (rd<uint32_t>(fields + FBytes0) & 0xFFFFFF) | 1ull << 31;
+  if (g_auto.size() > 1000) g_auto.clear();
+  Auto& a = g_auto[g];
+  if (a.key != key) { a.ok = autoLook(g, a.look, false); a.key = a.ok ? key : 0; if (a.ok) logf("automatic tail for %s: %s", pPlayerName(pObjectPtr(kPlayer, nullptr, g, 0), 0), look::encode(a.look).c_str()); }
+  return a.ok ? &a.look : nullptr;
+}
+
+uint64_t playerNamed(const char* name) {
+  std::vector<uint64_t> guids; pEnumVisible(&collect, &guids);
+  for (uint64_t g : guids) { uintptr_t u = pObjectPtr(kPlayer, nullptr, g, 0); const char* n = valid(u) ? pPlayerName(u, 0) : nullptr; if (n && !_stricmp(n, name)) return g; }
+  return 0;
+}
+void heardEmote(uintptr_t msg) {   // SMSG_TEXT_EMOTE: guid, text emote, variation, length, target's name. Only looked at, not read.
+  uint32_t at = rd<uint32_t>(msg + 0x14), size = rd<uint32_t>(msg + 0x10); if (size < at + 20 || size > at + 400) return;
+  uintptr_t p = rd<uintptr_t>(msg + 4) - rd<uint32_t>(msg + 8) + at; if (!valid(p)) return;
+  uint64_t from = rd<uint64_t>(p); uint32_t id = rd<uint32_t>(p + 8), n = std::min(rd<uint32_t>(p + 16), size - at - 20); char name[64] = "";
+  if (n && n < sizeof name) memcpy(name, reinterpret_cast<const char*>(p + 20), n);
+  emote(from, id, true);
+  if (*name) if (uint64_t to = playerNamed(name)) if (to != from) emote(to, id, false);
+  logf("emote %u at '%s'", id, name);
+}
+typedef int(__fastcall* EmoteFn)(void*, uint32_t, uint32_t, uintptr_t);
+EmoteFn oEmote = nullptr;
+int __fastcall hkEmote(void* a, uint32_t op, uint32_t time, uintptr_t msg) {
+  __try { if (valid(msg)) heardEmote(msg); } __except (EXCEPTION_EXECUTE_HANDLER) { ++g_faults; }
+  return oEmote(a, op, time, msg);
+}
+// A calm wag now and then while standing around.
+void idle(uint64_t g, uintptr_t unit, const Look& l, bool dead, bool fighting) {
+  DWORD now = GetTickCount(); Idle& i = g_idle[g]; float x = rd<float>(unit + UnitPos), y = rd<float>(unit + UnitPos + 4);
+  auto later = [&] { return now + (l.wag == 1 ? between(4, 12) : between(20, 60)); };
+  if (!i.next || now - i.seen > 10000) i = {now + between(3, 20), now, now, {x, y}};
+  i.seen = now;
+  if (std::fabs(x - i.at[0]) + std::fabs(y - i.at[1]) > .05f || dead || fighting) i.still = now, i.at[0] = x, i.at[1] = y;
+  if ((int32_t)(now - i.next) < 0 || now - i.still < 2500) return;
+  i.next = later();
+  auto a = g_acting.find(g); if (a == g_acting.end() || !a->second.on(now)) act(g, kWagging, between(15, 40) * .0001, .35 + .3 * rand() / RAND_MAX);
+}
+const Acting* actingOf(uint64_t g) { auto a = g_acting.find(g); return a == g_acting.end() ? nullptr : &a->second; }
 
 void update() {
   if (!pActivePlayer()) return;
   uint64_t me = pActivePlayer(); uintptr_t self = pObjectPtr(kPlayer, nullptr, me, 0);
-  struct Other { uintptr_t body; const Look* look; bool dead, out; double far2; };
+  struct Other { uintptr_t body; const Look* look; bool dead, out; double far2; const Acting* acting; };
+  if (g_idle.size() > 400) g_idle.clear();
+  if (g_acting.size() > 400) g_acting.clear();
   std::vector<Other> others; std::vector<uint64_t> guids;
   pEnumVisible(&collect, &guids);
   for (uint64_t g : guids) {
@@ -568,32 +791,36 @@ void update() {
     auto it = g_show.find(g);
     const Look* want = g_all ? &g_allLook : nullptr;
     if (it != g_show.end()) want = it->second.on ? &it->second.look : nullptr;
-    else if (!g_defaults.empty())
-      if (const char* name = pPlayerName(u, 0)) { auto d = g_defaults.find(name); if (d != g_defaults.end()) want = &d->second; }
+    else if (!want) if (const char* name = pPlayerName(u, 0)) {
+      auto d = g_defaults.find(name);
+      if (d != g_defaults.end()) want = &d->second;
+      else if ((g == me || g_view.autos) && !g_none.count(name)) want = guildLook(g, rd<uintptr_t>(u + UnitFields));
+    }
     if (want && !g_all && !look::allowed(want->shape, want->pattern, pPlayerName(u, 0))) want = nullptr;
-    uintptr_t fields = rd<uintptr_t>(u + 0x110);   // health: the dead don't curl up
+    uintptr_t fields = rd<uintptr_t>(u + UnitFields);   // health: the dead don't curl up
     bool dead = valid(fields) && rd<int>(fields + 0x58) <= 0;
     bool out = !want || !want->when || g_combat > 0 || (g_combat < 0 && valid(fields) && rd<uint32_t>(fields + 0xB8) & 0x80000);   // unit flag: in combat
-    if (g == me || !want) { setTail(body, g_view.show ? want : nullptr, 0, dead, out, want && want->when); continue; }
+    if (want && want->wag < 2 && g_view.wag) idle(g, u, *want, dead, valid(fields) && rd<uint32_t>(fields + 0xB8) & 0x80000);
+    if (g == me || !want) { setTail(body, g_view.show ? want : nullptr, 0, dead, out, want && want->when, actingOf(g)); setEars(body, g_view.show ? want : nullptr, actingOf(g)); continue; }
     double d2 = 0;
     if (valid(self)) for (int k = 0; k < 3; ++k) { double d = rd<float>(u + UnitPos + k * 4) - rd<float>(self + UnitPos + k * 4); d2 += d * d; }
     if (findTail(body)) d2 *= .8;   // who has one keeps it a little longer, so tails at the limit don't flicker
-    if (!out && !findTail(body)) { setTail(body, nullptr, 0); continue; }   // hidden ones don't use up a place
-    others.push_back({body, want, dead, out, d2});
+    if (!out && !findTail(body)) { setTail(body, nullptr, 0); setEars(body, g_view.show && g_view.others && d2 <= g_view.range * g_view.range ? want : nullptr, actingOf(g)); continue; }   // hidden ones don't use up a place
+    others.push_back({body, want, dead, out, d2, actingOf(g)});
   }
   // The nearest ones within the limits; the rest is taken off, which costs nothing.
   std::sort(others.begin(), others.end(), [](const Other& a, const Other& b) { return a.far2 < b.far2; });
   int shown = 0;
   for (const Other& o : others) {
     bool on = g_view.show && g_view.others && shown < g_view.most && o.far2 <= g_view.range * g_view.range;
-    shown += on; setTail(o.body, on ? o.look : nullptr, 0, o.dead, o.out, o.look->when);
+    shown += on; setTail(o.body, on ? o.look : nullptr, 0, o.dead, o.out, o.look->when, o.acting); setEars(o.body, on ? o.look : nullptr, o.acting);
   }
   g_wanted = (int)others.size(); g_shown = shown;
 }
 void updateFrames() {
   for (auto& f : g_frames) {
     uintptr_t body = rd<uintptr_t>(f.first + FrameModel);
-    if (valid(body) && rd<uint32_t>(body + MLoaded)) setTail(body, &f.second.look, f.second.wind);
+    if (valid(body) && rd<uint32_t>(body + MLoaded)) { setTail(body, &f.second.look, f.second.wind, false, true, false, &f.second.acting); setEars(body, &f.second.look, &f.second.acting); }
   }
 }
 int updateSafe(bool units) { __try { if (units) update(); updateFrames(); return 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return 1; } }
@@ -642,28 +869,37 @@ int __fastcall luaTail(void* L) {
 }
 // OwOTailAuto(unit [, code]): the code of the tail that suits this player's race, hair and skin; with a code, that tail in
 // their colours. Nil if the race shown is unknown.
-bool autoLook(uint64_t guid, Look& l, bool keep) {
-  uintptr_t u = guid ? pObjectPtr(kPlayer, nullptr, guid, 0) : 0, body = valid(u) ? rd<uintptr_t>(u + UnitModel) : 0, f = valid(u) ? rd<uintptr_t>(u + 0x110) : 0;
-  if (!valid(body) || !valid(f)) return false;
-  const char* p = strrchr(pathOf(body), '\\'); if (!p) return false;
-  std::string model(p + 1); model = model.substr(0, model.find('.'));
-  uint32_t bytes = rd<uint32_t>(f + 0x304);   // PLAYER_BYTES: skin, face, hair style, hair colour
-  return keep ? look::match(model.c_str(), bytes & 255, bytes >> 24, l) : look::automatic(model.c_str(), bytes & 255, bytes >> 24, pPlayerName(u, 0), l);
-}
 int __fastcall luaAuto(void* L) {
   Look l; std::string c = str(L, 2); bool keep = !c.empty();
   if ((keep && !look::parse(c.c_str(), l)) || !autoLook(pGuidFromName(str(L, 1).c_str()), l, keep)) { pPushNil(L); return 1; }
   pPushString(L, look::encode(l).c_str()); return 1;
 }
-int __fastcall luaDefault(void* L) { Look l; std::string c = str(L, 2); if (c == "0") g_defaults.erase(str(L, 1)); else if (look::parse(c.c_str(), l)) g_defaults[str(L, 1)] = l; return 0; }   // (name, code or 0)
+// OwOTailDefault(name, code | "none" | "0"): what this player told us; 0 forgets it, which leaves the automatic tail
+int __fastcall luaDefault(void* L) {
+  Look l; std::string who = str(L, 1), c = str(L, 2); bool code = look::parse(c.c_str(), l); if (!code && c != "0" && c != "none") return 0;
+  g_defaults.erase(who); g_none.erase(who);
+  if (code) g_defaults[who] = l; else if (c == "none") g_none.insert(who);
+  return 0;
+}
+int __fastcall luaGuild(void* L) { if (pIsString(L, 1)) g_guild = pToString(L, 1), g_guilds.clear(); pPushString(L, g_guild.c_str()); return 1; }   // OwOTailGuild([name]): "*" is everybody
 // OwOTailFrame(modelFrame, code | 1 | 0 [, headwind]): the frame must be a Model (PlayerModel, DressUpModel...)
 int __fastcall luaFrame(void* L) {
   uintptr_t f = frameArg(L); std::string c = str(L, 2); Look l;
   if (!f || (c != "0" && c != "1" && !look::parse(c.c_str(), l))) return 0;
   if (c == "0") {
     g_frames.erase(f); uintptr_t b = rd<uintptr_t>(f + FrameModel);
-    if (valid(b) && rd<uint32_t>(b + MLoaded)) setTail(b, nullptr, 0);
-  } else g_frames[f] = {l, pIsNumber(L, 3) ? pToNumber(L, 3) : 0};
+    if (valid(b) && rd<uint32_t>(b + MLoaded)) setTail(b, nullptr, 0), setEars(b, nullptr, nullptr);
+  } else { FrameTail& t = g_frames[f]; t.look = l; t.wind = pIsNumber(L, 3) ? pToNumber(L, 3) : 0; }
+  pPushNumber(L, 1); return 1;
+}
+// OwOTailWag(modelFrame | unit | name, "wag" | "flick" | "puff" | "droop" | "none", seconds, strength 0-1)
+int __fastcall luaWag(void* L) {
+  std::string k = str(L, 2); Act a = k == "wag" ? kWagging : k == "flick" ? kFlick : k == "puff" ? kPuffed : k == "droop" ? kDrooping : kNothing;
+  double s = pIsNumber(L, 3) ? std::clamp(pToNumber(L, 3), 0., 60.) : 4, z = pIsNumber(L, 4) ? std::clamp(pToNumber(L, 4), 0., 1.) : .85;
+  if (uintptr_t f = frameArg(L)) { auto t = g_frames.find(f); if (t != g_frames.end()) t->second.acting = {a, GetTickCount(), (DWORD)(s * 1000), z}; return 0; }
+  std::string who = str(L, 1); uint64_t g = who == "player" ? pActivePlayer() : playerNamed(who.c_str()); if (!g) g = pGuidFromName(who.c_str());
+  if (!g) return 0;
+  if (a) act(g, a, s, z); else g_acting.erase(g);
   pPushNumber(L, 1); return 1;
 }
 // OwOTailStat(frame | unit | nil, reset): what the tail did since the last reset. nil, 1|0 switches measuring.
@@ -677,7 +913,7 @@ int __fastcall luaStat(void* L) {
   EnterCriticalSection(&g_cs);
   Stat s = g_live[t].stat; if (pIsNumber(L, 2)) g_live[t].stat = Stat();
   LeaveCriticalSection(&g_cs);
-  char b[400]; snprintf(b, sizeof b, "%s frames=%d checks=%d clipped=%d clip=%.3f lean=%.3f jerk=%.3f gap=%.3f ground=%.3f", pathOf(body), s.frames, s.meshChecks, s.clipped, s.clip, s.lean, s.jerk, s.gap, s.ground);
+  char b[400]; snprintf(b, sizeof b, "%s frames=%d checks=%d clipped=%d clip=%.3f lean=%.3f jerk=%.3f gap=%.3f ground=%.3f left=%.3f right=%.3f low=%.3f high=%.3f", pathOf(body), s.frames, s.meshChecks, s.clipped, s.clip, s.lean, s.jerk, s.gap, s.ground, s.side[1], s.side[0], s.rise[0], s.rise[1]);
   pPushString(L, b); return 1;
 }
 // OwOTailPlay(modelFrame, animation id, ms [, 1 = play once and hold the end]): shows an animation at a moment; call it
@@ -697,10 +933,10 @@ int __fastcall luaPlay(void* L) {
   }
   pPushNil(L); return 1;
 }
-// OwOTailView(show, others, most, range, move, hd): viewing limits, and the smooth models instead of the low-poly ones; range is from you, move (physics) from the camera
+// OwOTailView(show, others, most, range, move, hd, wag, autos): viewing limits, and the smooth models instead of the low-poly ones; range is from you, move (physics) from the camera
 int __fastcall luaView(void* L) {
   for (int i = 1; i <= 5; ++i) if (!pIsNumber(L, i)) return 0;
-  g_view = {pToNumber(L, 1) != 0, pToNumber(L, 2) != 0, (int)pToNumber(L, 3), pToNumber(L, 4), pToNumber(L, 5), pIsNumber(L, 6) && pToNumber(L, 6) != 0};
+  g_view = {pToNumber(L, 1) != 0, pToNumber(L, 2) != 0, (int)pToNumber(L, 3), pToNumber(L, 4), pToNumber(L, 5), pIsNumber(L, 6) && pToNumber(L, 6) != 0, !pIsNumber(L, 7) || pToNumber(L, 7) != 0, !pIsNumber(L, 8) || pToNumber(L, 8) != 0};
   return 0;
 }
 int __fastcall luaCombat(void* L) { g_combat = pIsNumber(L, 1) ? pToNumber(L, 1) != 0 : -1; return 0; }   // OwOTailCombat(1 | 0 | nil), for tests
@@ -754,6 +990,8 @@ void __fastcall hkLoadScripts() {
   pRegister("OwOTailView", reinterpret_cast<uintptr_t>(&luaView));
   pRegister("OwOTailCombat", reinterpret_cast<uintptr_t>(&luaCombat));
   pRegister("OwOTailBuild", reinterpret_cast<uintptr_t>(&luaBuild));
+  pRegister("OwOTailGuild", reinterpret_cast<uintptr_t>(&luaGuild));
+  pRegister("OwOTailWag", reinterpret_cast<uintptr_t>(&luaWag));
   pRegister("OwOTailStat", reinterpret_cast<uintptr_t>(&luaStat));
   pRegister("OwOTailSave", reinterpret_cast<uintptr_t>(&luaSave));
   pRegister("OwOTailLoad", reinterpret_cast<uintptr_t>(&luaLoad));
@@ -781,6 +1019,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
   unpack(module);
   bool ok = MH_Initialize() == MH_OK && hook(0x714260, &hkAnimate, oAnimate) && hook(0x511BC0, &hkOnFrame, oOnFrame) && hook(0x490250, &hkLoadScripts, oLoadScripts) &&
             hook(0x647E60, &hkLocate, oLocate);
-  logf("OwOTails 0.1.1 build " BUILD_ID ": hooks %s", ok ? "ok" : "FAILED");
+  if (ok && rd<uint32_t>(0x49DBE0) == 0x83EC8B55 && !hook(0x49DBE0, &hkEmote, oEmote)) logf("no emotes");
+  srand(GetTickCount());
+  logf("OwOTails 0.2.0 build " BUILD_ID ": hooks %s", ok ? "ok" : "FAILED");
   return TRUE;
 }

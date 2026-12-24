@@ -120,6 +120,59 @@ inline void curl(Input& in, V3 hips, V3 across, V3 toward, bool lying, double si
   }
 }
 
+// ---- moods: the pose moves, and the physics above makes the tail follow
+inline V3 rotate(V3 p, V3 ax, double a) { double c = std::cos(a); return p * c + cross(ax, p) * std::sin(a) + ax * (dot(ax, p) * (1 - c)); }
+
+// How a kind of tail wags: beats per second, reach to each side at the tip in degrees, and how much of it only the tip does.
+struct WagStyle { double hz, amp, tip; };
+
+struct Mood {
+  double wag = 0, zest = 0, puff = 0, droop = 0, phase = 0;   // 0-1 each, eased; phase of the beat
+  // want: what the tail is asked to do now. quick: a flick, over before it has begun
+  void ease(double wantWag, double wantPuff, double wantDroop, bool quick, double hz, double dt) {
+    dt = std::clamp(dt, 0., .1);
+    auto to = [dt](double& v, double w, double up, double down) { v += std::clamp(w - v, -down * dt, up * dt); };
+    if (wag <= 0) phase = 0;
+    to(wag, wantWag, quick ? 12 : 4, 2); to(puff, wantPuff, 5, 1.2); to(droop, wantDroop, 2, .8);
+    if (wantWag > 0) zest = wantWag;
+    phase = std::fmod(phase + dt * 2 * 3.14159265358979 * hz * (.6 + .6 * zest), 2 * 3.14159265358979 * 100);
+  }
+  bool any() const { return wag > 0 || puff > 0 || droop > 0; }
+};
+
+// Moves the posed tail from side to side (across: the body's own side direction), raises or lowers it.
+inline void express(Input& in, const Mood& m, const WagStyle& w, V3 across) {
+  if (!m.any()) return;
+  constexpr double deg = 3.14159265358979 / 180;
+  V3 mean = unit(in.pose[5] - in.pose[0], {0, 0, -1}), axis = unit(cross(across, mean), {0, 0, 1}), from = in.pose[0], at = from;
+  for (int i = 1; i < kPts; ++i) {
+    double f = (double)i / kSeg; V3 seg = in.pose[i] - from; from = in.pose[i]; double L = len(seg); V3 d = unit(seg, mean);
+    d = rotate(d, axis, w.amp * deg * m.wag * (1 - w.tip + w.tip * f) * std::sin(m.phase - 1.6 * f));
+    double lift = (28 * m.puff + 10 * m.wag * m.zest) * std::min(1., 2 * f) - 60 * m.droop * std::min(1., 1.5 * f);
+    V3 side = cross(d, {0, 0, 1}); double s = len(side);   // turning around it by a positive angle raises
+    if (s > .02) d = rotate(d, side * (1 / s), std::clamp(lift * deg, -.9 * std::acos(std::clamp(-d.z, -1., 1.)), .9 * std::acos(std::clamp(d.z, -1., 1.))));
+    in.pose[i] = at = at + d * L;
+  }
+}
+
+// Curled up on the ground there is no room to wag: the tip thumps instead.
+inline void thump(Input& in, const Mood& m, double w) {
+  if (w * m.wag <= 0) return;
+  V3 from = in.pose[0], at = from;
+  for (int i = 1; i < kPts; ++i) {
+    double f = std::max(0., (double)i / kSeg - .5) * 2; V3 seg = in.pose[i] - from; from = in.pose[i];
+    V3 side = cross(seg, {0, 0, 1}); double s = len(side);
+    if (s > 1e-6) seg = rotate(seg, side * (1 / s), 1.0 * f * w * m.wag * std::fabs(std::sin(m.phase / 2)));
+    in.pose[i] = at = at + seg;
+  }
+}
+// A wag needs a tail that keeps up with it.
+inline Tuning brisk(Tuning t, const Mood& m, double hz) {
+  hz *= .6 + .6 * m.zest;
+  t.freqRoot += (std::max(t.freqRoot, 2.4 * hz) - t.freqRoot) * m.wag; t.freqTip += (std::max(t.freqTip, 1.5 * hz) - t.freqTip) * m.wag;
+  return t;
+}
+
 inline void substep(State& s, const Input& in, V3 rootVel, double h, const Tuning& t) {
   constexpr double kPi = 3.14159265358979;
   V3 old[kPts], free[kPts]; bool held[kPts] = {};   // free: the speed before constraints. held: something was in the way
