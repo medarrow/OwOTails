@@ -2,9 +2,10 @@
 //
 // Code: "T1:" + hex digits: shape 1, pattern 1, three colours of 6, then length, thickness, height, depth, tilt and
 // floppiness of 2 each (00-FF across the ranges in kRange), and what it does when sitting or lying down, 1: 0 nothing,
-// 1 curls around the right side, 2 the left; then when it shows, 1: 0 always, 1 in combat. 37 characters; without the
+// 1 curls around the right side, 2 the left; then when it shows, 1: 0 always, 1 in combat, 2 never (only the ears). 37 characters; without the
 // last one it always shows. Two more, 39, if the bushiness is not the usual 80. One more, 40, if it wags other than now and
-// then: 1 often, 2 only when somebody uses an emote, 3 never. Six more, 46, with ears: shape 1 (0 none), markings 1, size 2, spread 2.
+// then: 1 often, 2 only when somebody uses an emote, 3 never. Six more, 46, with ears: shape 1 (0 none), markings 1 (+4: the character's
+// own ears are hidden), size 2, spread 2.
 #pragma once
 
 #include <algorithm>
@@ -41,6 +42,7 @@ struct Look {
   int shape = 0, pattern = 4;
   uint32_t colour[3] = {0xCEC8BE, 0xEEEBE4, 0x343032};   // main, second, markings
   int ear = 0, mark = 0, earSize = 128, earSpread = 128; // ear: 0 none; mark: 0 plain, 1 tipped, 2 edged
+  bool bare = false;                                     // without the character's own ears
   int rest = 1, when = 0, bushy = 128, wag = 0;          // bushy: 0 no tufts, 1-255 flat to wide open, 128 as drawn
   float v[6] = {1, 1, 0, 0, 0, .5f};                     // length, thickness, height, depth (yards), tilt (degrees), floppiness
 };
@@ -55,13 +57,14 @@ inline bool parse(const char* s, Look& o) {
   }
   Look l;
   l.shape = d[0]; l.pattern = d[1];
-  if (l.shape >= kShapeCount || l.pattern >= kPatterns || (l.rest = d[32]) >= kRests || (l.when = d[33]) > 1) return false;
+  if (l.shape >= kShapeCount || l.pattern >= kPatterns || (l.rest = d[32]) >= kRests || (l.when = d[33]) > 2) return false;
   for (int c = 0; c < 3; ++c) { l.colour[c] = 0; for (int i = 0; i < 6; ++i) l.colour[c] = l.colour[c] << 4 | d[2 + c * 6 + i]; }
   for (int i = 0; i < 6; ++i) l.v[i] = kRange[i][0] + (kRange[i][1] - kRange[i][0]) * (d[20 + i * 2] * 16 + d[21 + i * 2]) / 255;
   if (n >= 39) l.bushy = d[34] * 16 + d[35];
   if ((l.wag = d[36]) > 3) return false;
   if (n == 46) {
-    if ((l.ear = d[37]) >= kEarCount || (l.mark = d[38]) >= kMarks) return false;
+    if ((l.ear = d[37]) >= kEarCount || (l.mark = d[38] & 3) >= kMarks || d[38] > 7) return false;
+    l.bare = d[38] & 4;
     l.earSize = d[39] * 16 + d[40]; l.earSpread = d[41] * 16 + d[42];
   }
   o = l; return true;
@@ -82,7 +85,7 @@ inline std::string encode(const Look& l) {
   for (int i = 0; i < 6; ++i) n += snprintf(b + n, sizeof b - n, "%02X", (int)std::lround(std::clamp((l.v[i] - kRange[i][0]) / (kRange[i][1] - kRange[i][0]), 0.f, 1.f) * 255));
   n += snprintf(b + n, sizeof b - n, "%d%d", l.rest, l.when); if (l.bushy != 128 || l.wag || l.ear) n += snprintf(b + n, sizeof b - n, "%02X", l.bushy);
   if (l.wag || l.ear) n += snprintf(b + n, sizeof b - n, "%d", l.wag);
-  if (l.ear) snprintf(b + n, sizeof b - n, "%X%X%02X%02X", l.ear, l.mark, l.earSize, l.earSpread);
+  if (l.ear) snprintf(b + n, sizeof b - n, "%X%X%02X%02X", l.ear, l.mark + (l.bare ? 4 : 0), l.earSize, l.earSpread);
   return b;
 }
 

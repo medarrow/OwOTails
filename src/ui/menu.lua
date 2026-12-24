@@ -11,7 +11,7 @@ T.patterns = {"Plain", "Soft belly", "Tipped", "Striped", "Rosettes", "Ringed", 
 T.palette = {16777215, 15920872, 15125936, 14263194, 13551806, 11842238, 9209984, 5591903, 3420210, 1841694, 3810328, 7029800,
   10115634, 13138483, 13131818, 14721120, 15782016, 11809322, 14708896, 9457856, 4219072, 4235456, 5151318, 10537040}
 T.rests = {"Off", "Curl right", "Curl left"}   -- when sitting or lying down
-T.whens = {"Always", "Only in combat"}
+T.whens = {"Always", "Only in combat", "Never (just ears)"}
 T.owns = {"Automatic", "My own"}
 T.wags = {"Now and then", "Often", "For emotes", "Never"}
 -- name, animation, headwind, what the tail does with it. Without an animation: only the tail does something.
@@ -23,6 +23,7 @@ T.pose, T.tab = 1, 1
 T.tabs = {"Tail", "Ears", "Habits"}
 T.ears = {"None", "Cat", "Fox", "Wolf", "Bunny", "Mouse", "Floppy", "Deer"}
 T.marks = {"Plain", "Tipped", "Edged"}
+T.bares = {"Keep", "Hide"}
 -- Tails made for one person: nobody else sees them here, can use their code or (in the DLL) wear them.
 T.me = T.me or UnitName("player")
 OwOTailsAllPresets = OwOTailsAllPresets or OwOTailsPresets
@@ -54,10 +55,11 @@ T.options = {
   {"slide", 6, "Swing", "From stiff to floppy.", function(v) return string.format("%d%%", v * 100 / 255 + .5) end},
   {"choice", "own", "Tail", "Automatic: everybody in the OwO guild has a tail that suits their race, class, hair and skin, and everyone sees the same one. Any change you make gives you your own.", tab = 3},
   {"choice", "rest", "Resting", "What the tail does when you sit or lie down: curl around you, or nothing.", tab = 3},
-  {"choice", "when", "Shown", "Always, or only while you are in combat.", tab = 3},
+  {"choice", "when", "Shown", "Always, only while you are in combat, or never: for those who just want the ears.", tab = 3},
   {"choice", "wag", "Wagging", "Now and then or often: by itself while you stand around, and when somebody uses an emote like /pat or /hug on you. For emotes: only then. /wag wags it right away.", tab = 3},
   {"choice", "ear", "Ears", "Ears on top of your head, in the colours of the tail.", tab = 2},
   {"choice", "mark", "Ear markings", "Tips or edges in the markings colour.", tab = 2},
+  {"choice", "bare", "Own ears", "Keep or hide the ears your character has by itself. Everybody sees what you choose here. Only while you wear other ears.", tab = 2},
   {"color", 1, "Main colour", "The outside of the ears. The tail has the same colour.", tab = 2},
   {"color", 2, "Second colour", "The inside of the ears. The tail has the same colour.", tab = 2},
   {"color", 3, "Markings", "Tips and edges. The tail has the same colour.", tab = 2},
@@ -69,11 +71,13 @@ T.options = {
 function T.Decode(code)
   if type(code) ~= "string" or (string.len(code) ~= 36 and string.len(code) ~= 37 and string.len(code) ~= 39 and string.len(code) ~= 40 and string.len(code) ~= 46) or string.sub(code, 1, 3) ~= "T1:" or string.find(code, "[^0-9A-Fa-f]", 4) then return end
   local function h(a, n) return tonumber(string.sub(code, a, a + n - 1), 16) end
-  local l = {shape = h(4, 1), pattern = h(5, 1), rest = h(36, 1), when = string.len(code) > 36 and h(37, 1) or 0, wag = string.len(code) >= 40 and h(40, 1) or 0, ear = 0, mark = 0, color = {}, slide = {}}
-  if l.shape >= table.getn(T.shapes) or l.pattern >= table.getn(T.patterns) or l.rest >= table.getn(T.rests) or l.when > 1 or l.wag > 3 then return end
+  local l = {shape = h(4, 1), pattern = h(5, 1), rest = h(36, 1), when = string.len(code) > 36 and h(37, 1) or 0, wag = string.len(code) >= 40 and h(40, 1) or 0, ear = 0, mark = 0, bare = 0, color = {}, slide = {}}
+  if l.shape >= table.getn(T.shapes) or l.pattern >= table.getn(T.patterns) or l.rest >= table.getn(T.rests) or l.when > 2 or l.wag > 3 then return end
   l.slide[8], l.slide[9] = 128, 128
   if string.len(code) == 46 then
     l.ear, l.mark, l.slide[8], l.slide[9] = h(41, 1), h(42, 1), h(43, 2), h(45, 2)
+    if l.mark > 7 then return end
+    if l.mark > 3 then l.mark, l.bare = l.mark - 4, 1 end
     if l.ear >= table.getn(T.ears) or l.mark >= table.getn(T.marks) then return end
   end
   for i = 1, 3 do l.color[i] = h(6 * i, 6) end
@@ -85,7 +89,7 @@ function T.Encode(l)
   local s = string.format("T1:%X%X%06X%06X%06X", l.shape, l.pattern, l.color[1], l.color[2], l.color[3])
   for i = 1, 6 do s = s .. string.format("%02X", l.slide[i]) end
   return s .. l.rest .. l.when .. ((l.slide[7] ~= 128 or l.wag > 0 or l.ear > 0) and string.format("%02X", l.slide[7]) or "") .. ((l.wag > 0 or l.ear > 0) and l.wag or "")
-    .. (l.ear > 0 and string.format("%X%X%02X%02X", l.ear, l.mark, l.slide[8], l.slide[9]) or "")
+    .. (l.ear > 0 and string.format("%X%X%02X%02X", l.ear, l.mark + l.bare * 4, l.slide[8], l.slide[9]) or "")
 end
 function T.RGB(n) return math.floor(n / 65536) / 255, math.mod(math.floor(n / 256), 256) / 255, math.mod(n, 256) / 255 end
 function T.Key() return string.gsub(GetRealmName() .. "-" .. UnitName("player"), "[%c=%[%]]", "") end
@@ -105,12 +109,30 @@ function T.Wear(code)
   if code then OwOTail("player", code) else OwOTail("player", "default") end
   code = code or T.Default() or "0"
   if T.SetButtonIcon then T.SetButtonIcon(code) end
-  -- other windows that show your own character
-  for _, n in ipairs({"CharacterModelFrame", "DressUpModel"}) do
-    local m = getglobal(n)
-    if m and m.SetUnit then OwOTailFrame(m, code) end
-  end
 end
+
+-- The character, dressing and inspect windows show what their player wears; looked up again twice a second while they are open.
+function T.Watch(name, unit)
+  local m = getglobal(name)
+  if not m or not m.SetUnit then return end
+  local w = T.mirrors and T.mirrors[name] or CreateFrame("Frame", nil, m)
+  T.mirrors = T.mirrors or {} T.mirrors[name] = w
+  w.wait = 0
+  w:SetScript("OnShow", function() this.wait = 0 end)
+  w:SetScript("OnUpdate", function()
+    this.wait = this.wait - arg1
+    if this.wait > 0 then return end
+    this.wait = .5
+    local code = OwOTailLook(unit and unit() or "player")
+    if code ~= this.code then this.code = code OwOTailFrame(m, code) end
+  end)
+end
+T.Watch("CharacterModelFrame") T.Watch("DressUpModel")
+function T.WatchInspect() T.Watch("InspectModelFrame", function() return InspectFrame and InspectFrame.unit or "target" end) end
+T.WatchInspect()      -- its window is an addon that loads when first used
+T.loads = T.loads or CreateFrame("Frame")
+T.loads:RegisterEvent("ADDON_LOADED")
+T.loads:SetScript("OnEvent", function() if arg1 == "Blizzard_InspectUI" then T.WatchInspect() end end)
 
 -- ------------------------------------------------------------------------------------------------ editing
 function T.Changed(auto)   -- the look was edited; the DLL hears about it at most ten times a second
@@ -148,7 +170,7 @@ function T.Refresh()
 end
 function T.Keep(old, new)   -- another tail, but the same habits and ears
   if not old then return end
-  for _, k in ipairs({"rest", "wag", "ear", "mark"}) do new[k] = old[k] end
+  for _, k in ipairs({"rest", "wag", "ear", "mark", "bare"}) do new[k] = old[k] end
   new.slide[8], new.slide[9], new.own = old.slide[8], old.slide[9], 1
 end
 function T.Use(code)   -- a species

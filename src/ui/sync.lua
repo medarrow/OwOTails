@@ -6,6 +6,7 @@ local T = OwOTails
 local S = T.sync or CreateFrame("Frame")
 T.sync = S
 S.gap, S.last, S.heard, S.share, S.ask = 30, -100, S.heard or {}, nil, nil
+S.kept, S.queue = {}, {}      -- what was saved about members not heard from yet; false: nothing, 0: not read yet
 
 function S.Mine()
   local c = T.Saved()
@@ -23,6 +24,7 @@ function S.Wag()
   if IsInGuild() and now - (S.wagged or -100) >= 5 then S.wagged = now SendAddonMessage("OwOTails", "!wag", "GUILD") end
 end
 function S.Tick(now)
+  if S.queue[1] then S.Recall(5) end
   if S.ask and now >= S.ask then S.ask = nil if IsInGuild() then SendAddonMessage("OwOTails", "?", "GUILD") GuildRoster() end if not T.shown then T.Wear(T.Saved()) end end
   if S.share and now >= S.share then
     S.share = nil
@@ -37,12 +39,29 @@ function S.Hear(prefix, text, channel, sender)
   if text ~= "0" and text ~= "none" and not (string.sub(text, 1, 3) == "T1:" and string.len(text) <= 46) then return end
   OwOTailDefault(sender, text)      -- the DLL checks the code
   S.heard[sender] = text
+  if text == "0" then text = "" end
+  if (OwOTailLoad(S.Key(sender)) or "") ~= text then OwOTailSave(S.Key(sender), text) end   -- for the next time, when they may be offline
+end
+function S.Key(name) return (string.gsub(GetRealmName() .. "-" .. name .. ".heard", "[%c=%[%]]", "")) end
+-- Everybody on the guild's list wears what was last heard from them, until they are heard from again. A few at a time, as each one is read from the file.
+function S.Recall(most)
+  for i = 1, most do
+    local name = table.remove(S.queue)
+    if not name then return end
+    S.kept[name] = OwOTailLoad(S.Key(name)) or false
+    if S.kept[name] and not S.heard[name] then OwOTailDefault(name, S.kept[name]) end
+    if not S.queue[1] then S.Notes() end      -- now it is known whose note counts
+  end
 end
 -- Guild members without the mod can opt out with [notail] in their public note.
 function S.Notes()
   for i = 1, GetNumGuildMembers(true) do
+    local name = GetGuildRosterInfo(i)
+    if name and S.kept[name] == nil and name ~= UnitName("player") then S.kept[name] = 0 table.insert(S.queue, name) end
+  end
+  for i = 1, GetNumGuildMembers(true) do
     local name, _, _, _, _, _, note = GetGuildRosterInfo(i)
-    if name and not S.heard[name] and string.find(string.lower(note or ""), "[notail]", 1, true) then S.heard[name] = "none" OwOTailDefault(name, "none") end
+    if name and not S.heard[name] and not S.kept[name] and string.find(string.lower(note or ""), "[notail]", 1, true) then S.heard[name] = "none" OwOTailDefault(name, "none") end
   end
 end
 function S.List()

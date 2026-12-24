@@ -109,11 +109,11 @@ inline void curl(Input& in, V3 hips, V3 across, V3 toward, bool lying, double si
   for (int i = 1; i < kPts; ++i) {
     double dz = std::clamp(in.groundZ + in.r[i] * 1.05 - p.z, -.75 * L[i], .75 * L[i]), h = std::sqrt(L[i] * L[i] - dz * dz);
     double ahead = turn * h * .7 / std::max(rho, L[i]);
-    double want = std::max(reach(a, in.r[i]), reach(a + ahead, in.r[i])) * 1.02, dr = std::clamp(want - rho, -.6 * h, .97 * h);
+    double want = std::max(reach(a, in.r[i]), reach(a + ahead, in.r[i])) * 1.04, dr = std::clamp(want - rho, -.6 * h, .97 * h);
     double b = a + turn * std::sqrt(h * h - dr * dr) / std::max(rho + dr, .5 * L[i]), q = rho + dr;
     V3 to{hips.x + std::cos(b) * q, hips.y + std::sin(b) * q, p.z + dz};
     V3 d = limitAngle(unit(to - p, last), last, .95);
-    double k = w * std::min(1., i / 2.);   // the first bit still leaves the body as it is posed
+    double k = w * std::min(1., i / 3.);   // the first bit still leaves the body as it is posed
     d = unit(lerp(dir[i], d, k), d);
     p = p + d * L[i]; last = d; in.pose[i] = p;
     x = p.x - hips.x; y = p.y - hips.y; rho = std::hypot(x, y); if (rho > .3 * L[i]) a = std::atan2(y, x);
@@ -173,7 +173,8 @@ inline Tuning brisk(Tuning t, const Mood& m, double hz) {
   return t;
 }
 
-inline void substep(State& s, const Input& in, V3 rootVel, double h, const Tuning& t) {
+// turned: how far each segment of the pose turns in this step, in radians
+inline void substep(State& s, const Input& in, V3 rootVel, double h, const Tuning& t, const double* turned) {
   constexpr double kPi = 3.14159265358979;
   V3 old[kPts], free[kPts]; bool held[kPts] = {};   // free: the speed before constraints. held: something was in the way
   for (int i = 0; i < kPts; ++i) old[i] = s.x[i];
@@ -221,6 +222,11 @@ inline void substep(State& s, const Input& in, V3 rootVel, double h, const Tunin
         V3 away = flat > 1e-6 ? V3{d.x / flat, d.y / flat, 0} : unit({ref.x, ref.y, 0}, {1, 0, 0});
         d = {away.x * k, away.y * k, z};
       }
+      // Something in the way may turn the tail aside only so fast, or it snaps round a leg from one frame to the next.
+      if ((held[i] || held[i - 1]) && pass == 1) {
+        V3 was = unit(old[i] - old[i - 1], d); double most_ = 9 * h + turned[i];
+        if (!(in.ground && d.z * L < low + 1e-9)) d = limitAngle(d, was, most_);
+      }
       s.x[i] = s.x[i - 1] + d * L; before = d; beforeRef = ref;
     }
   }
@@ -239,7 +245,8 @@ inline void substep(State& s, const Input& in, V3 rootVel, double h, const Tunin
 inline void reset(State& s, const Input& in, const Tuning& t) {
   for (int i = 0; i < kPts; ++i) s.x[i] = in.pose[i], s.v[i] = {};
   s.last = in; s.init = true;
-  for (int k = 0; k < 2; ++k) substep(s, in, {}, 1 / 120., t);
+  const double any[kPts] = {9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9};
+  for (int k = 0; k < 2; ++k) substep(s, in, {}, 1 / 120., t, any);
 }
 
 // After a stutter: what happened in between is unknown, so carry the tail along and let it settle for a moment.
@@ -247,7 +254,8 @@ inline void resume(State& s, const Input& in, const Tuning& t) {
   V3 moved = in.pose[0] - s.last.pose[0];
   for (int i = 0; i < kPts; ++i) s.x[i] = s.x[i] + moved, s.v[i] = {};
   s.last = in;
-  for (int k = 0; k < 30; ++k) substep(s, in, {}, 1 / 120., t);
+  const double any[kPts] = {9, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9};
+  for (int k = 0; k < 30; ++k) substep(s, in, {}, 1 / 120., t, any);
 }
 
 inline void step(State& s, const Input& in, double dt, const Tuning& t) {
@@ -259,11 +267,13 @@ inline void step(State& s, const Input& in, double dt, const Tuning& t) {
   int n = std::clamp((int)std::ceil(dt * 120), 1, 30); double h = dt / n;
   V3 rootVel = (in.pose[0] - s.last.pose[0]) * (1 / dt);
   bool caps = in.caps == s.last.caps;
+  double turned[kPts] = {};
+  for (int i = 1; i < kPts; ++i) turned[i] = std::acos(std::clamp(dot(unit(in.pose[i] - in.pose[i - 1], {0, 0, 1}), unit(s.last.pose[i] - s.last.pose[i - 1], {0, 0, 1})), -1., 1.)) / n;
   for (int k = 1; k <= n; ++k) {
     double f = (double)k / n; Input m = in;
     for (int i = 0; i < kPts; ++i) m.pose[i] = lerp(s.last.pose[i], in.pose[i], f);
     for (int i = 0; caps && i < in.caps; ++i) m.cap[i].a = lerp(s.last.cap[i].a, in.cap[i].a, f), m.cap[i].b = lerp(s.last.cap[i].b, in.cap[i].b, f);
-    substep(s, m, rootVel, h, t);
+    substep(s, m, rootVel, h, t, turned);
   }
   for (int i = 0; i < kPts; ++i)
     if (!(len(s.x[i] - in.pose[0]) < 1e3)) { reset(s, in, t); return; }   // also catches NaN

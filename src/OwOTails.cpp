@@ -29,6 +29,9 @@
 #include <unordered_map>
 
 #include "MinHook.h"
+namespace { void logf(const char* f, ...); }
+#define OWNEARS_LOG logf
+#include "ownears.h"
 #include "body.h"
 #include "look.h"
 #include "tailsim.h"
@@ -114,6 +117,11 @@ bool g_uiRun = false;                            // the embedded Lua has run in 
 // Test measurements, per tail (OwOTailStat).
 struct Stat { int frames = 0, meshChecks = 0, clipped = 0; double clip = 0, lean = 0, jerk = 0, gap = 9, ground = 9, body[4] = {}, side[2] = {}, rise[2] = {9, -9}; tail::V3 prev[2], pose[2]; };
 bool g_measure = false;
+#ifdef OWO_DEV
+FILE* g_rec = nullptr;                           // OwOTailRecord: everything a tail's physics is given, for dev/tests/replay.cpp
+struct Rec { uint32_t size; char name[28]; uintptr_t tail; int frames, verts, lying; double dt, side, rest, wind, scale; tail::V3 hips, across, legs, back; tail::Tuning feel; tail::Input in; tail::V3 x[tail::kPts]; } g_now;
+std::vector<float> g_recVerts;
+#endif
 struct Tune { float fwd = 0, up = 0, side = 0, pitch = 0, scale = 1; } g_tune;
 std::map<std::string, body::Info> g_bodies;   // by character model path
 struct Live { Look look; bool dead = false, out = true; double grown = 1; DWORD grownAt = 0;  double low = 0, rest = 0; std::string shown; double wind = 0; Acting acting; tail::Mood mood; Stat stat; tail::State sim; uintptr_t body = 0; uint32_t ms = 0; DWORD seen = 0; };
@@ -258,6 +266,9 @@ void measure(Live& l, const tail::Input& in, const body::Info& info, uintptr_t b
       for (int b = 0; b < 4; ++b) if (uint8_t a = rd<uint8_t>(p + 12 + b)) w = w + apply(m, reinterpret_cast<const float*>(mats + rd<uint8_t>(p + 16 + b) * 0x40)) * (a / 255.);
       w = apply(w, inv); gap = std::min(gap, len(w - x[0]));
       if (rd<uint8_t>(p + 16) < info.arm.size() && info.arm[rd<uint8_t>(p + 16)]) continue;   // hands brush past
+#ifdef OWO_DEV
+      if (g_rec && len(w - x[0]) < 1.6 * scale) for (double q : {w.x - in.pose[0].x, w.y - in.pose[0].y, w.z - in.pose[0].z}) g_recVerts.push_back((float)q);
+#endif
       for (int k = first; k < kPts; ++k) deepest = std::max(deepest, 1 - len(w - closest({x[k - 1], x[k], 0}, w)) / in.r[k]);
     }
   }
@@ -320,6 +331,9 @@ void simulate(uintptr_t tailModel) {
     express(in, l.mood, style, across);
     bushy *= 1 + .45 * l.mood.puff; thick *= 1 + .2 * l.mood.puff;
   }
+#ifdef OWO_DEV
+  if (g_rec) { g_now = Rec(); g_now.in = in; g_recVerts.clear(); }
+#endif
   // Sitting or lying: the hips stay close to the ground for a moment.
   if (info.hips >= 0 && in.caps == info.limbs) {
     const Capsule& hc = in.cap[info.hips]; V3 hips = lerp(hc.a, hc.b, .5), legs{};
@@ -331,6 +345,9 @@ void simulate(uintptr_t tailModel) {
     bool lying = info.torso >= 0 && std::fabs(unit(in.cap[info.torso].b - in.cap[info.torso].a, {0, 0, 1}).z) < .5;
     V3 across = hc.a - hc.b;   // towards the right side
     curl(in, hips, across, legs, lying, l.look.rest == 1 ? 1 : -1, l.rest * l.rest * (3 - 2 * l.rest));
+#ifdef OWO_DEV
+    g_now.hips = hips; g_now.across = across; g_now.legs = legs; g_now.lying = lying; g_now.side = l.look.rest == 1 ? 1 : -1;
+#endif
     thump(in, l.mood, l.rest);
   }
 
@@ -351,6 +368,14 @@ void simulate(uintptr_t tailModel) {
   for (int k = 0; k < kPts && on; ++k) out[k] = l.sim.x[k];
   if (g_measure && on) {
     measure(l, in, info, body, inv, dt, scale);
+#ifdef OWO_DEV
+    if (g_rec) {
+      const char* n = pathOf(body); if (const char* q = strrchr(n, '\\')) n = q + 1; strncpy_s(g_now.name, n, _TRUNCATE);
+      g_now.size = sizeof g_now; g_now.tail = tailModel; g_now.frames = l.stat.frames; g_now.verts = (int)g_recVerts.size() / 3; g_now.dt = dt; g_now.rest = l.rest; g_now.wind = l.wind; g_now.scale = scale; g_now.feel = feel;
+      g_now.back = unit(turn(turn({-1, 0, 0}, reinterpret_cast<const float*>(body + MView)), inv), {-1, 0, 0}); g_now.in.wind = in.wind; memcpy(g_now.x, l.sim.x, sizeof g_now.x);
+      fwrite(&g_now, sizeof g_now, 1, g_rec); fwrite(g_recVerts.data(), 4, g_recVerts.size(), g_rec);
+    }
+#endif
     V3 across = unit(turn(turn({0, 1, 0}, reinterpret_cast<const float*>(body + MView)), inv), {0, 1, 0}); double y = dot(l.sim.x[kSeg] - l.sim.x[0], across), z = l.sim.x[kSeg].z - l.sim.x[0].z;
     if (l.stat.frames > 6) l.stat.side[y > 0] = std::max(l.stat.side[y > 0], std::fabs(y)), l.stat.rise[0] = std::min(l.stat.rise[0], z), l.stat.rise[1] = std::max(l.stat.rise[1], z);
   }
@@ -399,6 +424,12 @@ void placeEars(EarSet& e, uintptr_t body) {
   bool known = valid(reinterpret_cast<uintptr_t>(on)); uint32_t ns = rd<uint32_t>(skin + 0x18); uintptr_t sub = rd<uintptr_t>(skin + 0x1C);
   uint64_t key = h * 31ull + e.look.ear * 1000 + e.look.earSpread;
   for (uint32_t s = 0; s < ns && s < 512 && known; ++s) if (rd<uint16_t>(sub + s * 0x20) < 100) key = key * 1099511628211ull + (on[s] != 0);
+  uintptr_t helmet = 0;
+  for (uintptr_t c = rd<uintptr_t>(body + MFirstChild), n = 0; valid(c) && n < 64; c = rd<uintptr_t>(c + MNextSibling), ++n)
+    if (rd<int>(c + MAttachId) == 11 && rd<uint32_t>(c + MLoaded)) helmet = c;
+  uintptr_t hh = helmet ? rd<uintptr_t>(rd<uintptr_t>(helmet + MShared) + SHeader) : 0, hs = helmet ? rd<uintptr_t>(rd<uintptr_t>(helmet + MShared) + SSkin) : 0;
+  if (!valid(hh) || !valid(hs)) hh = 0;
+  key = key * 1099511628211ull + hh;
   if (key == e.key) return;
   e.key = key; e.head = body::readHead(h, skin, 0); const body::Head& d = e.head; if (d.bone < 0) return;
   float a = earPlace(e.look);
@@ -409,7 +440,16 @@ void placeEars(EarSet& e, uintptr_t body) {
       float o = body::through(h, skin, 0, from, s ? -sinf(b) : sinf(b), cosf(b), d.r * 2.2f, true, [&](int i, int id) { return id == 0 || !known || on[i]; });
       if (o > d.r * .6f) hit[n++] = o;
     }
+    // On a helmet they stand on its outside; the roots stay in the head.
+    float shell[3]; int m = 0;
+    for (int k = 0; k < 3 && hh; ++k) {
+      float b = a + (k == 1 ? -.2f : k == 2 ? .2f : 0); body::P3 from{d.middle.x - d.top.x, d.middle.y - d.top.y, d.middle.z - d.top.z};
+      float o = body::through(hh, hs, 0, from, s ? -sinf(b) : sinf(b), cosf(b), d.r * 3, true, [](int, int) { return true; });
+      if (o > d.r * .6f) shell[m++] = o;
+    }
+    std::sort(shell, shell + m);
     std::sort(hit, hit + n); e.low[s] = n ? hit[0] : d.r; e.out[s] = n ? std::min(hit[n / 2], e.low[s] + .3f * d.r) : d.r;
+    if (m) e.out[s] = std::max(e.out[s], std::min(shell[m / 2], e.low[s] + 1.2f * d.r));
   }
   logf("ears on %s: bone %d middle %.3f %.3f %.3f radius %.3f at %.3f %.3f", pathOf(body), d.bone, d.middle.x, d.middle.y, d.middle.z, d.r, e.out[0], e.out[1]);
 }
@@ -607,10 +647,56 @@ void hideOwnTail(uintptr_t body, bool hide) {
   if (changed) pGeosetsChanged(body);
 }
 
+// ---- the ears a body has by itself
+// A model file was read, and nothing uses it yet: make the ears of a character's body something that can be switched off.
+struct OwnEars { uintptr_t header; std::unique_ptr<ownears::Fix> fix; };
+std::map<uintptr_t, OwnEars> g_ownEars;     // by the client's shared model; kept, as the client reads from it
+typedef int(__fastcall* SkinFn)(uintptr_t shared, void*);
+SkinFn oSkin = nullptr;
+int splitEars(uintptr_t shared) {
+  const char* p = reinterpret_cast<const char*>(shared + SPath); if (_strnicmp(p, "Character\\", 10)) return 0;
+  uintptr_t h = rd<uintptr_t>(shared + SHeader); if (!valid(h) || rd<uint32_t>(h + 4) != 0x100) return 0;
+  auto fix = ownears::make(h, 0, p); if (!fix) return 0;
+  logf("%s: own ears can be hidden (%d triangles split off, %d to close up)", p, fix->ears, fix->cap);
+  ownears::use(h, *fix); g_ownEars[shared] = {h, std::move(fix)}; return 0;
+}
+int splitEarsSafe(uintptr_t shared) { __try { return splitEars(shared); } __except (EXCEPTION_EXECUTE_HANDLER) { return 1; } }
+int __fastcall hkSkin(uintptr_t shared, void*) { if (splitEarsSafe(shared)) logf("could not read the ears of a model"); return oSkin(shared, nullptr); }
+
+// Hides or shows them, like the tail above. 2 as the switch of the closing piece means it was us: when the client dresses
+// the character again it writes 0 or 1, and then we look anew whether it wants the ears hidden, under a helmet.
+void hideOwnEars(uintptr_t body, bool hide) {
+  struct Was { uintptr_t header; std::vector<int> ears, tiny; std::vector<std::array<int, 2>> own, cap; bool on; };
+  static std::map<uintptr_t, Was> hidden;
+  auto was = hidden.find(body); if (!hide && was == hidden.end()) return;
+  uintptr_t sh = rd<uintptr_t>(body + MShared), h = rd<uintptr_t>(sh + SHeader), skin = rd<uintptr_t>(sh + SSkin); int* on = rd<int*>(body + 0x98);
+  if (was != hidden.end() && was->second.header != h) { hidden.erase(was); was = hidden.end(); if (!hide) return; }
+  if (!valid(skin) || !valid(reinterpret_cast<uintptr_t>(on))) return;
+  uint32_t ns = rd<uint32_t>(skin + 0x18); uintptr_t subs = rd<uintptr_t>(skin + 0x1C); if (!valid(subs) || ns > 512) return;
+  bool changed = false; auto put = [&](int i, int v) { if ((uint32_t)i < ns && on[i] != v) on[i] = v, changed = true; };
+  if (was == hidden.end()) {
+    if (hidden.size() > 400) hidden.clear();
+    Was w{h}; for (uint32_t s = 0; s < ns; ++s) { int id = rd<uint16_t>(subs + s * 0x20); if (id == 702) w.ears.push_back(s); else if (id == 701) w.tiny.push_back(s); }
+    auto f = g_ownEars.find(sh); if (f != g_ownEars.end() && f->second.header == h && skin == rd<uintptr_t>(h + 0x50)) w.own = f->second.fix->own, w.cap = f->second.fix->caps;
+    for (auto& c : w.cap) w.tiny.erase(std::remove(w.tiny.begin(), w.tiny.end(), c[0]), w.tiny.end());
+    w.on = false; for (int i : w.ears) w.on |= on[i] != 0; if (w.ears.empty()) w.on = true;
+    was = hidden.insert({body, std::move(w)}).first;
+  }
+  Was& w = was->second;
+  if (!w.cap.empty() && !w.ears.empty() && on[w.cap[0][0]] < 2 && on[w.ears[0]]) w.on = true;
+  else if (!w.cap.empty() && !w.ears.empty() && on[w.cap[0][0]] == 1) w.on = false;
+  for (int i : w.ears) put(i, !hide && w.on);
+  for (int i : w.tiny) put(i, !hide && !w.on);
+  for (auto& i : w.own) put(i[0], !hide && on[i[1]]);
+  for (auto& i : w.cap) put(i[0], hide ? on[i[1]] ? 2 : 0 : !w.on);
+  if (!hide) hidden.erase(was);
+  if (changed) pGeosetsChanged(body);
+}
+
 // Makes the body's tail match: none (null), or this look. Main thread only.
 // out: false draws it back in, and takes it off once it is gone. Only the world uses that.
 void setTail(uintptr_t body, const Look* want, double wind, bool dead = false, bool out = true, bool grow = false, const Acting* acting = nullptr) {
-  if (want && !isPlayerBody(body)) want = nullptr;
+  if (want && (want->when == 2 || !isPlayerBody(body))) want = nullptr;
   uintptr_t tail = findTail(body);
   if (want && !out) {
     EnterCriticalSection(&g_cs);
@@ -662,6 +748,7 @@ void setTail(uintptr_t body, const Look* want, double wind, bool dead = false, b
 // The same for the ears.
 void setEars(uintptr_t body, const Look* want, const Acting* acting) {
   if (want && (!want->ear || !isPlayerBody(body))) want = nullptr;
+  hideOwnEars(body, want && want->bare);
   uintptr_t ears = findTail(body, true); std::string file = want ? look::kEars[want->ear].file : "";
   if (ears) {
     const char* p = want ? strstr(pathOf(ears), "Ears_") : nullptr; size_t n = file.size();
@@ -775,6 +862,19 @@ void idle(uint64_t g, uintptr_t unit, const Look& l, bool dead, bool fighting) {
 }
 const Acting* actingOf(uint64_t g) { auto a = g_acting.find(g); return a == g_acting.end() ? nullptr : &a->second; }
 
+// What this player is to wear: set for them, chosen by them, made for them or automatic. Null: nothing.
+const Look* lookOf(uint64_t g, uintptr_t u, uint64_t me) {
+  auto it = g_show.find(g);
+  const Look* want = g_all ? &g_allLook : nullptr;
+  if (it != g_show.end()) want = it->second.on ? &it->second.look : nullptr;
+  else if (!want) if (const char* name = pPlayerName(u, 0)) {
+    auto d = g_defaults.find(name);
+    if (d != g_defaults.end()) want = &d->second;
+    else if ((g == me || g_view.autos) && !g_none.count(name)) want = guildLook(g, rd<uintptr_t>(u + UnitFields));
+  }
+  return want && !g_all && !look::allowed(want->shape, want->pattern, pPlayerName(u, 0)) ? nullptr : want;
+}
+
 void update() {
   if (!pActivePlayer()) return;
   uint64_t me = pActivePlayer(); uintptr_t self = pObjectPtr(kPlayer, nullptr, me, 0);
@@ -788,15 +888,7 @@ void update() {
     if (!valid(u)) continue;
     uintptr_t body = rd<uintptr_t>(u + UnitModel);
     if (!valid(body) || !rd<uint32_t>(body + MLoaded)) continue;
-    auto it = g_show.find(g);
-    const Look* want = g_all ? &g_allLook : nullptr;
-    if (it != g_show.end()) want = it->second.on ? &it->second.look : nullptr;
-    else if (!want) if (const char* name = pPlayerName(u, 0)) {
-      auto d = g_defaults.find(name);
-      if (d != g_defaults.end()) want = &d->second;
-      else if ((g == me || g_view.autos) && !g_none.count(name)) want = guildLook(g, rd<uintptr_t>(u + UnitFields));
-    }
-    if (want && !g_all && !look::allowed(want->shape, want->pattern, pPlayerName(u, 0))) want = nullptr;
+    const Look* want = lookOf(g, u, me);
     uintptr_t fields = rd<uintptr_t>(u + UnitFields);   // health: the dead don't curl up
     bool dead = valid(fields) && rd<int>(fields + 0x58) <= 0;
     bool out = !want || !want->when || g_combat > 0 || (g_combat < 0 && valid(fields) && rd<uint32_t>(fields + 0xB8) & 0x80000);   // unit flag: in combat
@@ -892,6 +984,12 @@ int __fastcall luaFrame(void* L) {
   } else { FrameTail& t = g_frames[f]; t.look = l; t.wind = pIsNumber(L, 3) ? pToNumber(L, 3) : 0; }
   pPushNumber(L, 1); return 1;
 }
+// OwOTailLook(unit): the code of what a player in sight wears, "0" for nothing
+int __fastcall luaLook(void* L) {
+  std::string who = str(L, 1); uint64_t me = pActivePlayer(), g = who == "player" ? me : pGuidFromName(who.c_str());
+  uintptr_t u = g ? pObjectPtr(kPlayer, nullptr, g, 0) : 0; const Look* l = valid(u) && g_view.show && (g == me || g_view.others) ? lookOf(g, u, me) : nullptr;
+  pPushString(L, l ? look::encode(*l).c_str() : "0"); return 1;
+}
 // OwOTailWag(modelFrame | unit | name, "wag" | "flick" | "puff" | "droop" | "none", seconds, strength 0-1)
 int __fastcall luaWag(void* L) {
   std::string k = str(L, 2); Act a = k == "wag" ? kWagging : k == "flick" ? kFlick : k == "puff" ? kPuffed : k == "droop" ? kDrooping : kNothing;
@@ -902,6 +1000,11 @@ int __fastcall luaWag(void* L) {
   if (a) act(g, a, s, z); else g_acting.erase(g);
   pPushNumber(L, 1); return 1;
 }
+#ifdef OWO_DEV
+int __fastcall luaRecord(void* L) {     // OwOTailRecord(1 | 0): to OwOTails.rec in the game folder
+  EnterCriticalSection(&g_cs); if (g_rec) fclose(g_rec), g_rec = nullptr; if (pIsNumber(L, 1) && pToNumber(L, 1)) fopen_s(&g_rec, gamePath("OwOTails.rec").c_str(), "wb"); LeaveCriticalSection(&g_cs); return 0;
+}
+#endif
 // OwOTailStat(frame | unit | nil, reset): what the tail did since the last reset. nil, 1|0 switches measuring.
 int __fastcall luaStat(void* L) {
   uintptr_t body = 0;
@@ -986,12 +1089,16 @@ void __fastcall hkLoadScripts() {
   pRegister("OwOTailAuto", reinterpret_cast<uintptr_t>(&luaAuto));
   pRegister("OwOTailDefault", reinterpret_cast<uintptr_t>(&luaDefault));
   pRegister("OwOTailFrame", reinterpret_cast<uintptr_t>(&luaFrame));
+  pRegister("OwOTailLook", reinterpret_cast<uintptr_t>(&luaLook));
   pRegister("OwOTailPlay", reinterpret_cast<uintptr_t>(&luaPlay));
   pRegister("OwOTailView", reinterpret_cast<uintptr_t>(&luaView));
   pRegister("OwOTailCombat", reinterpret_cast<uintptr_t>(&luaCombat));
   pRegister("OwOTailBuild", reinterpret_cast<uintptr_t>(&luaBuild));
   pRegister("OwOTailGuild", reinterpret_cast<uintptr_t>(&luaGuild));
   pRegister("OwOTailWag", reinterpret_cast<uintptr_t>(&luaWag));
+#ifdef OWO_DEV
+  pRegister("OwOTailRecord", reinterpret_cast<uintptr_t>(&luaRecord));
+#endif
   pRegister("OwOTailStat", reinterpret_cast<uintptr_t>(&luaStat));
   pRegister("OwOTailSave", reinterpret_cast<uintptr_t>(&luaSave));
   pRegister("OwOTailLoad", reinterpret_cast<uintptr_t>(&luaLoad));
@@ -1019,8 +1126,9 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
   unpack(module);
   bool ok = MH_Initialize() == MH_OK && hook(0x714260, &hkAnimate, oAnimate) && hook(0x511BC0, &hkOnFrame, oOnFrame) && hook(0x490250, &hkLoadScripts, oLoadScripts) &&
             hook(0x647E60, &hkLocate, oLocate);
+  if (ok && rd<uint32_t>(0x71D6C0) == 0x83EC8B55 && !hook(0x71D6C0, &hkSkin, oSkin)) logf("own ears stay");
   if (ok && rd<uint32_t>(0x49DBE0) == 0x83EC8B55 && !hook(0x49DBE0, &hkEmote, oEmote)) logf("no emotes");
   srand(GetTickCount());
-  logf("OwOTails 0.2.0 build " BUILD_ID ": hooks %s", ok ? "ok" : "FAILED");
+  logf("OwOTails 0.3.0 build " BUILD_ID ": hooks %s", ok ? "ok" : "FAILED");
   return TRUE;
 }
