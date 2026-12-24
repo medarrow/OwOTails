@@ -3,9 +3,5 @@ build/
 plan.md
 __pycache__/
 
-# development tools, kept local
-/tests/
-/tools/
-/deploy.cmd
-/package.cmd
-/src/ui/tester.lua
+# development tools: their own private repository
+/dev/

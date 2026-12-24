@@ -3,5 +3,5 @@ MENU_LUA RCDATA "menu.lua"
 OPTIONS_LUA RCDATA "options.lua"
 SYNC_LUA RCDATA "sync.lua"
 #ifdef OWO_DEV
-TESTER_LUA RCDATA "tester.lua"
+TESTER_LUA RCDATA "../../dev/tester.lua"
 #endif
