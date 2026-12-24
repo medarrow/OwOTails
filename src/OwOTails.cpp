@@ -13,6 +13,7 @@
 // Some offsets come from VanillaHelpers (https://github.com/isfir/VanillaHelpers) and WeirdUtils. MIT license.
 
 #define NOMINMAX
+#define VERSION "0.5.0"      // the first entry in src/ui/news.lua must be the same
 #include <windows.h>
 #include <share.h>
 
@@ -33,6 +34,7 @@ namespace { void logf(const char* f, ...); }
 #define OWNEARS_LOG logf
 #include "ownears.h"
 #include "body.h"
+#include "neck.h"
 #include "look.h"
 #include "tailsim.h"
 
@@ -42,6 +44,8 @@ template <typename T> T rd(uintptr_t p) { return *reinterpret_cast<T*>(p); }
 bool valid(uintptr_t p) { return p > 0x10000 && p < 0xFFFF0000; }
 
 // ---------------------------------------------------------------------------------------------- client
+const auto pFileLoad = reinterpret_cast<uint32_t(__stdcall*)(uintptr_t archive, const char* name, void** data, uint32_t* size, uint32_t extra, uint32_t flags, void*)>(0x648620);
+const auto pFileUnload = reinterpret_cast<void(__stdcall*)(void* data)>(0x648700);
 const auto pCreateModel = reinterpret_cast<uintptr_t(__thiscall*)(uintptr_t scene, const char* path, int flags)>(0x707350);
 const auto pTexFlags = reinterpret_cast<uint32_t*(__thiscall*)(void*, uint32_t filter, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t)>(0x58A980);
 const auto pTextureCreate = reinterpret_cast<uintptr_t(__fastcall*)(const char* path, void* status, uint32_t flags, int, int)>(0x449D90);
@@ -109,7 +113,7 @@ struct Acting { Act act = kNothing; DWORD since = 0, ms = 0; double zest = 0; bo
 struct Idle { DWORD next = 0, still = 0, seen = 0; float at[2] = {}; };
 std::map<uint64_t, Acting> g_acting;             // by player
 std::map<uint64_t, Idle> g_idle;                 // when each player's tail wags by itself
-struct FrameTail { Look look; double wind = 0; Acting acting; };
+struct FrameTail { Look look; std::string name; double wind = 0; Acting acting; };
 std::map<uintptr_t, FrameTail> g_frames;         // UI model frames whose character gets a tail
 const char kDir[] = "Interface\\AddOns\\OwOTails\\";   // the client reads loose files here without an MPQ
 std::vector<uint8_t> g_masks;                    // coats.bin
@@ -124,7 +128,10 @@ std::vector<float> g_recVerts;
 #endif
 struct Tune { float fwd = 0, up = 0, side = 0, pitch = 0, scale = 1; } g_tune;
 std::map<std::string, body::Info> g_bodies;   // by character model path
-struct Live { Look look; bool dead = false, out = true; double grown = 1; DWORD grownAt = 0;  double low = 0, rest = 0; std::string shown; double wind = 0; Acting acting; tail::Mood mood; Stat stat; tail::State sim; uintptr_t body = 0; uint32_t ms = 0; DWORD seen = 0; };
+// How somebody sits: the game's own state, or in a model frame the animation shown there. Seats are the same height for everybody.
+struct Seat { int state = -1; bool world = false;      // -1: not known
+  double height() const { return state == 4 ? .38 : state == 2 || state == 5 ? .50 : state == 6 ? .71 : 0; } };
+struct Live { Look look; bool dead = false, out = true; double grown = 1; DWORD grownAt = 0; Seat seat; double low = 0, rest = 0, sat = 0; std::string shown; double wind = 0; Acting acting; tail::Mood mood; Stat stat; tail::State sim; uintptr_t body = 0; uint32_t ms = 0; DWORD seen = 0; };
 std::unordered_map<uintptr_t, Live> g_live;    // by tail model
 tail::Tuning g_phys;
 bool g_physOn = true;
@@ -155,6 +162,7 @@ bool isOurs(uintptr_t model, const char* kind) {   // "Tail_" or "Ears_"
 }
 bool isTail(uintptr_t model) { return isOurs(model, "Tail_"); }
 bool isEars(uintptr_t model) { return isOurs(model, "Ears_"); }
+bool isCollar(uintptr_t model) { return isOurs(model, "Neck_"); }
 bool isWorgen(const char* p) {
   std::string s(p); for (char& c : s) c = (char)tolower((unsigned char)c);
 #ifdef OWO_DEV   // the test copies that wg_make.py puts in Data
@@ -170,12 +178,13 @@ bool isPlayerBody(uintptr_t model) {
   return !_strnicmp(p, "character\\", 10);
 }
 
-uintptr_t findTail(uintptr_t body, bool ears = false) {
+uintptr_t findOurs(uintptr_t body, const char* kind) {
   int n = 0;
   for (uintptr_t c = rd<uintptr_t>(body + MFirstChild); valid(c) && n < 64; c = rd<uintptr_t>(c + MNextSibling), ++n)
-    if (ears ? isEars(c) : isTail(c)) return c;
+    if (isOurs(c, kind)) return c;
   return 0;
 }
+uintptr_t findTail(uintptr_t body, bool ears = false) { return findOurs(body, ears ? "Ears_" : "Tail_"); }
 
 // -------------------------------------------------------------------------------------------- placement
 // Under the lock.
@@ -350,20 +359,37 @@ void simulate(uintptr_t tailModel) {
   // Sitting or lying: the hips stay close to the ground for a moment.
   if (info.hips >= 0 && in.caps == info.limbs) {
     const Capsule& hc = in.cap[info.hips]; V3 hips = lerp(hc.a, hc.b, .5), legs{};
-    bool low = in.ground && l.look.rest && !l.dead && hips.z - in.groundZ < .42 * info.limb[info.hips].a.z * scale;
+    double up = l.seat.height() * (l.seat.world ? 1 : scale); bool chair = in.ground && up > 0 && !l.dead && !valid(rd<uintptr_t>(body + MParent));
+    if (chair) { up = std::min(up, std::max(.1, hips.z - in.groundZ - .04)); l.sat = up; }
+    bool low = chair || in.ground && l.look.rest && !l.dead && hips.z - in.groundZ < .42 * info.limb[info.hips].a.z * scale;
     l.low = low ? l.low + std::clamp(dt, 0., .1) : 0;
-    if (away > 500 && low && l.look.rest) l.low = 1, l.rest = 1, l.sim.init = l.sim.init && l.body == body;   // was already sitting: no uncurling
+    if (away > 500 && low) l.low = 1, l.rest = 1, l.sim.init = l.sim.init && l.body == body;   // was already sitting: no uncurling
     l.rest = std::clamp(l.rest + (l.low > .3 ? 1 : -1) * std::clamp(dt, 0., .1) * 1.8, 0., 1.);
     for (int k = 0; k < info.hips; ++k) legs = legs + (in.cap[k].b - hips) * (1. / info.hips);
     bool lying = info.torso >= 0 && std::fabs(unit(in.cap[info.torso].b - in.cap[info.torso].a, {0, 0, 1}).z) < .5;
     V3 across = hc.a - hc.b;   // towards the right side
-    curl(in, hips, across, legs, lying, l.look.rest == 1 ? 1 : -1, l.rest * l.rest * (3 - 2 * l.rest));
+    double w = l.rest * l.rest * (3 - 2 * l.rest);
+    if (l.rest <= 0 || (!chair && low)) l.sat = 0;
+    if (l.sat > 0) in.groundZ += l.sat * (chair ? 1 : w);      // the seat is there at once; getting up it sinks away
+    if (l.look.rest) curl(in, hips, across, legs, lying, l.look.rest == 1 ? 1 : -1, w, l.sat > 0);
+    else if (l.sat > 0) perch(in, apply(apply({0, 0, 0}, reinterpret_cast<const float*>(body + MView)), inv), unit(turn(turn({-1, 0, 0}, reinterpret_cast<const float*>(body + MView)), inv), {-1, 0, 0}), .50, w);
 #ifdef OWO_DEV
     g_now.hips = hips; g_now.across = across; g_now.legs = legs; g_now.lying = lying; g_now.side = l.look.rest == 1 ? 1 : -1;
 #endif
     thump(in, l.mood, l.rest);
   }
 
+  // On a mount the tail lies on its back.
+  if (uintptr_t mount = rd<uintptr_t>(body + MParent); valid(mount) && rd<uint32_t>(mount + MLoaded)) if (uintptr_t mm = rd<uintptr_t>(mount + MBones); valid(mm)) {
+    static std::map<std::string, body::Info> known; auto it = known.find(pathOf(mount));
+    if (it == known.end()) {
+      uintptr_t sh = rd<uintptr_t>(mount + MShared), mh = rd<uintptr_t>(sh + SHeader), skin = rd<uintptr_t>(sh + SSkin);
+      it = known.emplace(pathOf(mount), valid(mh) && valid(skin) ? body::mountBack(mh, skin, 0) : body::Info()).first; logf("mount %s: %d pieces", pathOf(mount), it->second.limbs);
+      for (int i = 0; i < it->second.limbs; ++i) { const body::Limb& b = it->second.limb[i]; logf("  bone %d from %.2f %.2f to %.2f %.2f radius %.2f", b.bone, b.a.x, b.a.z, b.b.x, b.b.z, b.r); }
+    }
+    double size = len(turn({0, 0, 1}, reinterpret_cast<const float*>(mount + MView)));
+    for (int i = 0; i < it->second.limbs && in.caps < kMaxCaps; ++i) { const body::Limb& b = it->second.limb[i]; const float* m = reinterpret_cast<const float*>(mm + b.bone * 0x40); in.cap[in.caps++] = {apply(apply(vec(b.a), m), inv), apply(apply(vec(b.b), m), inv), b.r * size}; }
+  }
   if (l.rest < 1) {
     Input clear = in; clearPose(clear, unit(turn(turn({-1, 0, 0}, reinterpret_cast<const float*>(body + MView)), inv), {-1, 0, 0}));
     double k = 1 - l.rest;
@@ -511,13 +537,101 @@ void poseEars(uintptr_t ears, const float* head) {
 }
 bool headSafe(uintptr_t ears, float* out) { __try { return headMatrix(ears, out); } __except (EXCEPTION_EXECUTE_HANDLER) { unlockAfterFault(); ++g_faults; return false; } }
 
+// ------------------------------------------------------------------------------------------------- collars
+enum Part { kBand, kStuds, kSpikes, kFrontStuds, kFrontSpikes, kBell, kPlate, kPlateAside, kRound, kHeart, kBone, kCowbell, kParts };
+struct Bob { tail::V3 d{0, 0, -1}, v{}, lag{}; };      // something hanging: which way, how fast that turns, and the same a moment ago
+struct Collar {
+  Look look; std::string name, shown; const neck::Ring* ring = nullptr; int who = 0;     // who: 0 in a frame, 1 you, 2 somebody else
+  Bob bob[2]; tail::V3 at[2], speed[2]; uint32_t ms = 0; DWORD seen = 0, rang = 0, gap = 450;
+};
+std::unordered_map<uintptr_t, Collar> g_collars;      // by collar model
+struct Rings { bool mine = true, others = false, voices = true; } g_rings;
+struct Said { DWORD at = 0; int what = 0; }; std::unordered_map<uint64_t, Said> g_said;      // who made which sound when
+struct Cue { std::string name; tail::V3 at; uint64_t guid; double full, most; bool flat; double loud = 1; int what = 0; };      // a sound to play: loud up to `full` yards, gone at `most`; it moves with guid; flat: in a window, not in the world
+std::vector<Cue> g_cues; double g_shake = 0;           // g_shake: the bell's strongest shake, for tests
+
+const neck::Ring* neckOf(uintptr_t body, int height) {
+  static std::map<std::pair<std::string, int>, neck::Ring> known; if (known.size() > 600) { for (auto& c : g_collars) c.second.ring = nullptr; known.clear(); }
+  auto key = std::make_pair(std::string(pathOf(body)), height); auto it = known.find(key);
+  if (it == known.end()) {
+    uintptr_t sh = rd<uintptr_t>(body + MShared), h = rd<uintptr_t>(sh + SHeader), skin = rd<uintptr_t>(sh + SSkin);
+    it = known.emplace(key, valid(h) && valid(skin) ? neck::measure(h, skin, 0, (height - 128) / 127. * .9) : neck::Ring()).first; const neck::Ring& r = it->second;
+    if (height == 128) logf("neck of %s: %s %.3f at %.3f %.3f", pathOf(body), r.ok ? "ok" : "none", r.r, r.mid.x, r.mid.z);
+  }
+  return it->second.ok ? &it->second : nullptr;
+}
+// The matrix that carries the skin at this point of the neck, evened out with its neighbours: a band is stiff.
+void neckMatrix(const neck::Ring& r, int col, const float* bones, float* out) {
+  for (int i = 0; i < 16; ++i) out[i] = 0;
+  for (int k = -2; k <= 2; ++k) { const neck::Bind& b = r.bind[(col + k + 2 * neck::kCols) % neck::kCols]; for (int j = 0; j < 4; ++j) if (b.w[j] > 0) for (int i = 0; i < 16; ++i) out[i] += (float)(b.w[j] * (k ? .15 : .4)) * bones[b.bone[j] * 16 + i]; }
+}
+bool collarMatrix(uintptr_t c, float* out) {
+  uintptr_t body = rd<uintptr_t>(c + MParent), mats = valid(body) && rd<uint32_t>(body + MLoaded) ? rd<uintptr_t>(body + MBones) : 0; if (!valid(mats)) return false;
+  EnterCriticalSection(&g_cs); auto e = g_collars.find(c); const neck::Ring* r = e != g_collars.end() ? e->second.ring : nullptr; LeaveCriticalSection(&g_cs);
+  if (!r) return false;
+  neckMatrix(*r, 0, reinterpret_cast<const float*>(mats), out); tail::V3 m = apply(r->mid, out); out[12] = (float)m.x; out[13] = (float)m.y; out[14] = (float)m.z; out[15] = 1; return true;
+}
+bool collarSafe(uintptr_t c, float* out) { __try { return collarMatrix(c, out); } __except (EXCEPTION_EXECUTE_HANDLER) { unlockAfterFault(); ++g_faults; return false; } }
+
+void jingle(int kind, uint32_t ticked, bool loud, tail::V3 at, int who) {
+  int pick = look::choose(ticked, 0, 4 + kind, (uint32_t)rand(), 0); if (pick < 0) return;      // bells ring by the physics here, which nobody shares: any will do
+  EnterCriticalSection(&g_cs);
+  if (g_cues.size() < 8) g_cues.push_back({look::kVoices[4 + kind][pick].file, at, who == 1 ? pActivePlayer() : 0, 4, 25, !who, loud ? .5 : .3});
+  LeaveCriticalSection(&g_cs);
+}
+// Bends the band around the neck, and lets the bell and the tag swing.
+void poseCollar(uintptr_t c) {
+  using namespace tail; uintptr_t body = rd<uintptr_t>(c + MParent), h = rd<uintptr_t>(rd<uintptr_t>(c + MShared) + SHeader), scene = rd<uintptr_t>(c + MScene); float* mats = rd<float*>(c + MBones); const float* bones = rd<const float*>(body + MBones);
+  if (!valid(reinterpret_cast<uintptr_t>(mats)) || !valid(reinterpret_cast<uintptr_t>(bones)) || !valid(h) || rd<uint32_t>(h + 0x34) != neck::kCols + 3) return;
+  const float *view = reinterpret_cast<const float*>(scene + SceneView), *inv = reinterpret_cast<const float*>(scene + SceneInvView);
+  EnterCriticalSection(&g_cs);
+  auto it = g_collars.find(c); if (it == g_collars.end() || !it->second.ring) { LeaveCriticalSection(&g_cs); return; }
+  Collar& e = it->second; const neck::Ring& r = *e.ring; const Look& l = e.look; const double R = r.r, wide = .5 + l.neck[1] / 255., size = .6 + .8 * l.neck[2] / 255.;
+  auto put = [&](int bone, V3 x, V3 y, V3 z, V3 at) { float* m = mats + bone * 16; int i = 0; for (V3 v : {x, y, z, at}) { m[i] = (float)v.x; m[i + 1] = (float)v.y; m[i + 2] = (float)v.z; m[i + 3] = i == 12 ? 1.f : 0.f; i += 4; } };
+  V3 s[neck::kCols]; float m[neck::kCols][16]; for (int k = 0; k < neck::kCols; ++k) s[k] = r.mid + r.dir(k) * (r.out[k] + .04 * R), neckMatrix(r, k, bones, m[k]);
+  auto out = [&](int k) { return cross(unit(s[(k + 1) % neck::kCols] - s[(k + neck::kCols - 1) % neck::kCols], {0, 1, 0}), r.up); };
+  for (int k = 0; k < neck::kCols; ++k) { V3 x = out(k), y = cross(r.up, x); put(k + 1, turn(x * R, m[k]), turn(y * R, m[k]), turn(r.up * (R * wide), m[k]), apply(s[k], m[k])); }
+
+  uint32_t ms = rd<uint32_t>(scene + SceneTime); double dt = (int32_t)(ms - e.ms) * .001; DWORD now = GetTickCount(); bool fresh = now - e.seen > 500 || dt < 0 || dt > .5; e.ms = ms; e.seen = now;
+  const bool plate = l.tag == 1, hangs = l.tag > 1; const double cols[2] = {plate ? 2.5 : hangs ? 1.5 : 0, l.bell ? -1.5 : 0}, reach[2] = {.36, .32}, rad[2] = {.26, .03};
+  for (int b = 0; b < 2; ++b) {
+    if (b ? !hangs : !l.bell) continue;
+    int c0 = (int)std::floor(cols[b]), k = (c0 + neck::kCols) % neck::kCols, n = (k + 1) % neck::kCols; double f = cols[b] - c0; const float* M = m[f < .5 ? k : n];
+    V3 X = unit(lerp(out(k), out(n), f), {1, 0, 0}), S = lerp(s[k], s[n], f); auto world = [&](V3 p) { return apply(apply(p, M), inv); };
+    V3 A = world(S + X * (.10 * R) - r.up * (.13 * R * wide)), ahead = unit(world(S + X) - world(S), {1, 0, 0}); double unitLen = len(world(S + r.up * R) - world(S)) * size, L = reach[b] * unitLen;
+    // what is under it: from the band down over the chest
+    int j = f < .5 ? k : n; V3 under[4] = {world(S + X * (.10 * R) - r.up * (.2 * R * wide))}; for (int i = 0; i < 3; ++i) under[i + 1] = world(r.mid + r.dir(j) * (r.out[j] + r.chest[j][i]) - V3{0, 0, (i + 1) * .5 * R});
+    Bob& q = e.bob[b]; auto rest = [&](V3 d, V3* v) {
+      for (int i = 0; i < 3; ++i) {
+        V3 a = under[i], g = under[i + 1] - a; double w = len(g); if (w < 1e-6) continue; g = g * (1 / w); V3 up = unit(ahead - g * dot(ahead, g), ahead), p = A + d * L; double t = dot(p - a, g), in = rad[b] * unitLen - dot(p - a, up);
+        if (t < -.2 * w || t > 1.2 * w || in <= 0 || in > L * 1.5) continue;
+        d = unit(p + up * in - A, d); if (v) { double hit = dot(*v, up); if (hit < 0) *v = *v - up * (hit * 1.25); *v = *v - d * dot(*v, d); }
+      }
+      return d;
+    };
+    if (fresh || len(A - e.at[b]) > 3 || !g_physOn || len(apply(A, view)) > g_view.move) { q = Bob(); for (int i = 0; i < 4; ++i) q.d = rest(q.d, nullptr); e.speed[b] = {}; }
+    else if (dt > 0) {
+      V3 v = (A - e.at[b]) * (1 / dt), was = e.speed[b]; e.speed[b] = was + (v - was) * (1 - std::exp(-dt / .045)); V3 pull = (e.speed[b] - was) * (-1 / (dt * 10.7)) + e.speed[b] * -.03; double p = len(pull); if (p > 1.6) pull = pull * (1.6 / p);
+      pull.z -= 1; const double loose = l.neck[3] / 255., pace = 10 + 3 * b, damp = .42 - .34 * loose; int steps = std::max(1, (int)std::ceil(dt * 120)); double g = dt / steps;
+      for (int i = 0; i < steps; ++i) { V3 a = (pull - q.d * dot(pull, q.d)) * (pace * pace) - q.v * (2 * damp * pace); q.v = q.v + a * g; q.d = unit(q.d + q.v * g, {0, 0, -1}); q.v = q.v - q.d * dot(q.v, q.d); q.d = rest(q.d, &q.v); }
+      if (!b) {        // the little ball inside doesn't follow at once
+        q.lag = q.lag + (q.v - q.lag) * (1 - std::exp(-dt / .06)); double shake = len(q.v - q.lag); g_shake = std::max(g_shake, shake);
+        if (shake > 1.6 && l.bell % 4 && now - e.rang > e.gap && (e.who == 2 ? g_rings.others && len(apply(A, view)) < 14 : g_rings.mine)) e.gap = now - e.rang > 5000 ? 450 : std::min<DWORD>(3500, e.gap + 350 + rand() % 200), e.rang = now, jingle(l.bell % 4, l.sounds[4 + l.bell % 4], shake > 5, A, e.who);      // less and less often on a long run
+      }
+    }
+    e.at[b] = A; V3 z = q.d * -1., x = unit(ahead - z * dot(ahead, z), {1, 0, 0}), y = cross(z, x);
+    put(neck::kCols + 1 + b, turn(x * unitLen, view), turn(y * unitLen, view), turn(z * unitLen, view), apply(A, view));
+  }
+  LeaveCriticalSection(&g_cs);
+}
+
 typedef void(__fastcall* AnimateFn)(uintptr_t, void*, const float*, void*, void*, float);
 AnimateFn oAnimate = nullptr;
 template <typename F> void eachChild(uintptr_t model, F f) {
   int n = 0;
   for (uintptr_t c = rd<uintptr_t>(model + MFirstChild); valid(c) && n < 64; c = rd<uintptr_t>(c + MNextSibling), ++n) f(c);
 }
-bool ours(uintptr_t c) { return rd<int>(c + MAttachId) == kAttachId && (isTail(c) || isEars(c)); }
+bool ours(uintptr_t c) { return rd<int>(c + MAttachId) == kAttachId && (isTail(c) || isEars(c) || isCollar(c)); }
 
 void hideTails(uintptr_t model, int depth) {
   eachChild(model, [depth](uintptr_t c) {
@@ -538,11 +652,11 @@ void animateTails(uintptr_t model, int depth) {
   eachChild(model, [model, depth](uintptr_t c) {
     float m[16];
     if (!ours(c)) { if (depth < 4) animateTails(c, depth + 1); return; }
-    bool ears = isEars(c); if (!(ears ? headSafe(c, m) : placementSafe(c, m))) return;
+    bool ears = isEars(c), collar = !ears && isCollar(c); if (!(ears ? headSafe(c, m) : collar ? collarSafe(c, m) : placementSafe(c, m))) return;
     uint32_t stamp = rd<uint32_t>(c + MFrame);
     oAnimate(c, nullptr, m, reinterpret_cast<void*>(model + MScale), reinterpret_cast<void*>(model + MPos), rd<float>(model + MUniform));
     *reinterpret_cast<uint32_t*>(c + MAttachIndex) = attachIndex(model);
-    if (rd<uint32_t>(c + MLoaded) && rd<uint32_t>(c + MFrame) != stamp) { if (ears) poseEars(c, m); else simulate(c); }   // animated just now, not already done
+    if (rd<uint32_t>(c + MLoaded) && rd<uint32_t>(c + MFrame) != stamp) { if (ears) poseEars(c, m); else if (collar) poseCollar(c); else simulate(c); }   // animated just now, not already done
   });
 }
 void tailsSafe(void (*f)(uintptr_t, int), uintptr_t model) { __try { f(model, 0); } __except (EXCEPTION_EXECUTE_HANDLER) { unlockAfterFault(); ++g_faults; } }
@@ -573,7 +687,7 @@ std::string resource(HMODULE m, const char* name, const char* type) {
 int g_unpacked = 0, g_unpackFailed = 0;
 BOOL CALLBACK unpackOne(HMODULE m, LPCSTR type, LPSTR name, LONG_PTR) {
   if (IS_INTRESOURCE(name)) return TRUE;
-  std::string file = gamePath(std::string(kDir) + (strcmp(type, "OWO_ICON") ? "models\\" : "icons\\") + name + (strcmp(type, "OWO_ICON") ? ".m2" : ".blp")), data = resource(m, name, type);
+  std::string file = gamePath(std::string(kDir) + (!strcmp(type, "OWO_ICON") ? "icons\\" : !strcmp(type, "OWO_SOUND") ? "sounds\\" : "models\\") + name + (!strcmp(type, "OWO_ICON") ? ".blp" : !strcmp(type, "OWO_SOUND") ? ".wav" : ".m2")), data = resource(m, name, type);
   if (readFile(file) == data) return TRUE;
   // written beside it first and then swapped in: another client may be starting or reading the same file
   std::string part = file + "." + std::to_string(GetCurrentProcessId()); FILE* f = nullptr;
@@ -585,8 +699,8 @@ BOOL CALLBACK unpackOne(HMODULE m, LPCSTR type, LPSTR name, LONG_PTR) {
 }
 void unpack(HMODULE m) {
   std::string dir; for (const char* d : {"Interface", "\\AddOns", "\\OwOTails"}) CreateDirectoryA(gamePath(dir += d).c_str(), nullptr);
-  for (const char* d : {"\\models", "\\icons", "\\fur"}) CreateDirectoryA(gamePath(dir + d).c_str(), nullptr);
-  EnumResourceNamesA(m, "OWO_MODEL", &unpackOne, 0); EnumResourceNamesA(m, "OWO_ICON", &unpackOne, 0);
+  for (const char* d : {"\\models", "\\icons", "\\sounds", "\\fur"}) CreateDirectoryA(gamePath(dir + d).c_str(), nullptr);
+  EnumResourceNamesA(m, "OWO_MODEL", &unpackOne, 0); EnumResourceNamesA(m, "OWO_ICON", &unpackOne, 0); EnumResourceNamesA(m, "OWO_SOUND", &unpackOne, 0);
   std::string c = resource(m, "COATS", "OWO_DATA"); g_masks.assign(c.begin(), c.end());
   if (g_masks.size() != (size_t)(look::kPatterns + 2) * look::kW * look::kH * 3) logf("coats.bin: %u bytes, unusable", (unsigned)g_masks.size()), g_masks.clear();
   logf("files: %d written, %d failed", g_unpacked, g_unpackFailed);
@@ -600,7 +714,10 @@ int __fastcall hkLocate(const char* path, char* out, uint32_t size, uint32_t fla
   static const char dir[] = "Interface\\AddOns\\OwOTails\\", models[] = "OwOTails\\";
   bool model = path && !_strnicmp(path, models, sizeof models - 1);
   if (path && out && type && (model || !_strnicmp(path, dir, sizeof dir - 1))) {
-    std::string full = gamePath(model ? std::string(kDir) + "models\\" + (path + sizeof models - 1) : path);
+    std::string full;
+    // the menu shows a few of Windows' own fonts: read where they are, never copied
+    if (!model) for (const char* f : {"comicbd.ttf", "georgiab.ttf", "impact.ttf", "courbd.ttf", "segoescb.ttf"}) if (!_stricmp(path + sizeof dir - 1, (std::string("fonts\\") + f).c_str())) { char win[MAX_PATH]; if (GetWindowsDirectoryA(win, MAX_PATH)) full = std::string(win) + "\\Fonts\\" + f; }
+    if (full.empty()) full = gamePath(model ? std::string(kDir) + "models\\" + (path + sizeof models - 1) : path);
     if (full.size() < size && GetFileAttributesA(full.c_str()) != INVALID_FILE_ATTRIBUTES) {
       memcpy(out, full.c_str(), full.size() + 1); *type = 0;   // 0 = a file on disk
       if (archive) *archive = 0;
@@ -717,9 +834,13 @@ void hideOwnEars(uintptr_t body, bool hide) {
   if (changed) pGeosetsChanged(body);
 }
 
+struct Played { uintptr_t model = 0; int id = 0; DWORD at = 0; } g_played;      // what OwOTailPlay shows
+Seat seatOf(uintptr_t unit) { uintptr_t f = rd<uintptr_t>(unit + UnitFields); return {valid(f) ? (int)(rd<uint32_t>(f + 0x228) & 0xFF) : -1, true}; }     // UNIT_FIELD_BYTES_1: 1 floor, 2 and 4-6 chairs, 3 asleep
+Seat seatShown(uintptr_t model) { return {g_played.model == model && GetTickCount() - g_played.at < 500 && g_played.id >= 102 && g_played.id <= 104 ? g_played.id - 98 : -1, false}; }
+
 // Makes the body's tail match: none (null), or this look. Main thread only.
 // out: false draws it back in, and takes it off once it is gone. Only the world uses that.
-void setTail(uintptr_t body, const Look* want, double wind, bool dead = false, bool out = true, bool grow = false, const Acting* acting = nullptr) {
+void setTail(uintptr_t body, const Look* want, double wind, bool dead = false, bool out = true, bool grow = false, const Acting* acting = nullptr, Seat seat = {}) {
   if (want && (want->when == 2 || !isPlayerBody(body))) want = nullptr;
   uintptr_t tail = findTail(body);
   if (want && !out) {
@@ -754,7 +875,7 @@ void setTail(uintptr_t body, const Look* want, double wind, bool dead = false, b
   if (fresh) { l = Live(); l.grownAt = GetTickCount(); if (grow) l.grown = 0; }
   l.out = out;
   l.acting = acting ? *acting : Acting();
-  l.look = *want; l.wind = wind; l.dead = dead; std::string key = look::textureKey(*want); bool same = l.shown == key; l.shown = key;
+  l.look = *want; l.wind = wind; l.dead = dead; l.seat = seat; std::string key = look::textureKey(*want); bool same = l.shown == key; l.shown = key;
   LeaveCriticalSection(&g_cs);
   if (!same) dress(tail, *want);
   // no tufts at all: the collars, the second piece of the model, are switched off
@@ -803,9 +924,133 @@ void setEars(uintptr_t body, const Look* want, const Acting* acting) {
   if (g_attached++ < 60) logf("attached %s to %s", pathOf(ears), pathOf(body));
 }
 
+// The fonts for the collar. Three are the game's own, which GDI only knows after they were read from its files.
+const char* fontName(int font) {
+  static const struct { const char *name, *file; } fonts[8] = {{"Comic Sans MS"}, {"Friz Quadrata TT", "Fonts\\FRIZQT__.TTF"}, {"Morpheus", "Fonts\\MORPHEUS.TTF"}, {"Skurri", "Fonts\\SKURRI.TTF"}, {"Georgia"}, {"Impact"}, {"Courier New"}, {"Segoe Script"}};
+  static bool read[8]; const auto& f = fonts[font & 7];
+  if (f.file && !read[font & 7]) {
+    read[font & 7] = true; void* data = nullptr; uint32_t size = 0; DWORD n = 0;
+    if (pFileLoad(0, f.file, &data, &size, 0, 1, 0) && data) { if (!AddFontMemResourceEx(data, size, nullptr, &n)) logf("font %s not usable", f.file); pFileUnload(data); } else logf("font %s not found", f.file);
+  }
+  return f.name;
+}
+// Words for the plate or a tag, as large as fits: how much ink each point has.
+std::vector<uint8_t> letters(std::string text, int w, int h, double fill, int face) {
+  std::vector<uint8_t> out(w * h); constexpr int S = 4; std::vector<std::string> lines(1);
+  if (text.size() > 11 && text.find('\n') == std::string::npos) { size_t best = 0; for (size_t i = 1; i < text.size(); ++i) if (text[i] == ' ' && std::abs((int)i * 2 - (int)text.size()) < std::abs((int)best * 2 - (int)text.size())) best = i; if (best) text[best] = '\n'; }
+  for (char c : text) if (c == '\n') { if (lines.size() < 3) lines.emplace_back(); } else lines.back() += c;
+  BITMAPINFO bi = {}; bi.bmiHeader = {sizeof(BITMAPINFOHEADER), w * S, -h * S, 1, 32, BI_RGB}; uint32_t* px = nullptr; HDC dc = CreateCompatibleDC(nullptr); HBITMAP bm = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, reinterpret_cast<void**>(&px), nullptr, 0);
+  if (dc && bm && px) {
+    HGDIOBJ old = SelectObject(dc, bm); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, 0xFFFFFF);
+    for (int size = h * S; size > 8; size -= 4) {
+      HFONT font = CreateFontA(-size, 0, 0, 0, FW_BOLD, 0, 0, 0, ANSI_CHARSET, OUT_TT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, fontName(face)); HGDIOBJ was = SelectObject(dc, font);
+      int wide = 0, high = (int)(size * 1.12); for (auto& s : lines) { SIZE e = {}; GetTextExtentPoint32A(dc, s.c_str(), (int)s.size(), &e); wide = std::max<int>(wide, e.cx); }
+      bool fits = wide <= w * S * fill && high * (int)lines.size() <= h * S * .92;
+      if (fits) { TEXTMETRICA tm; GetTextMetricsA(dc, &tm); int y = (h * S - high * (int)lines.size()) / 2 - (tm.tmHeight - high) / 2 - size / 14; for (auto& s : lines) { SIZE e = {}; GetTextExtentPoint32A(dc, s.c_str(), (int)s.size(), &e); TextOutA(dc, (w * S - e.cx) / 2, y, s.c_str(), (int)s.size()); y += high; } GdiFlush(); }
+      SelectObject(dc, was); DeleteObject(font); if (fits) break;
+    }
+    for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x) { int sum = 0; for (int j = 0; j < S; ++j) for (int i = 0; i < S; ++i) sum += px[(y * S + j) * w * S + x * S + i] & 255; out[y * w + x] = (uint8_t)(sum / (S * S)); }
+    SelectObject(dc, old);
+  }
+  if (bm) DeleteObject(bm); if (dc) DeleteDC(dc); return out;
+}
+// The same for the collar. name: whose it is, for a plate without words.
+void setCollar(uintptr_t body, const Look* want, const char* name, int who) {
+  if (want && (!want->collar || !isPlayerBody(body))) want = nullptr;
+  uintptr_t c = findOurs(body, "Neck_"); const neck::Ring* ring = want ? neckOf(body, want->neck[0]) : nullptr;
+  if (!ring) { if (c) { pDetach(c); EnterCriticalSection(&g_cs); g_collars.erase(c); LeaveCriticalSection(&g_cs); } return; }
+  bool fresh = !c; if (fresh) { c = pCreateModel(rd<uintptr_t>(body + MScene), "OwOTails\\Neck_Collar.m2", 0); if (!c) return; if (!isCollar(c)) { pRelease(c); return; } }
+  EnterCriticalSection(&g_cs);
+  if (g_collars.size() > 400) g_collars.clear();
+  Collar& e = g_collars[c]; if (fresh) e = Collar(); e.look = *want; e.name = name ? name : ""; e.ring = ring; e.who = who;
+  std::string text = want->tag ? want->words.empty() ? e.name : want->words : "", key; uint32_t hash = 2166136261u; for (char x : text) hash = (hash ^ (uint8_t)x) * 16777619u;
+  char b[96]; snprintf(b, sizeof b, "neck2%s_%06X_%06X_%06X_%08X", want->bell > 4 ? "c" : "", want->neckColour[0], want->neckColour[1], want->neckColour[2], text.empty() ? 0 : hash ^ (want->font * 8 + want->ink) * 0x9E3779B1u); key = b; bool same = e.shown == key; e.shown = key;
+  LeaveCriticalSection(&g_cs);
+  if (!same) {
+    std::string rel = std::string(kDir) + "fur\\" + key + ".blp", full = gamePath(rel);
+    if (GetFileAttributesA(full.c_str()) == INVALID_FILE_ATTRIBUTES) {
+      std::string blp = look::collarBlp(*want, letters(text, 160, 64, .78, want->font), letters(text.size() > 4 ? text.substr(0, 1) : text, 64, 64, .55, want->font)); FILE* f = nullptr;
+      if (fopen_s(&f, full.c_str(), "wb") || !f) logf("cannot write %s", full.c_str()); else fwrite(blp.data(), 1, blp.size(), f), fclose(f);
+    }
+    wearTexture(c, 2, rel);
+  }
+  if (rd<uint32_t>(c + MLoaded)) {
+    const int s = want->collar, t = want->tag; const bool on[kParts] = {true, s == 2, s == 3, s == 2 && t != 1, s == 3 && t != 1, want->bell > 0 && want->bell < 5, t == 1 && !want->bell, t == 1 && want->bell, t == 2, t == 3, t == 4, want->bell > 4}; bool changed = false;
+    for (int k = 0; k < 2; ++k) { int* sw = rd<int*>(c + 0x98 + k * 4); if (valid(reinterpret_cast<uintptr_t>(sw))) for (int i = 0; i < kParts; ++i) if ((sw[i] != 0) != on[i]) sw[i] = on[i], changed = true; }
+    if (changed) pGeosetsChanged(c);
+  }
+  if (!fresh) return;
+  pAttach(c, body, kAttachId); pRelease(c); if (g_attached++ < 60) logf("attached %s to %s", pathOf(c), pathOf(body));
+}
+
 // ---- wagging. Emotes come from the server's packet, so this works in every language and for everybody in sight.
 DWORD between(double a, double b) { return (DWORD)(1000 * (a + (b - a) * rand() / RAND_MAX)); }
 void act(uint64_t guid, Act what, double seconds, double zest) { if (guid && what) g_acting[guid] = {what, GetTickCount(), (DWORD)(seconds * 1000), zest}; }
+// ---- sounds with a place in the world. The game's own FMOD plays them and turns them with the camera, whose place the game tells it all the
+// time. How loud they are is worked out here, from the character, because the camera may be far behind it.
+struct Fmod {
+  void*(__stdcall* load)(int index, const char* data, uint32_t mode, int offset, int length); signed char(__stdcall* range)(void*, float, float); int(__stdcall* play)(int channel, void* sample, void* dsp, signed char paused);
+  signed char(__stdcall* place)(int channel, const float* at, const float* speed); signed char(__stdcall* volume)(int channel, int); signed char(__stdcall* pause)(int channel, signed char); signed char(__stdcall* playing)(int channel); signed char(__stdcall* stop)(int channel);
+  signed char(__stdcall* levels)(int channel, float* l, float* r); bool ok = false;
+} g_fmod;
+struct Playing { int channel; Cue cue; }; std::vector<Playing> g_playing; std::map<std::string, void*> g_samples; std::string g_heard;
+void(__stdcall* oFmodClose)(); void __stdcall hkFmodClose() { g_playing.clear(); g_samples.clear(); oFmodClose(); }      // the game restarts its sound: the samples are gone with it
+void findFmod() {
+  HMODULE m = GetModuleHandleA("fmod.dll"); if (!m) return; auto get = [&](auto& f, const char* name) { f = reinterpret_cast<std::remove_reference_t<decltype(f)>>(GetProcAddress(m, name)); return f != nullptr; };
+  void* close = reinterpret_cast<void*>(GetProcAddress(m, "_FSOUND_Close@0"));
+  g_fmod.ok = close && get(g_fmod.load, "_FSOUND_Sample_Load@20") && get(g_fmod.range, "_FSOUND_Sample_SetMinMaxDistance@12") && get(g_fmod.play, "_FSOUND_PlaySoundEx@16") && get(g_fmod.place, "_FSOUND_3D_SetAttributes@12") &&
+    get(g_fmod.volume, "_FSOUND_SetVolume@8") && get(g_fmod.pause, "_FSOUND_SetPaused@8") && get(g_fmod.playing, "_FSOUND_IsPlaying@4") && get(g_fmod.stop, "_FSOUND_StopSound@4") && get(g_fmod.levels, "_FSOUND_GetCurrentLevels@12") &&
+    MH_CreateHook(close, reinterpret_cast<void*>(&hkFmodClose), reinterpret_cast<void**>(&oFmodClose)) == MH_OK && MH_EnableHook(close) == MH_OK;
+}
+double setting(const char* name, double other) { static const auto find = reinterpret_cast<uintptr_t(__fastcall*)(const char*)>(0x63DEC0); uintptr_t v = find(name); return valid(v) ? rd<float>(v + 0x24) : other; }
+bool whereIs(uint64_t guid, tail::V3& at) {
+  uintptr_t u = guid ? pObjectPtr(kPlayer, nullptr, guid, 0) : 0; if (!valid(u)) return false;
+  at = {rd<float>(u + UnitPos), rd<float>(u + UnitPos + 4), rd<float>(u + UnitPos + 8) + 1.5}; return true;
+}
+void tune(int channel, Cue& c) {
+  tail::V3 me; whereIs(c.guid, c.at); if (!whereIs(pActivePlayer(), me)) me = c.at; if (c.flat) c.at = me;
+  double d = tail::len(c.at - me), v = c.full / std::max(c.full, d) * std::clamp((c.most - d) / (c.most * .3), 0., 1.) * c.loud * setting("SoundVolume", 1) * (c.name.find('\\') == std::string::npos ? 1 : .7); float at[3] = {(float)-c.at.y, (float)c.at.z, (float)c.at.x};
+  g_fmod.volume(channel, (int)std::lround(255 * std::clamp(v, 0., 1.))); g_fmod.place(channel, at, nullptr);
+  char b[160]; snprintf(b, sizeof b, "%s %.1f yards, volume %d", c.name.c_str(), d, (int)std::lround(255 * std::clamp(v, 0., 1.))); g_heard = b;
+}
+void* sample(const std::string& name) {      // ours are in this DLL, the game's come from its own files
+  void*& s = g_samples[name]; if (s || !g_fmod.ok) return s;
+  static HMODULE self = nullptr; if (!self) GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(&sample), &self);
+  if (name.find('\\') == std::string::npos) { std::string d = resource(self, name.c_str(), "OWO_SOUND"); if (!d.empty()) s = g_fmod.load(-1, d.data(), 0x8000, 0, (int)d.size()); }
+  else { void* d = nullptr; uint32_t n = 0; if (pFileLoad(0, ("Sound\\" + name).c_str(), &d, &n, 0, 1, 0) && d) { s = g_fmod.load(-1, static_cast<const char*>(d), 0x8000, 0, (int)n); pFileUnload(d); } }
+  if (s) g_fmod.range(s, 100000, 1000000); else logf("sound %s not loaded", name.c_str());      // no fading by FMOD
+  return s;
+}
+void playCues() {      // on the main thread, every frame
+  for (size_t i = 0; i < g_playing.size();) if (g_fmod.playing(g_playing[i].channel)) tune(g_playing[i].channel, g_playing[i].cue), ++i; else g_playing.erase(g_playing.begin() + i);
+  if (g_cues.empty()) return;
+  EnterCriticalSection(&g_cs); std::vector<Cue> cues; cues.swap(g_cues); LeaveCriticalSection(&g_cs); if (!pActivePlayer()) return;
+  for (Cue& c : cues) {
+    if (!g_fmod.ok) { pExecute(("PlaySoundFile('Interface\\\\AddOns\\\\OwOTails\\\\sounds\\\\" + c.name + ".wav')").c_str(), "OwOTails"); continue; }
+    if (c.flat) for (size_t i = 0; i < g_playing.size(); ++i) if (g_playing[i].cue.flat) g_fmod.stop(g_playing[i].channel), g_playing.erase(g_playing.begin() + i--);      // one preview at a time
+    if (setting("MasterSoundEffects", 1) == 0) continue;
+    void* s = sample(c.name); if (!s) continue;
+    int channel = g_fmod.play(-1, s, nullptr, 1); if (channel < 0) continue;
+    tune(channel, c); g_fmod.pause(channel, 0); g_playing.push_back({channel, c});
+  }
+}
+// A voice. Not again while it still sounds.
+const Look* lookOf(uint64_t g, uintptr_t u, uint64_t me);
+uint32_t halfMinute() { FILETIME t; GetSystemTimeAsFileTime(&t); return (uint32_t)(((uint64_t)t.dwHighDateTime << 32 | t.dwLowDateTime) / 300000000ull); }      // world time, so the same everywhere
+// how: 0 an emote or guild chat, 1 said (quieter, and not as far), 2 yelled (carries further)
+void say(uint64_t guid, int what, int how = 0) {
+  static const double reach[] = {1, .6, 1.5}, loud[] = {1, .6, 1};
+  static const struct { const char* name; DWORD ms; double full, most; } sounds[] = {{""}, {"purr", 3000, 5, 30}, {"meow", 900, 8, 45}, {"bark", 700, 10, 60}, {"pant", 2300, 5, 30}, {"howl", 3000, 15, 100}};
+  if (!what) return;
+  static std::map<std::pair<uint64_t, int>, std::pair<uint32_t, int>> made; if (made.size() > 2000) made.clear();      // counted even when it isn't heard: the others count it too
+  uint32_t half = halfMinute(); auto& count = made[{guid, what}]; if (count.first != half) count = {half, 0}; const int nth = count.second++;
+  uint64_t me = pActivePlayer(); uintptr_t u = pObjectPtr(kPlayer, nullptr, guid, 0); tail::V3 at, my; if (!g_rings.voices || !whereIs(guid, at) || !whereIs(me, my)) return;
+  const Look* l = lookOf(guid, u, me); const auto& k = sounds[what]; if ((l && l->voice == 3) || tail::len(at - my) > k.most * reach[how]) return;
+  DWORD now = GetTickCount(); if (g_said.size() > 500) g_said.clear(); Said& s = g_said[guid]; if (s.what && now - s.at < sounds[s.what].ms) return;
+  for (Playing& p : g_playing) if (p.cue.guid == guid && p.cue.what == s.what && s.what) return;
+  int pick = look::choose(l ? l->sounds[what - 1] : look::kStandard[what - 1], guid, what, half, nth); if (pick < 0) return;
+  s = {now, what}; EnterCriticalSection(&g_cs); g_cues.push_back({look::kVoices[what - 1][pick].file, at, guid, k.full * reach[how], k.most * reach[how], false, loud[how], what}); LeaveCriticalSection(&g_cs);
+}
 // What somebody's emote does to a tail. mine: they used it themselves; otherwise it was used on them.
 void emote(uint64_t guid, uint32_t id, bool mine) {
   auto in = [id](std::initializer_list<int> l) { for (int i : l) if (id == (uint32_t)i) return true; return false; };
@@ -863,8 +1108,8 @@ void heardEmote(uintptr_t msg) {   // SMSG_TEXT_EMOTE: guid, text emote, variati
   uintptr_t p = rd<uintptr_t>(msg + 4) - rd<uint32_t>(msg + 8) + at; if (!valid(p)) return;
   uint64_t from = rd<uint64_t>(p); uint32_t id = rd<uint32_t>(p + 8), n = std::min(rd<uint32_t>(p + 16), size - at - 20); char name[64] = "";
   if (n && n < sizeof name) memcpy(name, reinterpret_cast<const char*>(p + 20), n);
-  emote(from, id, true);
-  if (*name) if (uint64_t to = playerNamed(name)) if (to != from) emote(to, id, false);
+  emote(from, id, true); say(from, look::says(id, true, nullptr));
+  if (*name) if (uint64_t to = playerNamed(name)) if (to != from) { emote(to, id, false); uintptr_t u = pObjectPtr(kPlayer, nullptr, to, 0); say(to, look::says(id, false, valid(u) ? lookOf(to, u, pActivePlayer()) : nullptr)); }
   logf("emote %u at '%s'", id, name);
 }
 typedef int(__fastcall* EmoteFn)(void*, uint32_t, uint32_t, uintptr_t);
@@ -902,7 +1147,7 @@ const Look* lookOf(uint64_t g, uintptr_t u, uint64_t me) {
 void update() {
   if (!pActivePlayer()) return;
   uint64_t me = pActivePlayer(); uintptr_t self = pObjectPtr(kPlayer, nullptr, me, 0);
-  struct Other { uintptr_t body; const Look* look; bool dead, out; double far2; const Acting* acting; };
+  struct Other { uintptr_t unit, body; const Look* look; bool dead, out; double far2; const Acting* acting; };
   if (g_idle.size() > 400) g_idle.clear();
   if (g_acting.size() > 400) g_acting.clear();
   std::vector<Other> others; std::vector<uint64_t> guids;
@@ -917,36 +1162,51 @@ void update() {
     bool dead = valid(fields) && rd<int>(fields + 0x58) <= 0;
     bool out = !want || !want->when || g_combat > 0 || (g_combat < 0 && valid(fields) && rd<uint32_t>(fields + 0xB8) & 0x80000);   // unit flag: in combat
     if (want && want->wag < 2 && g_view.wag) idle(g, u, *want, dead, valid(fields) && rd<uint32_t>(fields + 0xB8) & 0x80000);
-    if (g == me || !want) { setTail(body, g_view.show ? want : nullptr, 0, dead, out, want && want->when, actingOf(g)); setEars(body, g_view.show ? want : nullptr, actingOf(g)); continue; }
+    if (g == me || !want) { setTail(body, g_view.show ? want : nullptr, 0, dead, out, want && want->when, actingOf(g), seatOf(u)); setEars(body, g_view.show ? want : nullptr, actingOf(g)); setCollar(body, g_view.show ? want : nullptr, pPlayerName(u, 0), g == me ? 1 : 2); continue; }
     double d2 = 0;
     if (valid(self)) for (int k = 0; k < 3; ++k) { double d = rd<float>(u + UnitPos + k * 4) - rd<float>(self + UnitPos + k * 4); d2 += d * d; }
     if (findTail(body)) d2 *= .8;   // who has one keeps it a little longer, so tails at the limit don't flicker
-    if (!out && !findTail(body)) { setTail(body, nullptr, 0); setEars(body, g_view.show && g_view.others && d2 <= g_view.range * g_view.range ? want : nullptr, actingOf(g)); continue; }   // hidden ones don't use up a place
-    others.push_back({body, want, dead, out, d2, actingOf(g)});
+    if (!out && !findTail(body)) { setTail(body, nullptr, 0); setEars(body, g_view.show && g_view.others && d2 <= g_view.range * g_view.range ? want : nullptr, actingOf(g)); setCollar(body, g_view.show && g_view.others && d2 <= g_view.range * g_view.range ? want : nullptr, pPlayerName(u, 0), 2); continue; }   // hidden ones don't use up a place
+    others.push_back({u, body, want, dead, out, d2, actingOf(g)});
   }
   // The nearest ones within the limits; the rest is taken off, which costs nothing.
   std::sort(others.begin(), others.end(), [](const Other& a, const Other& b) { return a.far2 < b.far2; });
   int shown = 0;
   for (const Other& o : others) {
     bool on = g_view.show && g_view.others && shown < g_view.most && o.far2 <= g_view.range * g_view.range;
-    shown += on; setTail(o.body, on ? o.look : nullptr, 0, o.dead, o.out, o.look->when, o.acting); setEars(o.body, on ? o.look : nullptr, o.acting);
+    shown += on; setTail(o.body, on ? o.look : nullptr, 0, o.dead, o.out, o.look->when, o.acting, seatOf(o.unit)); setEars(o.body, on ? o.look : nullptr, o.acting); setCollar(o.body, on ? o.look : nullptr, pPlayerName(o.unit, 0), 2);
   }
   g_wanted = (int)others.size(); g_shown = shown;
 }
 void updateFrames() {
   for (auto& f : g_frames) {
     uintptr_t body = rd<uintptr_t>(f.first + FrameModel);
-    if (valid(body) && rd<uint32_t>(body + MLoaded)) { setTail(body, &f.second.look, f.second.wind, false, true, false, &f.second.acting); setEars(body, &f.second.look, &f.second.acting); }
+    if (valid(body) && rd<uint32_t>(body + MLoaded)) { setTail(body, &f.second.look, f.second.wind, false, true, false, &f.second.acting, seatShown(body)); setEars(body, &f.second.look, &f.second.acting); setCollar(body, &f.second.look, f.second.name.c_str(), 0); }
   }
 }
 int updateSafe(bool units) { __try { if (units) update(); updateFrames(); return 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return 1; } }
+
+// ---- the paw cursor over players who have the mod. The client keeps the pixels of its cursors in a table, 32 x 32 each, with one place at the
+// end for a picture of somebody's own. The paw goes there, and only ever stands in for the plain pointer (mode 1): attacking, casting and
+// looting keep theirs. The client sets its mode again every frame, hence the hook.
+constexpr uintptr_t kCursorMode = 0xBE2C2C, kCursorBase = 0xBE2C4C, kCursorName = 0xBE2C70, kCursorOwn = 0xC0BD80, kMouseover = 0xB4E2C8;
+const auto pPaintCursor = reinterpret_cast<void(__cdecl*)()>(0x523790); void(__fastcall* oCursorMode)(uint32_t) = nullptr;
+struct { int icon = 0; uint64_t over = 0; uint32_t shown[1024] = {}; } g_paw;
+bool pawWanted() { return g_paw.icon && g_paw.over && rd<uint64_t>(kMouseover) == g_paw.over; }
+bool pawShown() { return rd<uint32_t>(kCursorMode) == 0x29 && !strncmp(reinterpret_cast<const char*>(kCursorName), "OwOTails\\Paw", 12); }
+void showPaw() {
+  char* name = reinterpret_cast<char*>(kCursorName); if (pawShown() && name[12] == '0' + g_paw.icon) return;
+  memcpy(reinterpret_cast<void*>(kCursorOwn), g_paw.shown, sizeof g_paw.shown); sprintf_s(name, 32, "OwOTails\\Paw%d", g_paw.icon); *reinterpret_cast<uint32_t*>(kCursorMode) = 0x29; pPaintCursor();
+}
+void __fastcall hkCursorMode(uint32_t mode) { if (mode == 1 && pawWanted()) showPaw(); else oCursorMode(mode); }
+void pawTick() { if (!oCursorMode) return; if (pawWanted()) { if (rd<uint32_t>(kCursorMode) == 1 || pawShown()) showPaw(); } else if (pawShown()) oCursorMode(rd<uint32_t>(kCursorBase)); }
 
 // The menu: Lua embedded as resources, run once per Lua state, when the game world is up.
 void runUi() {
   g_uiRun = true;
   HMODULE self = nullptr;
   GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(&runUi), &self);
-  for (const char* name : {"PRESETS_LUA", "MENU_LUA", "OPTIONS_LUA", "SYNC_LUA", "TESTER_LUA"})
+  for (const char* name : {"PRESETS_LUA", "MENU_LUA", "OPTIONS_LUA", "SYNC_LUA", "NEWS_LUA", "TESTER_LUA"})
     if (HRSRC res = FindResourceA(self, name, MAKEINTRESOURCEA(10))) {
       std::string code(static_cast<const char*>(LockResource(LoadResource(self, res))), SizeofResource(self, res));
       logf("%s: %u bytes, %s", name, (unsigned)code.size(), pExecute(code.c_str(), name) ? "run" : "FAILED");
@@ -961,6 +1221,7 @@ uint32_t __fastcall hkOnFrame(uint32_t unused, uint32_t cam) {
   static DWORD last = 0; DWORD now = GetTickCount();
   bool units = now - last >= 50; if (units) last = now;
   if (!g_uiRun && pActivePlayer()) runUi();
+  playCues(); pawTick();
   if (updateSafe(units)) { unlockAfterFault(); if (g_faults++ < 10) logf("fault in update"); }
   return r;
 }
@@ -998,15 +1259,42 @@ int __fastcall luaDefault(void* L) {
   return 0;
 }
 int __fastcall luaGuild(void* L) { if (pIsString(L, 1)) g_guild = pToString(L, 1), g_guilds.clear(); pPushString(L, g_guild.c_str()); return 1; }   // OwOTailGuild([name]): "*" is everybody
-// OwOTailFrame(modelFrame, code | 1 | 0 [, headwind]): the frame must be a Model (PlayerModel, DressUpModel...)
+// OwOTailFrame(modelFrame, code | 1 | 0 [, headwind [, name on the plate]]): the frame must be a Model (PlayerModel, DressUpModel...)
 int __fastcall luaFrame(void* L) {
   uintptr_t f = frameArg(L); std::string c = str(L, 2); Look l;
   if (!f || (c != "0" && c != "1" && !look::parse(c.c_str(), l))) return 0;
   if (c == "0") {
     g_frames.erase(f); uintptr_t b = rd<uintptr_t>(f + FrameModel);
-    if (valid(b) && rd<uint32_t>(b + MLoaded)) setTail(b, nullptr, 0), setEars(b, nullptr, nullptr), isPlayerBody(b) ? hideOwnTail(b, false, true) : void();
-  } else { FrameTail& t = g_frames[f]; t.look = l; t.wind = pIsNumber(L, 3) ? pToNumber(L, 3) : 0; }
+    if (valid(b) && rd<uint32_t>(b + MLoaded)) setTail(b, nullptr, 0), setEars(b, nullptr, nullptr), setCollar(b, nullptr, nullptr, 0), isPlayerBody(b) ? hideOwnTail(b, false, true) : void();
+  } else { FrameTail& t = g_frames[f]; t.look = l; t.wind = pIsNumber(L, 3) ? pToNumber(L, 3) : 0; t.name = str(L, 4); if (t.name.empty()) if (uintptr_t u = pObjectPtr(kPlayer, nullptr, pActivePlayer(), 0); valid(u)) if (const char* n = pPlayerName(u, 0)) t.name = n; }
   pPushNumber(L, 1); return 1;
+}
+// OwOTailFeet(modelFrame [, "neck" or "head"]): where the character's feet are as its camera sees them: to the right, up, and how far away. For standing it on a backdrop.
+// With "neck" or "head": the middle of that, and half its width, to look at it closely.
+int __fastcall luaFeet(void* L) {
+  uintptr_t f = frameArg(L), b = f ? rd<uintptr_t>(f + FrameModel) : 0; if (!valid(b) || !rd<uint32_t>(b + MLoaded)) return 0;
+  if (pIsString(L, 2)) {
+    using namespace tail; const float* mats = rd<const float*>(b + MBones); if (!valid(reinterpret_cast<uintptr_t>(mats))) return 0; V3 at; double r = 0;
+    if (*pToString(L, 2) == 'n') { const neck::Ring* n = neckOf(b, 128); if (!n) return 0; float m[16]; neckMatrix(*n, 0, mats, m); at = apply(n->mid, m); r = len(turn(n->up * n->r, m)); }
+    else { EarSet e; placeEars(e, b); if (e.head.bone < 0) return 0; const float* m = mats + e.head.bone * 16; at = apply({e.head.middle.x, e.head.middle.y, e.head.middle.z}, m); r = len(turn({0, 0, e.head.r}, m)); }
+    if (!(r > 0)) return 0;
+    for (double x : {at.x, at.y, at.z, r}) pPushNumber(L, x); return 4;
+  }
+  const float* v = reinterpret_cast<const float*>(b + MView); for (int i = 12; i < 15; ++i) pPushNumber(L, v[i]);
+  return 3;
+}
+// OwOTailHeard(): the sound with a place that played last, how many play now, and how loud the newest is left and right
+int __fastcall luaHeard(void* L) {
+  float l = 0, r = 0; if (!g_playing.empty()) g_fmod.levels(g_playing.back().channel, &l, &r);
+  pPushString(L, g_heard.c_str()); pPushNumber(L, (double)g_playing.size()); pPushNumber(L, l); pPushNumber(L, r); return 4;
+}
+// OwOTailSound(kind [, pick]): the names to choose from for "purr", "meow", "bark", "pant" or "howl", with | between; or plays one, for you only.
+int __fastcall luaSound(void* L) {
+  std::string k = str(L, 1); int i = 0; while (i < look::kKinds && k != look::kKindNames[i]) ++i; if (i == look::kKinds) return 0;
+  if (!pIsNumber(L, 2)) { std::string all; for (int n = 0; n < look::kVoiceCount; ++n) if (const look::Voice& v = look::kVoices[i][n]; v.name) all += std::string(all.empty() ? "" : "|") + (look::kStandard[i] >> n & 1 ? "+" : "-") + v.name + "^" + v.by; pPushString(L, all.c_str()); return 1; }
+  int n = (int)pToNumber(L, 2); if (n < 0 || n >= look::kVoiceCount || !look::kVoices[i][n].name) return 0;
+  std::string f = look::kVoices[i][n].file; if (g_fmod.ok && !sample(f)) return 0;
+  EnterCriticalSection(&g_cs); g_cues.push_back({f, {}, 0, 100, 200, true}); LeaveCriticalSection(&g_cs); pPushNumber(L, 1); return 1;
 }
 // OwOTailLook(unit): the code of what a player in sight wears, "0" for nothing
 int __fastcall luaLook(void* L) {
@@ -1014,13 +1302,14 @@ int __fastcall luaLook(void* L) {
   uintptr_t u = g ? pObjectPtr(kPlayer, nullptr, g, 0) : 0; const Look* l = valid(u) && g_view.show && (g == me || g_view.others) ? lookOf(g, u, me) : nullptr;
   pPushString(L, l ? look::encode(*l).c_str() : "0"); return 1;
 }
-// OwOTailWag(modelFrame | unit | name, "wag" | "flick" | "puff" | "droop" | "none", seconds, strength 0-1)
+// OwOTailWag(modelFrame | unit | name, "wag" | "flick" | "puff" | "droop" | "none", seconds, strength 0-1), or (unit | name, "purr" | "meow" | "bark" | "pant" | "howl" [, "say" | "yell"])
 int __fastcall luaWag(void* L) {
   std::string k = str(L, 2); Act a = k == "wag" ? kWagging : k == "flick" ? kFlick : k == "puff" ? kPuffed : k == "droop" ? kDrooping : kNothing;
   double s = pIsNumber(L, 3) ? std::clamp(pToNumber(L, 3), 0., 60.) : 4, z = pIsNumber(L, 4) ? std::clamp(pToNumber(L, 4), 0., 1.) : .85;
   if (uintptr_t f = frameArg(L)) { auto t = g_frames.find(f); if (t != g_frames.end()) t->second.acting = {a, GetTickCount(), (DWORD)(s * 1000), z}; return 0; }
   std::string who = str(L, 1); uint64_t g = who == "player" ? pActivePlayer() : playerNamed(who.c_str()); if (!g) g = pGuidFromName(who.c_str());
   if (!g) return 0;
+  for (int i = 1; i < 6; ++i) if (static const char* names[] = {"", "purr", "meow", "bark", "pant", "howl"}; k == names[i]) { std::string h = str(L, 3); say(g, i, h == "say" ? 1 : h == "yell" ? 2 : 0); pPushNumber(L, 1); return 1; }
   if (a) act(g, a, s, z); else g_acting.erase(g);
   pPushNumber(L, 1); return 1;
 }
@@ -1055,18 +1344,29 @@ int __fastcall luaPlay(void* L) {
       int n = std::max(1, (int)(rd<uint32_t>(s + i * 0x44 + 8) - rd<uint32_t>(s + i * 0x44 + 4))), t = std::max(0, (int)pToNumber(L, 3));
       t = pIsNumber(L, 4) && pToNumber(L, 4) != 0 ? std::min(t, n - 1) : t % n;
       pPlay(m, -1, id, 0, t, 1.f, 0, 1);   // variation 0
+      g_played = {m, id, GetTickCount()};
       pPushNumber(L, n); return 1;
     }
   }
   pPushNil(L); return 1;
 }
-// OwOTailView(show, others, most, range, move, hd, wag, autos): viewing limits, and the smooth models instead of the low-poly ones; range is from you, move (physics) from the camera
+// OwOTailView(show, others, most, range, move, hd, wag, autos, my bell, other bells): viewing limits, and the smooth models instead of the low-poly ones; range is from you, move (physics) from the camera
 int __fastcall luaView(void* L) {
   for (int i = 1; i <= 5; ++i) if (!pIsNumber(L, i)) return 0;
   g_view = {pToNumber(L, 1) != 0, pToNumber(L, 2) != 0, (int)pToNumber(L, 3), pToNumber(L, 4), pToNumber(L, 5), pIsNumber(L, 6) && pToNumber(L, 6) != 0, !pIsNumber(L, 7) || pToNumber(L, 7) != 0, !pIsNumber(L, 8) || pToNumber(L, 8) != 0};
+  g_rings = {!pIsNumber(L, 9) || pToNumber(L, 9) != 0, pIsNumber(L, 10) && pToNumber(L, 10) != 0, !pIsNumber(L, 11) || pToNumber(L, 11) != 0};
   return 0;
 }
+// OwOTailPaw(1-3 | 0): that paw as the cursor for as long as the mouse stays over the player it is over now
+int __fastcall luaPaw(void* L) {
+  int n = pIsNumber(L, 1) ? (int)pToNumber(L, 1) : 0; g_paw.over = n ? rd<uint64_t>(kMouseover) : 0; if (n == g_paw.icon || n < 1 || n > 3) return 0;
+  HMODULE self = nullptr; GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(&luaPaw), &self);
+  char name[8]; sprintf_s(name, "Paw%d", n); std::string d = resource(self, name, "OWO_ICON"); if (d.size() < 1172 + 2048) return 0;      // a palette, 32 x 32 places in it, and as many bytes of alpha
+  const uint8_t* p = reinterpret_cast<const uint8_t*>(d.data()); for (int i = 0; i < 1024; ++i) { const uint8_t* c = p + 148 + p[1172 + i] * 4; g_paw.shown[i] = p[1172 + 1024 + i] > 127 ? 0xFF000000u | c[2] << 16 | c[1] << 8 | c[0] : 0; }
+  g_paw.icon = n; return 0;
+}
 int __fastcall luaCombat(void* L) { g_combat = pIsNumber(L, 1) ? pToNumber(L, 1) != 0 : -1; return 0; }   // OwOTailCombat(1 | 0 | nil), for tests
+int __fastcall luaVersion(void* L) { pPushString(L, VERSION); return 1; }
 int __fastcall luaBuild(void* L) { pPushString(L, BUILD_ID); return 1; }
 // OwOTailSave(key, value) and OwOTailLoad(key): OwOTails.ini next to the DLL
 int __fastcall luaSave(void* L) { std::string k = str(L, 1), v = str(L, 2); if (!k.empty()) WritePrivateProfileStringA("tails", k.c_str(), v.empty() ? nullptr : v.c_str(), gamePath("OwOTails.ini").c_str()); return 0; }
@@ -1093,11 +1393,12 @@ int __fastcall luaPhysics(void* L) {
   return 0;
 }
 int __fastcall luaInfo(void* L) {
+  if (str(L, 1) == "cursor") { char c[64]; snprintf(c, sizeof c, "mode %u, %s, %s", rd<uint32_t>(kCursorMode), pawShown() ? reinterpret_cast<const char*>(kCursorName) + 9 : "no paw", pawShown() && memcmp(reinterpret_cast<void*>(kCursorOwn), g_paw.shown, sizeof g_paw.shown) ? "wrong picture" : "ok"); pPushString(L, c); return 1; }
   char b[512];
   LARGE_INTEGER qf; QueryPerformanceFrequency(&qf);
   uintptr_t u = pObjectPtr(kPlayer, nullptr, pActivePlayer(), 0), body = valid(u) ? rd<uintptr_t>(u + UnitModel) : 0, t = valid(body) ? findTail(body) : 0;
-  snprintf(b, sizeof b, "physics %d runs %d avg %.1f us lean %.3f | attached %d detached %d placed %d faults %d body %s tail %d loaded %d index %d | others %d of %d", g_physOn, g_simRuns, g_simRuns ? 1e6 * g_simTicks / qf.QuadPart / g_simRuns : 0., g_lean, g_attached, g_detached, g_placed, g_faults,
-           pathOf(body), t != 0, t ? rd<int>(t + MLoaded) : 0, t ? rd<int>(t + MAttachIndex) : -1, g_shown, g_wanted);
+  snprintf(b, sizeof b, "physics %d runs %d avg %.1f us lean %.3f | attached %d detached %d placed %d faults %d body %s tail %d loaded %d index %d | others %d of %d shake %.2f", g_physOn, g_simRuns, g_simRuns ? 1e6 * g_simTicks / qf.QuadPart / g_simRuns : 0., g_lean, g_attached, g_detached, g_placed, g_faults,
+           pathOf(body), t != 0, t ? rd<int>(t + MLoaded) : 0, t ? rd<int>(t + MAttachIndex) : -1, g_shown, g_wanted, g_shake); g_shake = 0;
   pPushString(L, b);
   return 1;
 }
@@ -1113,11 +1414,16 @@ void __fastcall hkLoadScripts() {
   pRegister("OwOTailAuto", reinterpret_cast<uintptr_t>(&luaAuto));
   pRegister("OwOTailDefault", reinterpret_cast<uintptr_t>(&luaDefault));
   pRegister("OwOTailFrame", reinterpret_cast<uintptr_t>(&luaFrame));
+  pRegister("OwOTailFeet", reinterpret_cast<uintptr_t>(&luaFeet));
+  pRegister("OwOTailHeard", reinterpret_cast<uintptr_t>(&luaHeard));
+  pRegister("OwOTailSound", reinterpret_cast<uintptr_t>(&luaSound));
   pRegister("OwOTailLook", reinterpret_cast<uintptr_t>(&luaLook));
   pRegister("OwOTailPlay", reinterpret_cast<uintptr_t>(&luaPlay));
   pRegister("OwOTailView", reinterpret_cast<uintptr_t>(&luaView));
+  pRegister("OwOTailPaw", reinterpret_cast<uintptr_t>(&luaPaw));
   pRegister("OwOTailCombat", reinterpret_cast<uintptr_t>(&luaCombat));
   pRegister("OwOTailBuild", reinterpret_cast<uintptr_t>(&luaBuild));
+  pRegister("OwOTailVersion", reinterpret_cast<uintptr_t>(&luaVersion));
   pRegister("OwOTailGuild", reinterpret_cast<uintptr_t>(&luaGuild));
   pRegister("OwOTailWag", reinterpret_cast<uintptr_t>(&luaWag));
 #ifdef OWO_DEV
@@ -1150,9 +1456,11 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
   unpack(module);
   bool ok = MH_Initialize() == MH_OK && hook(0x714260, &hkAnimate, oAnimate) && hook(0x511BC0, &hkOnFrame, oOnFrame) && hook(0x490250, &hkLoadScripts, oLoadScripts) &&
             hook(0x647E60, &hkLocate, oLocate);
+  findFmod();
   if (ok && rd<uint32_t>(0x71D6C0) == 0x83EC8B55 && !hook(0x71D6C0, &hkSkin, oSkin)) logf("own ears stay");
   if (ok && rd<uint32_t>(0x49DBE0) == 0x83EC8B55 && !hook(0x49DBE0, &hkEmote, oEmote)) logf("no emotes");
+  if (ok && rd<uint32_t>(0x523C20) == 0x2C2C0D39 && !hook(0x523C20, &hkCursorMode, oCursorMode)) logf("no paw cursor");
   srand(GetTickCount());
-  logf("OwOTails 0.4.0 build " BUILD_ID ": hooks %s", ok ? "ok" : "FAILED");
+  logf("OwOTails " VERSION " build " BUILD_ID ": hooks %s", ok ? "ok" : "FAILED");
   return TRUE;
 }

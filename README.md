@@ -5,10 +5,10 @@ one, and everybody who has the mod sees them.
 
 ![The customization screen](docs/menu.jpg)
 
-- **21 tails** to start from (cats, dogs, critters, lizards, a bunny puff...), then change the shape, markings, colours,
+- **23 tails** to start from (cats, dogs, critters, lizards, a bunny puff, bone and zombie...), then change the shape, markings, colours,
   length, thickness, bushiness, angle and swing.
-- **They move:** tails swing with physics of their own, stay out of your legs and the ground, and curl around you when you
-  sit or lie down.
+- **They move:** tails swing with physics of their own, stay out of your legs and the ground, lie on your mount's back, and curl around you when you
+  sit or lie down, on chairs too.
 - **They wag:** by themselves now and then, with `/wag`, and when somebody uses an emote like `/hug` or `/pat` on you. They
   puff up at a `/growl` and droop after a `/slap`.
 - **Automatic tails:** every member of OwO has a tail that suits their race, class, hair and skin until they pick their own,
@@ -16,8 +16,11 @@ one, and everybody who has the mod sees them.
 - **Ears** too, if you like: cat, fox, wolf, bunny, mouse, floppy, deer or snow leopard. You can size, move, turn and
   tilt them. They fit every race and hair style, twitch now and then, lie flat or hang with your mood, and stand on top
   of a helmet. You can hide your character's own ears, and wear ears without a tail.
+- **Collars:** plain, with studs or with spikes, with a round bell or a cowbell and a name plate or a tag. Bell and tag swing as you
+  move, the bell jingles, and you can write your own text on the plate, in eight fonts and finishes. They fit the neck of every race.
 - **Four screens** to pick from: 2004 character creation, modern, barbershop and a small window.
-- **Match my hair** gives the tail your character's own colours. **Tail code** lets you copy your design or paste a
+- **Match colours** gives the tail your character's own colours, **Match shape** a kind of tail that suits your race and
+  class. Small padlocks keep a line as it is when you press either of them or **Randomize**. **Tail code** lets you copy your design or paste a
   friend's.
 - Low-poly tails in the style of the original models, or smooth **HD tails** in the options.
 
@@ -44,8 +47,19 @@ mod, delete its line in `dlls.txt`, `OwOTails.dll`, `OwOTails.ini` and `Interfac
 
 - `/tails`, the minimap button or the button on the character sheet opens the screen. Press **Accept** to keep your tail.
 - `/wag` wags your tail.
+- `/purr`, `/meow`, `/bark`, `/pant` and `/howl` can be heard by everybody near you who has OwO Tails, from where you stand and
+  fading with distance. So can typing "meow", "purr", "woof" or "awooo" in say, yell or guild chat. `/pat` or `/pet` somebody and a cat purrs,
+  a dog pants. /say is quieter and closer, /yell carries further. "Voice" on the Habits tab chooses for your character, or keeps it quiet, and "Sounds" lets
+  you listen to them and tick as many as you like for each kind and for the bells: recordings, the game's own animals, or generated ones. The
+  arrow beside a sound shows its variations. Each time one of the ticked ones is picked at random, the same one for everybody who hears it.
+  The options choose what you hear.
+- A paw shows when your mouse is over a guild member who has OwO Tails too. The options have it as the cursor, on the tooltip, or off, and
+  three paws to choose from.
+- `/tails news` shows what changed. OwO Tails tells you when somebody in your guild has a newer version (it can't look on
+  the internet itself).
 - `/tails guild` lists the guild members whose tails you have received.
-- Escape > Options has an **OwO Tails** page: how many tails to show, how far, physics, HD tails, buttons.
+- Escape > Options has an **OwO Tails** page: how many tails to show, how far, physics, HD tails,
+  whose bells you hear, buttons.
 
 **Sharing:** your tail code goes out as a hidden addon message on the guild channel when you log in, press Accept, or
 somebody else logs in and asks. It can take up to 40 seconds to arrive. Your client remembers the last tail of every guild
@@ -68,3 +82,8 @@ Run `build.cmd` with Visual Studio 2022 (C++) installed. The result is `build\Ow
 icons from `assets` inside.
 
 Hooks use [MinHook](https://github.com/TsudaKageyu/minhook) (BSD licence, in `external`).
+
+## Credits
+
+Who made the sounds and code used here: [CREDITS.md](CREDITS.md). One recording, the dog panting, may not be used commercially. In the game, `/tails credits` or
+"Sound credits" in the Sounds box and the options shows who made the sounds.

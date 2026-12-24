@@ -205,6 +205,24 @@ template <typename F> float through(uintptr_t h, uintptr_t skin, uintptr_t base,
   return best;
 }
 
+// The back of a mount behind its rider, as a row of rounded pieces, so that a tail lies on it instead of hanging into it.
+inline Info mountBack(uintptr_t h, uintptr_t skin, uintptr_t base) {
+  Info o; P3 seat{}; int bone = -1; uintptr_t marks = base + at<uint32_t>(h + 0x108);
+  for (uint32_t i = 0, n = at<uint32_t>(h + 0x104); i < n && i < 256; ++i) if (at<uint32_t>(marks + i * 0x30) == 0) bone = at<uint16_t>(marks + i * 0x30 + 4), seat = at<P3>(marks + i * 0x30 + 8);
+  if (bone < 0) return o;
+  auto all = [](int, int) { return true; };
+  P3 last{}; float wide = 0; bool any = false;
+  for (int k = 0; k < 7; ++k) {
+    P3 p{seat.x + .15f - k * .25f, seat.y, seat.z + .6f}; float d = through(h, skin, base, p, 0, -1, 1.6f, false, all); if (d <= 0) break;
+    p.z -= d; if (any && last.z - p.z > .45f) break;      // over the edge
+    float w = .6f; for (float side : {-1.f, 1.f}) { float best = 0; for (float below : {.12f, .22f, .32f}) best = std::max(best, through(h, skin, base, {p.x, p.y, p.z - below}, side, 0, 1.2f, false, all)); w = std::min(w, best); }
+    if (w < .08f) { if (any) break; w = .2f; }            // its tail, or a mane
+    if (any && o.limbs < (int)(sizeof o.limb / sizeof *o.limb)) { float r = std::min(w, wide); o.limb[o.limbs++] = {bone, {last.x, last.y, last.z - r}, {p.x, p.y, p.z - r}, r}; }
+    last = p; wide = w; any = true;
+  }
+  o.ok = o.limbs > 0; return o;
+}
+
 // The same, straight ahead (way 1) or back (-1) to the first surface of the skull.
 template <typename F> float ahead(uintptr_t h, uintptr_t skin, uintptr_t base, P3 from, float way, float most, F pieces) {
   uint32_t nv = at<uint32_t>(h + 0x44), ns = at<uint32_t>(skin + 0x18), ni = at<uint32_t>(skin + 8);

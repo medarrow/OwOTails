@@ -1,11 +1,12 @@
 -- OwOTails: tells the guild which tail you wear and learns theirs. Embedded in OwOTails.dll, run after options.lua.
 -- Hidden addon messages on the guild channel, prefix "OwOTails": a tail code or "none" is what the sender chose, "0" that they didn't
 -- (they have the automatic tail, which every client works out by itself), "?" asks
--- everybody for theirs, "!wag" is /wag. Nothing else is sent, and nobody can set another player's tail: the server names the sender.
+-- everybody for theirs, "!wag" is /wag, "!v0.5.0" a version, "?n" and "!n" ask for and tell what's new in it (news.lua). Nothing else is sent, and nobody can set another player's tail: the server names the sender.
 local T = OwOTails
 local S = T.sync or CreateFrame("Frame")
 T.sync = S
 S.gap, S.last, S.heard, S.share, S.ask = 30, -100, S.heard or {}, nil, nil
+S.has = S.has or {}      -- who was heard from: they have the mod
 S.kept, S.queue = {}, {}      -- what was saved about members not heard from yet; false: nothing, 0: not read yet
 
 function S.Mine()
@@ -25,6 +26,7 @@ function S.Wag()
 end
 function S.Tick(now)
   if S.queue[1] then S.Recall(5) end
+  if S.TickVersion then S.TickVersion(now) end
   if S.ask and now >= S.ask then S.ask = nil if IsInGuild() then SendAddonMessage("OwOTails", "?", "GUILD") GuildRoster() end if not T.shown then T.Wear(T.Saved()) end end
   if S.share and now >= S.share then
     S.share = nil
@@ -33,10 +35,13 @@ function S.Tick(now)
 end
 function S.Hear(prefix, text, channel, sender)
   if prefix ~= "OwOTails" or channel ~= "GUILD" or not sender or sender == UnitName("player") then return end
+  S.has[sender] = true
   if text == "?" then return S.Share(1 + math.random() * 9) end
   if text == "!wag" then return OwOTailWag(sender, "wag", 5, 1) end
+  if string.sub(text, 1, 2) == "!v" then return S.HearVersion and S.HearVersion(string.sub(text, 3), sender) end
+  if string.sub(text, 2, 2) == "n" and S.HearNotes then local c = string.sub(text, 1, 1) if c == "?" or c == "!" then return S.HearNotes(text, sender) end end
   if text == "0" and OwOTailsDefaults[sender] then return end
-  if text ~= "0" and text ~= "none" and not (string.sub(text, 1, 3) == "T1:" and string.len(text) <= 54) then return end
+  if text ~= "0" and text ~= "none" and not (string.sub(text, 1, 3) == "T1:" and string.len(text) <= 182) then return end
   OwOTailDefault(sender, text)      -- the DLL checks the code
   S.heard[sender] = text
   if text == "0" then text = "" end
@@ -64,6 +69,26 @@ function S.Notes()
     if name and not S.heard[name] and not S.kept[name] and string.find(string.lower(note or ""), "[notail]", 1, true) then S.heard[name] = "none" OwOTailDefault(name, "none") end
   end
 end
+-- What people write can be heard from where they stand: "meeeow", "purrr", "woof", "Awoooo" in say, yell, guild chat and emotes. Letters
+-- written more than once count as one. Pants are often clothes and a howl can be a spell, so those need stars, a repeat or an emote.
+S.words = {meow = "meow", meows = "meow", mew = "meow", mews = "meow", nya = "meow", pur = "purr", purs = "purr", bark = "bark", barks = "bark", wof = "bark", wofs = "bark", arf = "bark", ruf = "bark", yip = "bark", yips = "bark"}
+function S.Voice(text, who, emote, how)
+  text = string.lower(text or "")
+  text = string.gsub(string.gsub(string.gsub(text, "|c%x%x%x%x%x%x%x%x", ""), "|h.-|h.-|h", " "), "|r", "")      -- item links
+  local what
+  if string.find(text, "%*pant") or string.find(text, "pant,? pant") or (emote and (string.find(text, "^%s*pants?%p*%s*$") or string.find(text, "^%s*pants happily"))) then what = "pant"
+  elseif string.find(text, "%*howl") or (emote and string.find(" " .. text .. " ", "%Ahowls?%A")) then what = "howl" end
+  if not what then
+    for word in string.gfind(text, "%a+") do
+      if string.find(word, "^a+w+oo+$") then what = "howl" break end
+      local short, last = "", ""
+      for i = 1, string.len(word) do local c = string.sub(word, i, i) if c ~= last then short = short .. c last = c end end
+      if S.words[short] then what = S.words[short] break end
+    end
+  end
+  if what then OwOTailWag(who, what, how) return what end
+end
+S:RegisterEvent("CHAT_MSG_SAY") S:RegisterEvent("CHAT_MSG_YELL") S:RegisterEvent("CHAT_MSG_GUILD")
 function S.List()
   local n, tails = 0, ""
   for name, code in pairs(S.heard) do n = n + 1 tails = tails .. (n > 1 and ", " or "") .. name .. (code == "none" and " (no tail)" or code == "0" and " (automatic)" or "") end
@@ -72,11 +97,35 @@ end
 S:RegisterEvent("CHAT_MSG_ADDON") S:RegisterEvent("CHAT_MSG_EMOTE") S:RegisterEvent("GUILD_ROSTER_UPDATE") S:RegisterEvent("PLAYER_GUILD_UPDATE")
 S:SetScript("OnEvent", function()
   if event == "CHAT_MSG_EMOTE" then   -- /e wags her tail: works for everybody in sight
+    S.Voice(arg1, arg2, true)
     if string.find(" " .. string.lower(arg1 or ""), "[^%a]wag") then OwOTailWag(arg2, "wag", 5, 1) end
+  elseif event == "CHAT_MSG_SAY" then S.Voice(arg1, arg2, nil, "say")      -- quieter
+  elseif event == "CHAT_MSG_YELL" then S.Voice(arg1, arg2, nil, "yell")      -- further
+  elseif event == "CHAT_MSG_GUILD" then S.Voice(arg1, arg2)
   elseif event == "GUILD_ROSTER_UPDATE" then S.Notes()
   elseif event == "PLAYER_GUILD_UPDATE" then if not T.shown then T.Wear(T.Saved()) end
   else S.Hear(arg1, arg2, arg3, arg4) end
 end)
-S:SetScript("OnUpdate", function() S.Tick(GetTime()) end)
+-- ---------------------------------------------------------------------------------------------- the paw over players who have the mod
+function S.Has(name) return name and (name == UnitName("player") or S.has[name] or type(S.kept[name]) == "string") and true or false end
+if not S.badge then      -- on the corner of the tooltip; it fades out together with it
+  S.badge = CreateFrame("Frame", nil, GameTooltip)
+  S.badge:SetWidth(26) S.badge:SetHeight(26) S.badge:SetPoint("CENTER", GameTooltip, "TOPRIGHT", -4, -4)
+  S.badge.icon = S.badge:CreateTexture(nil, "OVERLAY") S.badge.icon:SetAllPoints(S.badge) S.badge:Hide()
+end
+function S.Paw(name, line)      -- every frame: whose name is under the mouse, and what the tooltip's first line says
+  local how = S.Has(name) and T.paw or 0
+  local key = how == 1 and name .. T.pawicon or nil
+  if key ~= S.pawed then S.pawed = key OwOTailPaw(key and T.pawicon or 0) end
+  if how == 2 and line and string.find(line, name, 1, true) then
+    if S.badge.line ~= line or not S.badge:IsShown() then
+      S.badge.line = line S.badge.icon:SetTexture("Interface\\AddOns\\OwOTails\\icons\\PawTip" .. T.pawicon) S.badge:SetFrameLevel(GameTooltip:GetFrameLevel() + 4) S.badge:Show()
+    end
+  elseif S.badge:IsShown() and (T.paw ~= 2 or line ~= S.badge.line) then S.badge:Hide() end
+end
+S:SetScript("OnUpdate", function()
+  S.Tick(GetTime())
+  S.Paw(UnitIsPlayer("mouseover") and UnitName("mouseover"), GameTooltip:IsShown() and GameTooltipTextLeft1:GetText())
+end)
 S.ask = GetTime() + 6 + math.random() * 4      -- the guild is not known right after login
 S.Share(8 + math.random() * 6)

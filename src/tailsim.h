@@ -20,7 +20,7 @@ inline double len(V3 a) { return std::sqrt(dot(a, a)); }
 inline V3 lerp(V3 a, V3 b, double t) { return a + (b - a) * t; }
 inline V3 unit(V3 a, V3 other) { double l = len(a); return l > 1e-9 ? a * (1 / l) : other; }
 
-constexpr int kSeg = 10, kPts = kSeg + 1, kMaxCaps = 6;
+constexpr int kSeg = 10, kPts = kSeg + 1, kMaxCaps = 12;
 
 struct Capsule { V3 a, b; double r = 0; };
 
@@ -83,8 +83,9 @@ inline void clearPose(Input& in, V3 back) {
 
 // Lays the posed tail on the ground, curled around the hips and whatever legs are in the way. For sitting and lying.
 // hips: middle of the hips. toward: where the legs are, seen from there. lying: the body is on its back, side or front.
-// side: 1 = around the right side, -1 = left. w: 0 = as posed, 1 = curled.
-inline void curl(Input& in, V3 hips, V3 across, V3 toward, bool lying, double side, double w) {
+// side: 1 = around the right side, -1 = left. w: 0 = as posed, 1 = curled. On a chair groundZ is the seat, which the tail
+// must not start out through: chair.
+inline void curl(Input& in, V3 hips, V3 across, V3 toward, bool lying, double side, double w, bool chair = false) {
   if (w <= 0) return;
   double L[kPts], tail = 0; V3 dir[kPts], old = in.pose[0];
   for (int i = 1; i < kPts; ++i) L[i] = len(in.pose[i] - in.pose[i - 1]), dir[i] = unit(in.pose[i] - in.pose[i - 1], {0, 0, -1}), tail = std::max(tail, in.r[i]);
@@ -94,7 +95,7 @@ inline void curl(Input& in, V3 hips, V3 across, V3 toward, bool lying, double si
     for (int k = 0; k < in.caps; ++k)
       for (int n = 0; n <= 8; ++n) {
         V3 q = lerp(in.cap[k].a, in.cap[k].b, n / 8.); double R = in.cap[k].r + r;
-        if (q.z - R > in.groundZ + 2 * r) continue;
+        if (q.z - R > in.groundZ + 2 * r || q.z + R < in.groundZ) continue;
         double x = q.x - hips.x, y = q.y - hips.y, on = x * ux + y * uy, off = std::fabs(x * uy - y * ux);
         if (off < R) most = std::max(most, on + std::sqrt(R * R - off * off));
       }
@@ -113,10 +114,24 @@ inline void curl(Input& in, V3 hips, V3 across, V3 toward, bool lying, double si
     double b = a + turn * std::sqrt(h * h - dr * dr) / std::max(rho + dr, .5 * L[i]), q = rho + dr;
     V3 to{hips.x + std::cos(b) * q, hips.y + std::sin(b) * q, p.z + dz};
     V3 d = limitAngle(unit(to - p, last), last, .95);
-    double k = w * std::min(1., i / 3.);   // the first bit still leaves the body as it is posed
+    double k = w * std::min(1., i / (chair ? 1. : 3.));   // the first bit still leaves the body as it is posed
     d = unit(lerp(dir[i], d, k), d);
     p = p + d * L[i]; last = d; in.pose[i] = p;
     x = p.x - hips.x; y = p.y - hips.y; rho = std::hypot(x, y); if (rho > .3 * L[i]) a = std::atan2(y, x);
+  }
+}
+
+// Sitting on a chair without a curl: back over the seat (groundZ), then up in front of the backrest. back: the body's own backwards.
+// room: how far behind the body's middle the tail may go. Chairs have their backs .55 to .75 yards behind it.
+inline void perch(Input& in, V3 middle, V3 back, double room, double w) {
+  if (w <= 0) return;
+  back = unit({back.x, back.y, 0}, {-1, 0, 0}); V3 p = in.pose[0], old = p, last{}; bool tight = room - in.r[0] - dot(p - middle, back) < .16;
+  for (int i = 1; i < kPts; ++i) {
+    V3 seg = in.pose[i] - old; double L = len(seg), left = room - in.r[i] - dot(p - middle, back), down = in.groundZ + in.r[i] * 1.05 - p.z; old = in.pose[i];
+    double b = std::clamp(left, -.3 * L, .95 * L), z = std::sqrt(L * L - b * b);
+    if (left > (tight ? .6 : 1.3) * L) z = std::clamp(down, -.6 * L, .6 * L), b = std::sqrt(L * L - z * z);      // on the seat
+    V3 d = unit(back * b + V3{0, 0, z}, back); if (i > 1) d = limitAngle(d, last, tight ? 1.25 : .75);
+    d = unit(lerp(unit(seg, d), d, w), d); p = p + d * L; in.pose[i] = p; last = d;
   }
 }
 

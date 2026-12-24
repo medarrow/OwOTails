@@ -5,8 +5,8 @@ local T = {}
 OwOTails = T
 T.frames, T.build = {}, {}
 T.styles = {{"classic", "Classic"}, {"modern", "Modern"}, {"barber", "Barbershop"}, {"window", "Window"}}
-T.shapes = {"Big cat", "Cat", "Fox", "Wolf", "Curled", "Squirrel", "Rat", "Lizard", "Bunny", "Deer", "Scorpion", "Worgen"}   -- false: not for this character
-T.patterns = {"Plain", "Soft belly", "Tipped", "Striped", "Rosettes", "Ringed", "Back stripe", "Patches", "Cracked bone", "Mishi"}
+T.shapes = {"Big cat", "Cat", "Fox", "Wolf", "Curled", "Squirrel", "Rat", "Lizard", "Bunny", "Deer", "Scorpion", "Worgen", "Bone", "Zombie"}   -- false: not for this character
+T.patterns = {"Plain", "Soft belly", "Tipped", "Striped", "Rosettes", "Ringed", "Back stripe", "Patches", "Cracked bone", "Mishi", "Mangy"}
 -- Fur colours as 256 * (256 * red + green) + blue: Lua 5.0 has no hex numbers.
 T.palette = {16777215, 15920872, 15125936, 14263194, 13551806, 11842238, 9209984, 5591903, 3420210, 1841694, 3810328, 7029800,
   10115634, 13138483, 13131818, 14721120, 15782016, 11809322, 14708896, 9457856, 4219072, 4235456, 5151318, 10537040}
@@ -15,14 +15,23 @@ T.whens = {"Always", "Only in combat", "Never (just ears)"}
 T.owns = {"Automatic", "My own"}
 T.wags = {"Now and then", "Often", "For emotes", "Never"}
 -- name, animation, headwind, what the tail does with it. Without an animation: only the tail does something.
-T.poses = {{"Stand", 0, 0}, {"Walk", 4, 2.5}, {"Run", 5, 7}, {"Sneak", 119, 1.5}, {"Swim", 42, 4.7}, {"Ride", 91, 7}, {"Sit", 97, 0}, {"Sleep", 100, 0}, {"Kneel", 115, 0},
+T.poses = {{"Stand", 0, 0}, {"Walk", 4, 2.5}, {"Run", 5, 7}, {"Sneak", 119, 1.5}, {"Swim", 42, 4.7}, {"Ride", 91, 7}, {"Sit", 97, 0}, {"Chair", 103, 0}, {"Low chair", 102, 0}, {"High chair", 104, 0}, {"Sleep", 100, 0}, {"Kneel", 115, 0},
   {"Dance", 69, 0, "wag"}, {"Wave", 67, 0, "wag"}, {"Cheer", 68, 0, "wag"}, {"Laugh", 70, 0, "wag"}, {"Applaud", 80, 0, "wag"}, {"Kiss", 76, 0, "wag"}, {"Bow", 66, 0}, {"Salute", 113, 0}, {"Talk", 60, 0},
   {"Shy", 83, 0, "droop"}, {"Cry", 77, 0, "droop"}, {"Beg", 79, 0, "droop"}, {"Roar", 74, 0, "puff"}, {"Flex", 82, 0}, {"Chicken", 78, 0}, {"Fight", 17, 0}, {"Cast", 54, 0}, {"Fish", 134, 0},
   {"Wag tail", mood = "wag"}, {"Puff up", mood = "puff"}, {"Droop", mood = "droop"}}
 T.pose, T.tab = 1, 1
-T.tabs = {"Tail", "Ears", "Habits"}
+T.tabs = {"Tail", "Ears", "Collar", "Habits"}
+T.collars = {"None", "Plain", "Studs", "Spikes"}
+T.bells = {"None", "Round bell", "Cowbell"}
+T.fonts = {"Playful", "Friz (game)", "Morpheus (game)", "Skurri (game)", "Classic", "Block", "Typewriter", "Handwritten"}
+T.fontfiles = {"Interface\\AddOns\\OwOTails\\fonts\\comicbd.ttf", "Fonts\\FRIZQT__.TTF", "Fonts\\MORPHEUS.TTF", "Fonts\\SKURRI.TTF", "Interface\\AddOns\\OwOTails\\fonts\\georgiab.ttf",
+  "Interface\\AddOns\\OwOTails\\fonts\\impact.ttf", "Interface\\AddOns\\OwOTails\\fonts\\courbd.ttf", "Interface\\AddOns\\OwOTails\\fonts\\segoescb.ttf"}      -- the DLL finds the last kind in Windows
+T.inks = {"Engraved", "Raised", "Black paint", "White paint", "Gold paint", "Collar colour", "Bell colour", "Rainbow"}
+T.voices = {"Like the tail", "Cat", "Dog", "Quiet"}
+T.rings = {"Off", "Cat bell", "Sleigh bells", "Cow bell"}
+T.tags = {"None", "Name plate", "Round", "Heart", "Bone"}
 T.ears = {"None", "Cat", "Fox", "Wolf", "Bunny", "Mouse", "Floppy", "Deer", "Snow leopard", "Mishi"}
-T.marks = {"Plain", "Tipped", "Edged", "Spotted"}
+T.marks = {"Plain", "Tipped", "Edged", "Spotted", "Fur inside"}
 T.bares = {"Keep", "Hide"}
 -- Tails made for one person: nobody else sees them here, can use their code or (in the DLL) wear them.
 -- And one set that is a secret: a character who knows the word (/tails <word>) can use it from then on. Everybody sees it on them.
@@ -47,21 +56,23 @@ T.options = {
   {"color", 3, "Markings", "Spots, stripes and rings."},
   {"slide", 1, "Length", "How long the tail is.", function(v) return string.format("%d%%", 50 + v * 110 / 255 + .5) end},
   {"slide", 2, "Thickness", "How thick and fluffy it is.", function(v) return string.format("%d%%", 50 + v * 110 / 255 + .5) end},
-  {"slide", 7, "Bushiness", "How far the tufts of fur stand out. All the way down takes them off. Only for furry tails; of the HD tails, only the worgen one has tufts.", function(v)
+  {"slide", 7, "Bushiness", "How far the tufts of fur stand out. All the way down takes them off. Only for furry tails; of the HD tails, only the worgen and zombie ones have tufts.", function(v)
     local s = T.look.shape
-    if s == 6 or s == 7 or s == 10 or (s ~= 11 and T.Get and T.Get("hd") == 1) then return "-" end
+    if s == 6 or s == 7 or s == 10 or s == 12 or (s ~= 11 and s ~= 13 and T.Get and T.Get("hd") == 1) then return "-" end
     return v == 0 and "Off" or string.format("%d%%", v * 100 / 128 + .5)
   end},
   {"slide", 3, "Height", "Higher or lower on the back.", function(v) return string.format("%+d", (v - 128) * 100 / 127) end},
   {"slide", 4, "Distance", "Closer to the body, or further out over armor.", function(v) return string.format("%+d", (v - 128) * 100 / 127) end},
   {"slide", 5, "Angle", "Carried low, or held up high.", function(v) return string.format("%+d", (v - 128) * 45 / 127) end},
   {"slide", 6, "Swing", "From stiff to floppy.", function(v) return string.format("%d%%", v * 100 / 255 + .5) end},
-  {"choice", "own", "Tail", "Automatic: everybody in the OwO guild has a tail that suits their race, class, hair and skin, and everyone sees the same one. Any change you make gives you your own.", tab = 3},
-  {"choice", "rest", "Resting", "What the tail does when you sit or lie down: curl around you, or nothing.", tab = 3},
-  {"choice", "when", "Shown", "Always, only while you are in combat, or never: for those who just want the ears.", tab = 3},
-  {"choice", "wag", "Wagging", "Now and then or often: by itself while you stand around, and when somebody uses an emote like /pat or /hug on you. For emotes: only then. /wag wags it right away.", tab = 3},
+  {"choice", "own", "Tail", "Automatic: everybody in the OwO guild has a tail that suits their race, class, hair and skin, and everyone sees the same one. Any change you make gives you your own.", tab = 4},
+  {"choice", "rest", "Resting", "What the tail does when you sit or lie down: curl around you, or nothing. On a chair, nothing means it rests on the seat, against the backrest.", tab = 4},
+  {"choice", "when", "Shown", "Always, only while you are in combat, or never: for those who just want the ears or the collar.", tab = 4},
+  {"choice", "wag", "Wagging", "Now and then or often: by itself while you stand around, and when somebody uses an emote like /pat or /hug on you. For emotes: only then. /wag wags it right away.", tab = 4},
+  {"choice", "voice", "Voice", "Cats purr and dogs pant when somebody uses /pat on them. Quiet: your character never makes a sound, not even with /purr, /meow, /bark, /pant or /howl, and nobody hears one.", tab = 4},
+  {"text", "sounds", "Sounds", "Which sounds your character makes, and the bell on the collar: tick as many as you like. Each time one of them is picked at random, the same one for everybody.", tab = 4},
   {"choice", "ear", "Ears", "Ears on top of your head, in the colours of the tail.", tab = 2},
-  {"choice", "mark", "Ear markings", "Tips or edges in the markings colour.", tab = 2},
+  {"choice", "mark", "Ear markings", "Tips or edges in the markings colour. Fur inside: no skin showing, the inside is just the second colour.", tab = 2},
   {"choice", "bare", "Own ears", "Keep or hide the ears your character has by itself. Everybody sees what you choose here. Only while you wear other ears.", tab = 2},
   {"color", 1, "Main colour", "The outside of the ears. The tail has the same colour.", tab = 2},
   {"color", 2, "Second colour", "The inside of the ears. The tail has the same colour.", tab = 2},
@@ -72,20 +83,83 @@ T.options = {
   {"slide", 11, "Position", "Further back, or closer to the face.", function(v) return string.format("%+d", (v - 128) * 100 / 127) end, tab = 2},
   {"slide", 12, "Turn", "Facing inwards and forwards, or out to the sides.", function(v) return string.format("%+d", (v - 128) * 90 / 127) end, tab = 2},
   {"slide", 13, "Tilt", "Leaning back, or leaning forward.", function(v) return string.format("%+d", (v - 128) * 50 / 127) end, tab = 2},
+  {"choice", "collar", "Collar", "A collar around your neck.", tab = 3},
+  {"choice", "bell", "Bell", "A little round bell or a cowbell that swings and jingles as you move. The sound can be turned off in the options.", tab = 3},
+  {"choice", "ring", "Bell sound", "What the bell sounds like when it swings, or Off to keep it quiet for everybody. The options have a switch for all bells.", tab = 3},
+  {"choice", "tag", "Tag", "A plate on the band, or a tag that swings from it.", tab = 3},
+  {"text", "words", "Text", "What the plate says: click to write it, and to pick a font and a finish. Without a text it's your name. The small tags show up to 4 letters, or only the first one.", tab = 3},
+  {"color", 4, "Band colour", "The leather.", tab = 3},
+  {"color", 5, "Bell colour", "The metal of the bell.", tab = 3},
+  {"color", 6, "Tag colour", "The metal of plate, tags, studs and spikes.", tab = 3},
+  {"slide", 14, "Height", "Lower or higher on the neck, as far as there is one.", function(v) return string.format("%+d", (v - 128) * 100 / 127) end, tab = 3},
+  {"slide", 15, "Width", "A thin band or a broad one.", function(v) return string.format("%d%%", 50 + v * 100 / 255 + .5) end, tab = 3},
+  {"slide", 16, "Bell and tag", "How big the bell and the tag are.", function(v) return string.format("%d%%", 60 + v * 80 / 255 + .5) end, tab = 3},
+  {"slide", 17, "Swing", "How freely the bell and the tag swing.", function(v) return string.format("%d%%", v * 100 / 255 + .5) end, tab = 3},
 }
 
 -- ------------------------------------------------------------------------------------------------ the look
+T.voicekinds = {"purr", "meow", "bark", "pant", "howl", "cat", "sleigh", "cow"}      -- the last three are bells
+T.kindnames = {"Purr", "Meow", "Bark", "Pant", "Howl", "Cat bell", "Sleigh bell", "Cowbell"}
+T.voicesof = {}      -- for each of those its sounds: name, by (who recorded it, "" the game's, "-" generated) and the bits of its variations
+T.variations = {["Rapid panting"] = {"As recorded", "Lower", "Higher", "Not cleaned of noise"}}      -- names for those, instead of a number
+T.standard = {}      -- what is ticked to begin with, a bit for each variation
+for i, k in ipairs(T.voicekinds) do
+  local list, n = {}, 0
+  T.voicesof[i], T.standard[i] = list, 0
+  for on, name, by in string.gfind(OwOTailSound(k), "([+-])([^|^]+)%^([^|]*)") do
+    local last = list[table.getn(list)]
+    if not last or last.name ~= name or last.by ~= by then last = {name = name, by = by} tinsert(list, last) end
+    tinsert(last, n)
+    if on == "+" then T.standard[i] = T.standard[i] + 2 ^ n end
+    n = n + 1
+  end
+  list.count = n
+end
+function T.Ticked(k, bit) return math.mod(math.floor(T.look.sounds[k] / 2 ^ bit), 2) == 1 end
+function T.Tick(k, bit, on)
+  if T.Ticked(k, bit) == (on and true or false) then return end
+  local new = {} for i, m in ipairs(T.look.sounds) do new[i] = m end      -- the table may belong to another look too
+  new[k] = new[k] + (on and 1 or -1) * 2 ^ bit T.look.sounds = new
+end
+function T.Hear(k)      -- one of the ticked ones, for this player only
+  local on = {} for i = 0, T.voicesof[k].count - 1 do if T.Ticked(k, i) then tinsert(on, i) end end
+  if on[1] then OwOTailSound(T.voicekinds[k], on[math.random(table.getn(on))]) end
+end
+function T.SoundCode(sounds)      -- S and six digits for each kind, at the very end of a code
+  local s, own = "S", false
+  for i, m in ipairs(T.standard) do own = own or sounds[i] ~= m s = s .. string.format("%06X", sounds[i]) end
+  return own and s or ""
+end
 function T.Decode(code)
-  if type(code) ~= "string" or (string.len(code) ~= 36 and string.len(code) ~= 37 and string.len(code) ~= 39 and string.len(code) ~= 40 and string.len(code) ~= 46 and string.len(code) ~= 54) or string.sub(code, 1, 3) ~= "T1:" or string.find(code, "[^0-9A-Fa-f]", 4) then return end
+  local sounds = {} for i, m in ipairs(T.standard) do sounds[i] = m end
+  local cut = 1 + 6 * table.getn(T.voicekinds)
+  if type(code) == "string" and string.len(code) >= 36 + cut and string.sub(code, -cut, -cut) == "S" then
+    local tail = string.sub(code, 1 - cut)
+    if string.find(tail, "[^0-9A-F]") then return end
+    for i, v in ipairs(T.voicesof) do sounds[i] = math.mod(tonumber(string.sub(tail, i * 6 - 5, i * 6), 16), 2 ^ v.count) end      -- without those of a newer version
+    code = string.sub(code, 1, -1 - cut)
+  end
+  if type(code) ~= "string" or (string.len(code) ~= 36 and string.len(code) ~= 37 and string.len(code) ~= 39 and string.len(code) ~= 40 and string.len(code) ~= 46 and string.len(code) ~= 54 and (string.len(code) < 83 or string.len(code) > 133 or math.mod(string.len(code), 2) == 0)) or string.sub(code, 1, 3) ~= "T1:" or string.find(code, "[^0-9A-Fa-f]", 4) then return end
   local function h(a, n) return tonumber(string.sub(code, a, a + n - 1), 16) end
-  local l = {shape = h(4, 1), pattern = h(5, 1), rest = h(36, 1), when = string.len(code) > 36 and h(37, 1) or 0, wag = string.len(code) >= 40 and h(40, 1) or 0, ear = 0, mark = 0, bare = 0, color = {}, slide = {}}
-  if not T.shapes[l.shape + 1] or not T.patterns[l.pattern + 1] or l.rest >= table.getn(T.rests) or l.when > 2 or l.wag > 3 then return end
-  for i = 8, 13 do l.slide[i] = 128 end
+  local l = {sounds = sounds, shape = h(4, 1), pattern = h(5, 1), rest = h(36, 1), when = string.len(code) > 36 and h(37, 1) or 0, wag = string.len(code) >= 40 and math.mod(h(40, 1), 4) or 0, voice = string.len(code) >= 40 and math.floor(h(40, 1) / 4) or 0, ear = 0, mark = 0, bare = 0, collar = 0, bell = 0, ring = 1, tag = 0, words = "", font = 0, ink = 0, color = {}, slide = {}}
+  if not T.shapes[l.shape + 1] or not T.patterns[l.pattern + 1] or l.rest >= table.getn(T.rests) or l.when > 2 then return end
+  for i = 8, 17 do l.slide[i] = 128 end
+  l.color[4], l.color[5], l.color[6] = 5326678, 15390794, 12039091      -- dark leather, gold, silver
   if string.len(code) >= 46 then
-    if string.len(code) == 54 then for i = 10, 13 do l.slide[i] = h(27 + 2 * i, 2) end end
+    if string.len(code) >= 54 then for i = 10, 13 do l.slide[i] = h(27 + 2 * i, 2) end end
+    if string.len(code) >= 83 then
+      l.collar, l.bell, l.tag = h(55, 1), h(56, 1), h(57, 1)
+      if l.collar == 0 or not T.collars[l.collar + 1] or l.bell > 8 or not T.tags[l.tag + 1] then return end
+      if l.bell > 0 then l.ring, l.bell = math.mod(l.bell, 4), l.bell > 4 and 2 or 1 end
+      for i = 4, 6 do l.color[i] = h(34 + 6 * i, 6) end
+      for i = 14, 17 do l.slide[i] = h(48 + 2 * i, 2) end
+      for i = 84, string.len(code), 2 do local c = h(i, 2) if i == 84 and c >= 128 and c < 192 then l.font, l.ink = math.floor(c / 8) - 16, math.mod(c, 8) c = nil end if c and c ~= 10 and (c < 32 or c > 126) then return end if c then l.words = l.words .. string.char(c) end end
+      if string.len(l.words) > 24 then return end
+    end
     l.ear, l.mark, l.slide[8], l.slide[9] = h(41, 1), h(42, 1), h(43, 2), h(45, 2)
-    if l.mark > 7 then return end
-    if l.mark > 3 then l.mark, l.bare = l.mark - 4, 1 end
+    if l.mark > 8 and l.mark ~= 12 then return end
+    if l.mark == 12 or l.mark > 3 and l.mark < 8 then l.mark, l.bare = l.mark - 4, 1 end
+    if l.mark == 8 then l.mark = 4 end
     if not T.ears[l.ear + 1] or l.mark >= table.getn(T.marks) then return end
   end
   for i = 1, 3 do l.color[i] = h(6 * i, 6) end
@@ -94,12 +168,18 @@ function T.Decode(code)
   return l
 end
 function T.Encode(l)
-  local moved = ""
+  local moved, neck, more = "", "", l.ear > 0 or l.collar > 0
   for i = 10, 13 do moved = moved .. string.format("%02X", l.slide[i]) end
+  if l.collar > 0 then
+    neck = string.format("%X%X%X%06X%06X%06X%02X%02X%02X%02X", l.collar, l.bell > 0 and (l.ring > 0 and l.ring or 4) + (l.bell - 1) * 4 or 0, l.tag, l.color[4], l.color[5], l.color[6], l.slide[14], l.slide[15], l.slide[16], l.slide[17])
+    if l.font + l.ink > 0 then neck = neck .. string.format("%02X", 128 + l.font * 8 + l.ink) end
+    for i = 1, string.len(l.words) do neck = neck .. string.format("%02X", string.byte(l.words, i)) end
+  end
   local s = string.format("T1:%X%X%06X%06X%06X", l.shape, l.pattern, l.color[1], l.color[2], l.color[3])
   for i = 1, 6 do s = s .. string.format("%02X", l.slide[i]) end
-  return s .. l.rest .. l.when .. ((l.slide[7] ~= 128 or l.wag > 0 or l.ear > 0) and string.format("%02X", l.slide[7]) or "") .. ((l.wag > 0 or l.ear > 0) and l.wag or "")
-    .. (l.ear > 0 and string.format("%X%X%02X%02X", l.ear, l.mark + l.bare * 4, l.slide[8], l.slide[9]) .. (moved ~= "80808080" and moved or "") or "")
+  return s .. l.rest .. l.when .. ((l.slide[7] ~= 128 or l.wag + l.voice > 0 or more) and string.format("%02X", l.slide[7]) or "") .. ((l.wag + l.voice > 0 or more) and string.format("%X", l.wag + l.voice * 4) or "")
+    .. (more and string.format("%X%X%02X%02X", l.ear, (l.mark == 4 and 8 or l.mark) + l.bare * 4, l.slide[8], l.slide[9]) .. ((moved ~= "80808080" or l.collar > 0) and moved or "") .. neck or "")
+    .. T.SoundCode(l.sounds)
 end
 function T.RGB(n) return math.floor(n / 65536) / 255, math.mod(math.floor(n / 256), 256) / 255, math.mod(n, 256) / 255 end
 function T.PresetOf(code)   -- resting, when, wagging and the ears are chosen apart from the species
@@ -133,7 +213,7 @@ function T.Watch(name, unit)
     if this.wait > 0 then return end
     this.wait = .5
     local code = OwOTailLook(unit and unit() or "player")
-    if code ~= this.code then this.code = code OwOTailFrame(m, code) end
+    if code ~= this.code then this.code = code OwOTailFrame(m, code, nil, UnitName(unit and unit() or "player")) end
   end)
 end
 T.Watch("CharacterModelFrame") T.Watch("DressUpModel")
@@ -179,15 +259,18 @@ function T.Refresh()
 end
 function T.Keep(old, new)   -- another tail, but the same habits and ears
   if not old then return end
-  for _, k in ipairs({"rest", "wag", "ear", "mark", "bare"}) do new[k] = old[k] end
-  for i = 8, 13 do new.slide[i] = old.slide[i] end
+  for _, k in ipairs({"rest", "wag", "voice", "ear", "mark", "bare", "collar", "bell", "ring", "tag", "words", "font", "ink", "sounds"}) do new[k] = old[k] end
+  for i = 8, 17 do new.slide[i] = old.slide[i] end
+  for i = 4, 6 do new.color[i] = old.color[i] end
   new.own = 1
 end
 function T.Use(code)   -- a species
-  local old = T.look
-  T.look = T.Decode(code)
-  T.Keep(old, T.look)
-  if string.len(code) >= 46 then local l = T.Decode(code) T.look.ear, T.look.mark, T.look.bare = l.ear, l.mark, l.bare for i = 8, 13 do T.look.slide[i] = l.slide[i] end end   -- a set with ears
+  local old, new = T.look, T.Decode(code)
+  if not new then return end      -- never without a look: the menu needs one
+  T.look = new
+  T.Keep(old, new)
+  if string.len(code) >= 46 then local l = T.Decode(code) T.look.ear, T.look.mark, T.look.bare = l.ear, l.mark, l.bare for i = 8, 13 do T.look.slide[i] = l.slide[i] end
+    if l.collar > 0 then for _, k in ipairs({"collar", "bell", "ring", "tag", "words", "font", "ink"}) do T.look[k] = l[k] end for i = 14, 17 do T.look.slide[i] = l.slide[i] end for i = 4, 6 do T.look.color[i] = l.color[i] end end end   -- a set with ears
   T.off = false
   T.Changed()
 end
@@ -198,12 +281,18 @@ function T.Step(opt, d)
     if l.own == 0 then return T.Changed() end
     local code = T.Default()
     if not code then return UIErrorsFrame:AddMessage("Automatic tails are for members of " .. OwOTailGuild() .. ".", 1, .1, .1) end
-    T.look = T.Decode(code)
+    T.look = T.Decode(code) or T.look
     return T.Changed(true)
   elseif kind == "choice" then
     local list = T[key .. "s"]
     repeat l[key] = math.mod(l[key] + d + table.getn(list), table.getn(list)) until list[l[key] + 1]
+    if key == "bell" and l.bell > 0 and l.ring > 0 then l.ring = l.bell == 2 and 3 or l.ring == 3 and 1 or l.ring end      -- each starts with the sound it should have
+    if key == "ring" and l.ring > 0 and l.bell == 0 then l.bell = l.ring == 3 and 2 or 1 end
+    if (key == "ring" or key == "bell") and l[key] > 0 and l.ring > 0 then T.Hear(5 + l.ring) end
+    if (key == "bell" or key == "tag" or key == "ring") and l[key] > 0 and l.collar == 0 then l.collar = 1 end      -- they need something to hang on
+    if key == "voice" and (l.voice == 1 or l.voice == 2) and T.Get("voices") == 1 then T.Hear(l.voice == 1 and 1 or 4) end
     if key == "wag" and T.shown then OwOTailWag(T.shown.model, l.wag < 3 and "wag" or "none", 3, .8) end
+  elseif kind == "text" then if key == "sounds" then return T.Sounds() end return T.Words()
   elseif kind == "color" then
     local at = d > 0 and 0 or 1
     for i = 1, table.getn(T.palette) do if T.palette[i] == l.color[key] then at = i end end
@@ -220,6 +309,7 @@ function T.Random()
   repeat l.pattern = math.random(0, table.getn(T.patterns) - 1) until T.patterns[l.pattern + 1]
   for i = 1, 3 do l.color[i] = T.palette[math.random(table.getn(T.palette))] end
   l.slide[1], l.slide[2], l.slide[7] = math.random(80, 170), math.random(90, 180), math.random(60, 220)
+  T.Held(T.look, l)
   T.look, T.off = l, false
   T.Changed()
 end
@@ -227,11 +317,44 @@ end
 function T.Match()
   local code = OwOTailAuto("player", T.Encode(T.look))
   if not code then return UIErrorsFrame:AddMessage("Can't tell the colours of this body.", 1, .1, .1) end
-  T.look, T.off = T.Decode(code), false
+  local l = T.Decode(code)
+  T.Held(T.look, l)
+  T.look, T.off = l, false
   T.Changed()
 end
+-- The kind of tail and markings that suit the race and class, in the colours there are now.
+function T.MatchShape()
+  local code = OwOTailAuto("player")
+  if not code then return UIErrorsFrame:AddMessage("Can't tell what suits this body.", 1, .1, .1) end
+  local a, l = T.Decode(code), T.Decode(T.Encode(T.look))
+  l.shape, l.pattern = a.shape, a.pattern
+  for i = 1, 7 do l.slide[i] = a.slide[i] end
+  T.Held(T.look, l)
+  T.look, T.off = l, false
+  T.Changed()
+end
+-- Locks: what Randomize and the match buttons leave alone. Everything on the first tab has one.
+T.locks = {}
+for k in string.gfind(OwOTailLoad("locks") or "", "[^,]+") do T.locks[k] = true end
+function T.Lock(opt)
+  local k, all = opt[1] .. opt[2], ""
+  T.locks[k] = not T.locks[k] or nil
+  for name in pairs(T.locks) do all = all .. name .. "," end
+  OwOTailSave("locks", all)
+  T.Refresh()
+end
+function T.Held(old, new)
+  for _, opt in ipairs(T.options) do
+    if not opt.tab and T.locks[opt[1] .. opt[2]] then
+      local from, to = old, new
+      if opt[1] ~= "choice" then from, to = old[opt[1]], new[opt[1]] end
+      to[opt[2]] = from[opt[2]]
+    end
+  end
+end
 -- A little box with the tail's code: copy it, or paste somebody else's.
-function T.Code()
+function T.Words() T.Code(true) end      -- the same box, for what the collar's plate says; / starts a new line
+function T.Code(words)
   local b = T.codebox
   if not b then
     b = CreateFrame("Frame", "OwOTailsCode", UIParent)
@@ -243,19 +366,25 @@ function T.Code()
     local e = CreateFrame("EditBox", nil, b)
     b.edit = e
     e:SetWidth(410) e:SetHeight(24) e:SetPoint("TOP", b, "TOP", 0, -46)
-    e:SetFontObject(ChatFontNormal) e:SetAutoFocus(false) e:SetMaxLetters(60)
+    e:SetFontObject(ChatFontNormal) e:SetAutoFocus(false) e:SetMaxLetters(182)
     local back = T.Tex(b, "ARTWORK", {.25, .22, .16, .9}) back:SetPoint("TOPLEFT", e, "TOPLEFT", -6, 0) back:SetPoint("BOTTOMRIGHT", e, "BOTTOMRIGHT", 6, 0)
     e:SetScript("OnEscapePressed", function() b:Hide() end)
     e:SetScript("OnEnterPressed", function() T.UseCode(b.edit:GetText()) end)
     b.ok = T.Button(b, "Use this code", 120, 22, "panel", function() T.UseCode(b.edit:GetText()) end) b.ok:SetPoint("BOTTOMRIGHT", b, "BOTTOM", -4, 18)
     b.no = T.Button(b, "Close", 120, 22, "panel", function() b:Hide() end) b.no:SetPoint("BOTTOMLEFT", b, "BOTTOM", 4, 18)
   end
+  if words and not b.picks then b.picks = {T.Pick(b, "Font", "font", -112), T.Pick(b, "Finish", "ink", 112)} end
+  b.words = words
+  for _, p in ipairs(b.picks or {}) do p.list:Hide() if words then p:Show() p.Refresh() else p:Hide() end end
+  b:SetHeight(words and 158 or 128)
+  T.Label(b.ok, words and "Done" or "Use this code") b.edit:SetMaxLetters(words and 24 or 182)
   local f = T.shown
-  b:SetParent(f) b:ClearAllPoints() b:SetPoint("CENTER", f, "CENTER", 0, 0)
+  b:SetParent(f) b:ClearAllPoints() b:SetPoint(words and "BOTTOM" or "CENTER", words and UIParent or f, words and "BOTTOM" or "CENTER", 0, words and 24 or 0)      -- the collar stays in sight
   b:SetFrameStrata("FULLSCREEN_DIALOG") b:SetFrameLevel(20) for _, c in ipairs({b.edit, b.ok, b.no}) do c:SetFrameStrata("FULLSCREEN_DIALOG") c:SetFrameLevel(24) end
-  b.text:SetText("Ctrl+C copies your tail. Ctrl+V pastes a friend's.") b.text:SetTextColor(1, 1, 1)
+  for _, p in ipairs(b.picks or {}) do p:SetFrameStrata("FULLSCREEN_DIALOG") p:SetFrameLevel(24) p.list:SetFrameStrata("FULLSCREEN_DIALOG") p.list:SetFrameLevel(30) for _, c in ipairs(p.items) do c:SetFrameStrata("FULLSCREEN_DIALOG") c:SetFrameLevel(32) end end
+  b.text:SetText(words and "Up to 24 letters. A / starts a new line. Empty: your name." or "Ctrl+C copies your tail. Ctrl+V pastes a friend's.") b.text:SetTextColor(1, 1, 1)
   b:Show()
-  b.edit:SetText(T.Encode(T.look))
+  b.edit:SetText(words and string.gsub(T.look.words, "\n", "/") or T.Encode(T.look))
   b.edit:SetFocus() b.edit:HighlightText()
   -- The client draws nothing for text set before the box has been laid out, and skips text it already had: so clear it
   -- in one frame and fill it again in a later one.
@@ -268,7 +397,175 @@ function T.Code()
     this.edit:SetText(t) this.edit:HighlightText()
   end)
 end
+-- The sounds the character makes: every kind has a list to tick them in, and a speaker beside every sound to hear it first.
+function T.Speaker(p, click)
+  local b = CreateFrame("Button", nil, p)
+  b:SetWidth(20) b:SetHeight(20)
+  T.Tex(b, "ARTWORK", "Interface\\AddOns\\OwOTails\\icons\\Speaker", 18, 18):SetPoint("CENTER", b, "CENTER", 0, 0)
+  b:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight")
+  b:SetScript("OnClick", click)
+  b:SetScript("OnEnter", function() GameTooltip:SetOwner(this, "ANCHOR_RIGHT") GameTooltip:SetText("Listen (only you hear it)") GameTooltip:Show() end)
+  b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+  return b
+end
+function T.Sounds()
+  local b = T.soundbox
+  if b and b:IsShown() then return b:Hide() end
+  if not b then
+    b = CreateFrame("Frame", "OwOTailsSounds", UIParent)
+    T.soundbox, b.kinds, b.rows, b.open = b, {}, {}, {}
+    b:SetWidth(330) b:SetHeight(354) b:EnableMouse(true)
+    b:SetBackdrop({bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = true, tileSize = 32, edgeSize = 32, insets = {left = 11, right = 12, top = 12, bottom = 11}})
+    local bg = T.Tex(b, "BORDER", {.04, .04, .05, .9}) bg:SetPoint("TOPLEFT", b, "TOPLEFT", 11, -11) bg:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -11, 11)
+    T.Text(b, "GameFontNormal", "Sounds"):SetPoint("TOP", b, "TOP", 0, -20)
+    T.Text(b, "GameFontNormal", "Collar bells"):SetPoint("TOP", b, "TOP", 0, -188)
+    for i, name in ipairs(T.kindnames) do
+      local k, r, y = i, {}, -16 - i * 28 - (i > 5 and 24 or 0)
+      b.kinds[i] = r
+      T.Text(b, "GameFontHighlight", name):SetPoint("TOPLEFT", b, "TOPLEFT", 26, y - 5)
+      r.pick = T.Button(b, "", 172, 22, "panel", function()
+        PlaySound("igMainMenuOptionCheckBoxOn")
+        if b.list:IsShown() and b.kind == k then b.list:Hide() b.Refresh() else b.Open(k) end
+      end)
+      r.pick:SetPoint("TOPLEFT", b, "TOPLEFT", 100, y)
+      r.ear = T.Speaker(b, function() T.Hear(k) end) r.ear:SetPoint("LEFT", r.pick, "RIGHT", 8, 0)
+    end
+    local l = CreateFrame("Frame", nil, b)
+    b.list = l
+    l:SetWidth(262) l:SetPoint("LEFT", b, "RIGHT", -6, 0) l:EnableMouse(true) l:SetBackdrop({bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 16, insets = {left = 4, right = 4, top = 4, bottom = 4}}) l:SetBackdropColor(.05, .05, .08, 1)
+    local solid = T.Tex(l, "BORDER", {.05, .05, .08, 1}) solid:SetPoint("TOPLEFT", l, "TOPLEFT", 4, -4) solid:SetPoint("BOTTOMRIGHT", l, "BOTTOMRIGHT", -4, 4)
+    local function lift(f, n) f:SetFrameStrata("FULLSCREEN_DIALOG") f:SetFrameLevel(n) end
+    function b.Row(i)
+      local r = b.rows[i]
+      if r then return r end
+      r = CreateFrame("Frame", nil, l)
+      b.rows[i] = r
+      r:SetWidth(246) r:SetHeight(20) r:SetPoint("TOPLEFT", l, "TOPLEFT", 8, 12 - i * 20)
+      r.head = T.Text(r, "GameFontNormalSmall") r.head:SetPoint("LEFT", r, "LEFT", 4, -2)
+      r.fold = CreateFrame("Button", nil, r) r.fold:SetWidth(18) r.fold:SetHeight(18) r.fold:SetPoint("LEFT", r, "LEFT", 0, 0)
+      r.fold.arrow = T.Tex(r.fold, "ARTWORK", "Interface\\ChatFrame\\ChatFrameExpandArrow", 16, 16) r.fold.arrow:SetPoint("CENTER", r.fold, "CENTER", 0, 0)
+      r.fold:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight")
+      r.fold:SetScript("OnClick", function() PlaySound("igMainMenuOptionCheckBoxOn") local id = b.kind .. r.sound.name .. r.sound.by b.open[id] = not b.open[id] b.Refresh() end)
+      T.Tip(r.fold, "Variations", "Shows the variations of this sound, to choose which of them are used.")
+      r.check = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate") r.check:SetWidth(22) r.check:SetHeight(22)
+      r.check:SetScript("OnClick", function()
+        PlaySound("igMainMenuOptionCheckBoxOn")
+        if r.bit then T.Tick(b.kind, r.bit, not T.Ticked(b.kind, r.bit))
+        else local all = r.on == table.getn(r.sound) for _, x in ipairs(r.sound) do T.Tick(b.kind, x, not all) end end
+        T.off = false T.Changed() b.Refresh()
+      end)
+      r.check:SetScript("OnEnter", function()
+        local by = r.sound.by
+        GameTooltip:SetOwner(this, "ANCHOR_RIGHT") GameTooltip:SetText(r.label:GetText(), 1, .82, 0)
+        GameTooltip:AddLine(by == "" and "From the game's own files" or by == "-" and "Generated for this mod" or "Recorded by " .. by .. " (freesound.org)", 1, 1, 1, 1) GameTooltip:Show()
+      end)
+      r.check:SetScript("OnLeave", function() GameTooltip:Hide() end)
+      r.label = T.Text(r, "GameFontHighlightSmall") r.label:SetPoint("LEFT", r.check, "RIGHT", 2, 0)
+      r.ear = T.Speaker(r, function()      -- a sound with variations plays them in turn
+        local s = r.sound
+        if not r.bit then s.turn = math.mod(s.turn or 0, table.getn(s)) + 1 end
+        OwOTailSound(T.voicekinds[b.kind], r.bit or s[s.turn])
+      end)
+      r.ear:SetPoint("RIGHT", r, "RIGHT", -2, 0)
+      lift(r, 32) lift(r.fold, 34) lift(r.check, 34) lift(r.ear, 34)
+      return r
+    end
+    -- One line of the list: a heading, a sound, or (bit) one of its variations.
+    function b.Line(i, sound, bit, nth, head)
+      local r, n, on = b.Row(i), sound and table.getn(sound) or 0, 0
+      r.sound, r.bit = sound, bit
+      T.Show(r.head, head) T.Show(r.check, sound) T.Show(r.label, sound) T.Show(r.ear, sound) T.Show(r.fold, sound and not bit and n > 1)
+      r:Show()
+      if head then r.head:SetText(head) return end
+      for _, x in ipairs(sound) do if T.Ticked(b.kind, x) then on = on + 1 end end
+      r.on = on
+      r.check:ClearAllPoints() r.check:SetPoint("LEFT", r, "LEFT", bit and 40 or 20, 0) r.check:SetHitRectInsets(0, bit and -140 or -160, 0, 0)
+      if bit then on, n = T.Ticked(b.kind, bit) and 1 or 0, 1 end
+      r.check:SetCheckedTexture(on < n and "Interface\\Buttons\\UI-CheckBox-Check-Disabled" or "Interface\\Buttons\\UI-CheckBox-Check") r.check:SetChecked(on > 0 and 1 or nil)
+      r.label:SetText(bit and (T.variations[sound.name] and T.variations[sound.name][nth] or "Variation " .. nth) or on > 0 and on < n and sound.name .. " (" .. on .. " of " .. n .. ")" or sound.name)
+      if b.open[b.kind .. sound.name .. sound.by] then r.fold.arrow:SetTexCoord(0, 1, 1, 1, 0, 0, 1, 0) else r.fold.arrow:SetTexCoord(0, 1, 0, 1) end      -- pointing down, or right
+    end
+    function b.Refresh()
+      for k, r in ipairs(b.kinds) do
+        local n, last = 0, nil
+        for _, s in ipairs(T.voicesof[k]) do for _, x in ipairs(s) do if T.Ticked(k, x) then n, last = n + 1, s.name break end end end
+        r.pick:SetText(n == 0 and "None: silent" or n == 1 and last or n .. " sounds")
+        if b.list:IsShown() and b.kind == k then r.pick:LockHighlight() else r.pick:UnlockHighlight() end
+      end
+      if not b.list:IsShown() then return end
+      local i, by = 0, nil
+      for _, s in ipairs(T.voicesof[b.kind]) do
+        local kind = s.by == "" and "From the game" or s.by == "-" and "Generated" or "Recordings"
+        if kind ~= by then by = kind i = i + 1 b.Line(i, nil, nil, nil, kind) end
+        i = i + 1 b.Line(i, s)
+        if table.getn(s) > 1 and b.open[b.kind .. s.name .. s.by] then for nth, x in ipairs(s) do i = i + 1 b.Line(i, s, x, nth) end end
+      end
+      b.list:SetHeight(i * 20 + 18)
+      for j = i + 1, table.getn(b.rows) do b.rows[j]:Hide() end
+    end
+    function b.Open(k) b.kind = k b.list:Show() b.Refresh() end
+    b.no = T.Button(b, "Done", 120, 22, "panel", function() b:Hide() end) b.no:SetPoint("BOTTOM", b, "BOTTOM", -66, 18)
+    b.credits = T.Button(b, "Sound credits", 120, 22, "panel", function() T.Credits() end) b.credits:SetPoint("BOTTOM", b, "BOTTOM", 66, 18)
+    lift(l, 30) l:Hide()
+    b.lift = lift
+  end
+  b:SetParent(T.shown) b:ClearAllPoints() b:SetPoint("CENTER", T.shown, "CENTER", 0, 0)
+  b.lift(b, 20) b.lift(b.no, 24) b.lift(b.credits, 24) b.lift(b.list, 30)
+  for _, r in ipairs(b.kinds) do b.lift(r.pick, 24) b.lift(r.ear, 24) end
+  for _, r in ipairs(b.rows) do b.lift(r, 32) b.lift(r.fold, 34) b.lift(r.check, 34) b.lift(r.ear, 34) end
+  b.list:Hide() b:Show() b.Refresh()
+end
+-- A button in that box that opens a list of T[key .. "s"]; what is picked shows right away, with the text typed so far.
+function T.Pick(b, label, key, x)
+  local p, names = T.Button(b, key == "font" and "" or label, 200, 22, "panel"), T[key .. "s"]
+  -- fonts are written in themselves
+  local function write(c, text, i)
+    if key ~= "font" then return c:SetText(text) end
+    if not c.own then c.own = T.Text(c, "GameFontNormal") c.own:SetPoint("CENTER", c, "CENTER", c == p and -8 or 0, 0) end
+    if not c.own:SetFont(T.fontfiles[i], 13) then c.own:SetFont("Fonts\\FRIZQT__.TTF", 12) end
+    c.own:SetText(text)
+  end
+  p:SetPoint("TOP", b, "TOP", x, -78)
+  local mark = p:CreateTexture(nil, "OVERLAY") mark:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-ScrollDown-Up") mark:SetWidth(20) mark:SetHeight(20) mark:SetPoint("RIGHT", p, "RIGHT", -4, 0)
+  local l = CreateFrame("Frame", nil, b)
+  p.list, p.items = l, {}
+  l:SetWidth(200) l:SetHeight(table.getn(names) * 22 + 16) l:SetPoint("BOTTOM", p, "TOP", 0, 0) l:EnableMouse(true)
+  l:SetBackdrop({bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 16, insets = {left = 4, right = 4, top = 4, bottom = 4}})
+  l:SetBackdropColor(.05, .05, .08, 1)
+  local solid = T.Tex(l, "BORDER", {.05, .05, .08, 1}) solid:SetPoint("TOPLEFT", l, "TOPLEFT", 4, -4) solid:SetPoint("BOTTOMRIGHT", l, "BOTTOMRIGHT", -4, 4)
+  for i, name in ipairs(names) do
+    local n = i - 1
+    p.items[i] = T.Button(l, "", 184, 22, "panel", function()
+      PlaySound("igMainMenuOptionCheckBoxOn") l:Hide()
+      T.look[key] = n
+      T.SetWords(b.edit:GetText())
+      p.Refresh()
+    end)
+    write(p.items[i], name, i)
+    p.items[i]:SetPoint("TOP", l, "TOP", 0, -8 - n * 22)
+  end
+  p:SetScript("OnClick", function()
+    local open = l:IsShown()
+    for _, o in ipairs(b.picks) do o.list:Hide() end
+    if not open then l:Show() end
+  end)
+  p.Refresh = function()
+    write(p, label .. ": " .. names[T.look[key] + 1], T.look[key] + 1)
+    for i, c in ipairs(p.items) do if i == T.look[key] + 1 then c:LockHighlight() else c:UnlockHighlight() end end
+  end
+  l:Hide()
+  return p
+end
+function T.SetWords(s)
+  local l = T.look
+  l.words = string.sub(string.gsub(string.gsub(string.gsub(s or "", "[^ -~]", ""), "%s*/%s*", "\n"), "^%s*(.-)%s*$", "%1"), 1, 24)
+  if l.collar == 0 then l.collar = 1 end
+  if l.tag == 0 then l.tag = 1 end
+  T.off = false
+  T.Changed()
+end
 function T.UseCode(s)
+  if T.codebox and T.codebox.words then T.codebox:Hide() return T.SetWords(s) end
   local l = T.Decode((string.gsub(s or "", "%s", "")))
   if not l then T.codebox.text:SetText("That isn't a tail code.") T.codebox.text:SetTextColor(1, .3, .3) return end
   T.look, T.off = l, false
@@ -277,10 +574,11 @@ function T.UseCode(s)
 end
 -- The two extra buttons, in each layout's own style.
 function T.Extras(p, w, h, kind)
-  local m, c = T.Button(p, "Match my hair", w, h, kind, T.Match), T.Button(p, "Tail code", w, h, kind, T.Code)
-  T.Tip(m, "Match my hair", "Gives this tail the colours of your hair, or of your skin if the tail has no fur.")
+  local m, c, s = T.Button(p, "Match colours", w, h, kind, T.Match), T.Button(p, "Tail code", w, h, kind, function() T.Code() end), T.Button(p, "Match shape", w, h, kind, T.MatchShape)
+  T.Tip(m, "Match colours", "Gives this tail the colours of your hair, or of your skin if the tail has no fur. The shape stays.")
+  T.Tip(s, "Match shape", "Picks the kind of tail and markings that suit your race and class. The colours stay.")
   T.Tip(c, "Tail code", "Copy your tail as a short text, or paste one.")
-  return m, c
+  return m, c, s
 end
 function T.PickColor(key)
   local r, g, b = T.RGB(T.look.color[key])
@@ -315,7 +613,7 @@ end
 function T.Close()
   local f = T.shown
   T.shown, T.dirty = nil, false
-  if T.codebox then T.codebox:Hide() end
+  if T.codebox then T.codebox:Hide() end if T.soundbox then T.soundbox:Hide() end if T.creditsframe then T.creditsframe:Hide() end
   if f then f:Hide() end
   if ColorPickerFrame then ColorPickerFrame:Hide() end
   for w, strata in pairs(T.lifted) do w:SetFrameStrata(strata) T.lifted[w] = nil end
@@ -339,13 +637,14 @@ function T.Face(f, on)   -- each layout has its own character: turn it only when
 end
 function T.SetTab(i)   -- the ears are looked at from the front
   local f = T.shown
-  T.Face(f, i == 2)
+  T.Face(f, i == 2 or i == 3)
   T.tab = i
   if f and f.model then T.Place(f) end
   T.Refresh()
 end
 
 -- ------------------------------------------------------------------------------------------------ pieces
+function T.Show(f, on) if on then f:Show() else f:Hide() end end
 function T.Tex(f, layer, file, w, h, l, r, t, b)
   local x = f:CreateTexture(nil, layer)
   if type(file) == "table" then x:SetTexture(file[1], file[2], file[3], file[4] or 1) else x:SetTexture(file) end
@@ -391,33 +690,62 @@ function T.Arrow(p, d, opt, kind)
   return b
 end
 
+-- A small padlock, the one of the chat windows. Its picture is dark, so a closed one gets gold light on top.
+function T.Padlock(r, opt)
+  local b = CreateFrame("Button", nil, r)
+  b:SetWidth(16) b:SetHeight(20) b:SetPoint("LEFT", r, "LEFT", 0, 0)
+  local file, glow = "Interface\\ChatFrame\\UI-ChatFrame-LockIcon", {}
+  local lock = T.Tex(b, "ARTWORK", file, 16, 16) lock:SetPoint("CENTER", b, "CENTER", 0, 0)
+  for i = 1, 3 do
+    local g = T.Tex(b, "OVERLAY", file, 16, 16) g:SetPoint("CENTER", b, "CENTER", 0, 0)
+    g:SetBlendMode("ADD") g:SetVertexColor(1, .75, .1) glow[i] = g
+  end
+  local light = T.Tex(b, "HIGHLIGHT", {1, .82, .3, .25}) light:SetAllPoints(b)
+  b.Refresh = function()
+    local on = T.locks[opt[1] .. opt[2]]
+    lock:SetAlpha(on and 1 or .5)
+    for _, g in ipairs(glow) do if on then g:Show() else g:Hide() end end
+  end
+  b:SetScript("OnClick", function() PlaySound("igMainMenuOptionCheckBoxOn") T.Lock(opt) end)
+  T.Tip(b, "Lock", "Randomize and the match buttons leave a locked line as it is.")
+  return b
+end
+
 -- One option. st: w, h, arrows ("glue", "book", "flat"), font, box = function(row) draws behind the label,
 -- side = label left and value right of the middle, slider = real sliders.
 function T.Row(p, opt, st)
   local r = CreateFrame("Frame", nil, p)
   r:SetWidth(st.w) r:SetHeight(st.h)
   local kind, key = opt[1], opt[2]
+  local lock, x = not opt.tab and T.Padlock(r, opt), opt.tab and 0 or 16
   local prev, next = T.Arrow(r, -1, opt, st.arrows), T.Arrow(r, 1, opt, st.arrows)
   next:SetPoint("RIGHT", r, "RIGHT", 0, 0)
-  if st.together then prev:SetPoint("RIGHT", next, "LEFT", 3, 0) else prev:SetPoint("LEFT", r, "LEFT", st.side and st.labelw or 0, 0) end
+  if st.together then prev:SetPoint("RIGHT", next, "LEFT", 3, 0) else prev:SetPoint("LEFT", r, "LEFT", st.side and st.labelw or x, 0) end
   local mid = CreateFrame("Button", nil, r)
-  if st.together then mid:SetPoint("LEFT", r, "LEFT", 0, 0) mid:SetPoint("RIGHT", prev, "LEFT", 0, 0) else mid:SetPoint("LEFT", prev, "RIGHT", 2, 0) mid:SetPoint("RIGHT", next, "LEFT", -2, 0) end
+  if st.together then mid:SetPoint("LEFT", r, "LEFT", x, 0) mid:SetPoint("RIGHT", prev, "LEFT", 0, 0) else mid:SetPoint("LEFT", prev, "RIGHT", 2, 0) mid:SetPoint("RIGHT", next, "LEFT", -2, 0) end
   mid:SetHeight(st.h - 4)
   if st.box then st.box(mid) end
   local label = T.Text(r, st.font)
-  if st.side then label:SetPoint("LEFT", r, "LEFT", 4, 0) label:SetText(opt[3]) end
+  if st.side then label:SetPoint("LEFT", r, "LEFT", 4 + x, 0) label:SetText(opt[3]) end
   local value = T.Text(mid, st.valuefont or st.font)
   value:SetPoint("CENTER", mid, "CENTER", 0, st.dy or 0)
   if kind == "color" then
     local edge = T.Tex(mid, "ARTWORK", {0, 0, 0, 1})
     local sw = T.Tex(mid, "OVERLAY", {1, 1, 1, 1}, st.side and 60 or 14, 14)
-    if st.side then sw:SetPoint("CENTER", mid, "CENTER", 0, 0) else sw:SetPoint("RIGHT", mid, "RIGHT", -10, st.dy or 0) value:SetPoint("CENTER", mid, "CENTER", -8, st.dy or 0) end
+    if st.side then sw:SetPoint("CENTER", mid, "CENTER", 0, 0) else sw:SetPoint("RIGHT", mid, "RIGHT", -(st.swatch or 10), st.dy or 0) end
     edge:SetPoint("TOPLEFT", sw, "TOPLEFT", -1, 1) edge:SetPoint("BOTTOMRIGHT", sw, "BOTTOMRIGHT", 1, -1)
     mid:SetScript("OnClick", function() T.PickColor(key) end)
     r.Refresh = function() sw:SetTexture(T.RGB(T.look.color[key])) if not st.side then value:SetText(opt[3]) end end
   elseif kind == "choice" then
     mid:SetScript("OnClick", function() T.Step(opt, 1) end)
     r.Refresh = function() local n = T[key .. "s"][T.look[key] + 1] value:SetText(st.side and n or opt[3] .. ": " .. n) end
+  elseif kind == "text" then
+    prev:Hide() next:Hide()
+    mid:SetScript("OnClick", function() T.Step(opt, 1) end)
+    r.Refresh = function()
+      if key == "sounds" then local c = T.SoundCode(T.look.sounds) ~= "" and "your choice" or "standard" return value:SetText(st.side and c or opt[3] .. ": " .. c) end
+      local n = T.look.words == "" and "(your name)" or string.gsub(T.look.words, "\n", " / ") value:SetText(st.side and n or opt[3] .. ": " .. n)
+    end
   elseif st.slider then
     prev:Hide() next:Hide()
     local s = CreateFrame("Slider", nil, r)
@@ -441,18 +769,19 @@ function T.Row(p, opt, st)
     r.Refresh = function() local n = opt[5](T.look.slide[key]) value:SetText(st.side and n or opt[3] .. ": " .. n) end
   end
   T.Tip(mid, opt[3], opt[4])
+  if lock then local fill = r.Refresh r.Refresh = function() fill() lock.Refresh() end end
   return r
 end
 
 -- The tabs and the options of all of them; place(frame, i) puts something in line i, 0 being the tabs.
 function T.Rows(f, p, st, kind, place)
-  local bar, n = CreateFrame("Frame", nil, p), {0, 0, 0}
+  local bar, n = CreateFrame("Frame", nil, p), {0, 0, 0, 0}
   bar:SetWidth(st.w) bar:SetHeight(24) place(bar, 0)
   f.tabs = {}
-  for i = 1, 3 do
+  for i = 1, 4 do
     local t = i
-    f.tabs[i] = T.Button(bar, T.tabs[i], st.w / 3 - 2, 24, kind, function() PlaySound("igMainMenuOptionCheckBoxOn") T.SetTab(t) end)
-    f.tabs[i]:SetPoint("LEFT", bar, "LEFT", (i - 1) * st.w / 3 + 1, 0)
+    f.tabs[i] = T.Button(bar, T.tabs[i], st.w / 4 - 2, 24, kind, function() PlaySound("igMainMenuOptionCheckBoxOn") T.SetTab(t) end)
+    f.tabs[i]:SetPoint("LEFT", bar, "LEFT", (i - 1) * st.w / 4 + 1, 0)
   end
   for i = 1, table.getn(T.options) do
     local r, t = T.Row(p, T.options[i], st), T.options[i].tab or 1
@@ -503,10 +832,44 @@ function T.Button(p, text, w, h, kind, click)
 end
 
 -- Zooming goes to the middle of the body, and to the head while the ears are chosen
-T.heads = {Gnome = .15, Goblin = .2, Dwarf = .3, NightElf = .65, Troll = .6}
-function T.Place(f)
+-- Opening angles of the cameras the character models bring along, male and female.
+T.cams = {Human = {0.98, 1.07}, Orc = {0.92, 0.98}, Dwarf = {0.99, 1.06}, NightElf = {0.87, 0.83}, Scourge = {0.96, 0.95}, Tauren = {0.88, 0.98}, Gnome = {0.80, 0.84}, Troll = {0.80, 0.96}, Goblin = {0.97, 0.97}, BloodElf = {0.87, 0.95}}
+T.cams.HighElf = T.cams.BloodElf
+-- The backdrops: opening angle, and how steeply their camera looks down on the spot where the character stands.
+T.spots = {Human = {1.4, .294}, Dwarf = {1.13, .165}, Gnome = {1.13, .165}, NightElf = {1.05, .254}, Orc = {1.13, .241}, Troll = {1.13, .241}, Tauren = {1.13, .238}, Scourge = {1.13, .249}, Goblin = {1.53, .245}, BloodElf = {1.3, .268}, HighElf = {1.3, .268}}
+-- Puts the feet on that spot: looks where they are on the screen and corrects the height, a few times after the screen opens.
+function T.Stand(f)
   local _, race = UnitRace("player")
-  f.model:SetPosition(f.zoom, 0, (f.modelz or 0) - (T.tab == 2 and math.max(0, f.zoom) * (T.heads[race] or .5) or 0))
+  local x, up, far = OwOTailFeet(f.model)
+  if not up or math.abs(far) < .1 then return end
+  local spot, cam = T.spots[race] or T.spots.Human, (T.cams[race] or T.cams.Human)[UnitSex("player") == 3 and 2 or 1]
+  local h, w, top, bottom, width = f:GetHeight(), f:GetWidth(), f.stage[1], f.stage[2], f.stage[3]
+  local inner = h - top - bottom
+  local function open(angle, aspect) return 2 * math.tan(angle / math.sqrt(1 + aspect * aspect) / 2) end
+  local ground = (.5 + spot[2] / open(spot[1], w / h)) * h
+  local miss = (.5 - (ground - top) / inner) * open(cam, width / inner) * math.abs(far) - up
+  f.modelz = math.max(-1.5, math.min(1, (f.modelz or 0) + miss * .5))
+  f.settle = math.abs(miss) > .003 and f.settle - 1 or 0
+  T.Place(f)
+end
+T.near = {[2] = {"head", 9, 0}, [3] = {"neck", 11, 1.3}}      -- Ears and Collar: what to look at, how many times its half width fits the frame, and how far above it to look
+function T.Focus(f, dt)      -- glides there and stays with it while the character moves
+  local n, m = T.near[T.tab], f.model
+  if not n then if f.at then f.at = nil T.Place(f) end return end
+  local x, up, far, r = OwOTailFeet(m, n[1])
+  if not x or far < .02 then return end
+  if not f.at or f.at.tab ~= T.tab then f.at = {x = f.at and f.at.x or f.zoom, y = f.at and f.at.y or 0, z = f.at and f.at.z or f.modelz or 0, near = 1, tab = T.tab} end
+  local _, race = UnitRace("player")
+  local cam, aspect = (T.cams[race] or T.cams.Human)[UnitSex("player") == 3 and 2 or 1], m:GetWidth() / m:GetHeight()
+  local want = n[2] * f.at.near * r / math.min(1, aspect) / (2 * math.tan(cam / math.sqrt(1 + aspect * aspect) / 2))
+  local k, a = 1 - math.exp(-math.min(dt, .1) * 7), f.at
+  a.x = math.max(-3, math.min(8, a.x + (far - want) * k)) a.y = math.max(-3, math.min(3, a.y - x * k)) a.z = math.max(-5, math.min(3, a.z - (up + n[3] * r) * k))
+  m:SetPosition(a.x, a.y, a.z)
+end
+function T.Place(f)
+  if f.at then return f.model:SetPosition(f.at.x, f.at.y, f.at.z) end
+  local _, race = UnitRace("player")
+  f.model:SetPosition(f.zoom, 0, f.modelz or 0)
 end
 
 -- The character, turned by dragging, zoomed with the wheel. drag: the frame that takes the mouse.
@@ -516,11 +879,16 @@ function T.Preview(f, drag)
   drag:EnableMouse(true) drag:EnableMouseWheel(true)
   drag:SetScript("OnMouseDown", function() f.turn = GetCursorPosition() end)
   drag:SetScript("OnMouseUp", function() f.turn = nil end)
-  drag:SetScript("OnMouseWheel", function() f.zoom = math.max(-1, math.min(2.5, f.zoom + arg1 * .2)) T.Place(f) end)
+  drag:SetScript("OnMouseWheel", function()
+    if f.at then f.at.near = math.max(.45, math.min(4, f.at.near * (1 - arg1 * .12))) return end
+    f.zoom = math.max(-1, math.min(2.5, f.zoom + arg1 * .2)) T.Place(f) end)
   m:SetScript("OnUpdate", function()
     if f.turn then local x = GetCursorPosition() f.facing = f.facing + (x - f.turn) * .01 f.turn = x end
     if f.spin then f.facing = f.facing + f.spin * arg1 end
     m:SetFacing(f.facing)
+    if f.stage and f.zoom ~= f.base then f.base, f.settle = f.base or f.zoom, f.base and 0 or 40 end
+    if f.stage and f.settle > 0 and not f.at then T.Stand(f) end
+    T.Focus(f, arg1)
     if f.poseIn then
       f.poseIn = f.poseIn - arg1
       if f.poseIn <= 0 then f.poseIn = nil T.Place(f) end
@@ -626,36 +994,42 @@ T.build.classic = function()
   T.Scene(f)
   local stage = CreateFrame("Frame", nil, f) stage:SetAllPoints(f) T.Above(stage, f, 3)
   local m = T.Preview(f, stage)
-  m:SetPoint("TOP", f, "TOP", 0, -40) m:SetPoint("BOTTOM", f, "BOTTOM", 0, 60) m:SetWidth(700) T.Above(m, f, 2)
+  m:SetPoint("TOP", f, "TOP", 0, -40) m:SetPoint("BOTTOM", f, "BOTTOM", 0, -30) m:SetWidth(790) T.Above(m, f, 2) f.zoom, f.stage = -.4, {40, -30, 790}
   local logo = T.Text(stage, "GameFontNormalHuge", "Choose your tail") logo:SetPoint("TOP", f, "TOP", 0, -26)
 
   local p = CreateFrame("Frame", nil, stage)
   p:SetWidth(268) p:SetHeight(716) p:SetPoint("TOPLEFT", f, "TOPLEFT", 20, -20)
   p:EnableMouse(true)
-  local bg = T.Tex(p, "BACKGROUND", "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Background")
-  bg:SetPoint("TOPLEFT", p, "TOPLEFT", 6, -4) bg:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -6, 6) bg:SetVertexColor(.09, .09, .19)
-  local border = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-OuterBorder"
-  local e1 = T.Tex(p, "BORDER", border, 268, 240, 0, .875, 0, .9375) e1:SetPoint("BOTTOM", p, "BOTTOM")
-  local e2 = T.Tex(p, "BORDER", border, 268, 238, 0, .875, 0, .9) e2:SetPoint("BOTTOM", e1, "TOP")
-  local e3 = T.Tex(p, "BORDER", border, 268, 238, 0, .875, .9375, 0) e3:SetPoint("BOTTOM", e2, "TOP")
+  p:SetBackdrop(PANEL) p:SetBackdropColor(.05, .05, .08, .95) p:SetBackdropBorderColor(.5, .5, .5)      -- the same border as the boxes on the right: tiled, so it has no seams
+  local bg = T.Tex(p, "BORDER", "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Background")
+  bg:SetPoint("TOPLEFT", p, "TOPLEFT", 9, -7) bg:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -7, 9) bg:SetVertexColor(.09, .09, .19)
   local ban = "Interface\\Glues\\CharacterCreate\\UI-CharacterCreate-Banners"
   local groups = {"Cats", "Dogs", "Critters", "Others"}
   for g = 1, 4 do
     local red = math.mod(g, 2) == 0
-    local b = T.Tex(p, "ARTWORK", ban, 62, 308, red and 144 / 256 or 52 / 256, red and 210 / 256 or 116 / 256, 0, 308 / 512)
-    b:SetPoint("TOPLEFT", p, "TOPLEFT", 10 + (g - 1) * 62, -30)
+    -- the banner's slots are cut apart and put together again, one for each icon
+    local function piece(y, h, from, to)
+      local b = T.Tex(p, "ARTWORK", ban, 62, h, (red and 144 or 52) / 256, (red and 210 or 116) / 256, from / 512, to / 512)
+      b:SetPoint("TOPLEFT", p, "TOPLEFT", 10 + (g - 1) * 62, -34 - y)
+      return b
+    end
+    local b = piece(0, 5, 0, 5)
     local t = T.Text(p, "GameFontNormal", groups[g]) t:SetPoint("BOTTOM", b, "TOP", 0, 4)
-    local n = 0
+    local n, all = 0, 0
+    for i = 1, table.getn(OwOTailsPresets) do if OwOTailsPresets[i].group == groups[g] then all = all + 1 end end
+    local step = math.min(45, 270 / all)      -- six fit; more get smaller
     for i = 1, table.getn(OwOTailsPresets) do
       if OwOTailsPresets[i].group == groups[g] then
-        local ic = T.Icon(f, p, i, 42)
-        ic:SetPoint("CENTER", b, "TOP", 0, -31 - n * 45)
+        local ic = T.Icon(f, p, i, step - 3)
+        local from = 5 + math.mod(n, 5) * 52
+        ic:SetPoint("CENTER", piece(5 + n * step, step, from, from + 52), "CENTER", 0, 0)
         n = n + 1
       end
     end
+    piece(5 + n * step, 43, 265, 308)
   end
   local lf = "Interface\\Glues\\CharacterCreate\\CharacterCreate-LabelFrame"
-  local st = {w = 236, h = 28, arrows = "glue", font = "GameFontHighlightSmall", together = true, dy = 1, box = function(b)
+  local st = {w = 236, h = 28, arrows = "glue", font = "GameFontHighlightSmall", together = true, dy = -.5, swatch = 17, box = function(b)
     local l = T.Tex(b, "BACKGROUND", lf, 25, 58, 0, .1953125, 0, 1) l:SetPoint("LEFT", b, "LEFT", -12, -2)
     local r = T.Tex(b, "BACKGROUND", lf, 25, 58, .8046875, 1, 0, 1) r:SetPoint("RIGHT", b, "RIGHT", 10, -2)
     local c = T.Tex(b, "BACKGROUND", lf, 5, 58, .1953125, .8046875, 0, 1) c:SetPoint("LEFT", l, "RIGHT") c:SetPoint("RIGHT", r, "LEFT")
@@ -681,7 +1055,7 @@ T.build.classic = function()
   local back = T.Button(stage, "Back", 130, 34, "glue", T.Close) back:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -50, 20)
   local ok = T.Button(stage, "Accept", 170, 40, "glue", T.Accept) ok:SetPoint("BOTTOM", back, "TOP", 0, 4)
   local none = T.Button(stage, "No tail", 130, 34, "glue", function() T.off = true T.Changed() end) none:SetPoint("BOTTOM", ok, "TOP", 0, 4)
-  local mt, cd = T.Extras(stage, 150, 34, "glue") mt:SetPoint("BOTTOM", none, "TOP", 0, 4) cd:SetPoint("BOTTOM", mt, "TOP", 0, 0)
+  local mt, cd, ms = T.Extras(stage, 150, 34, "glue") mt:SetPoint("BOTTOM", none, "TOP", 0, 4) ms:SetPoint("BOTTOM", mt, "TOP", 0, 0) cd:SetPoint("BOTTOM", ms, "TOP", 0, 0)
   return f
 end
 
@@ -691,7 +1065,7 @@ T.build.modern = function()
   local shade = T.Tex(f, "BORDER", {1, 1, 1, 1}) shade:SetAllPoints(f) shade:SetGradientAlpha("VERTICAL", .03, .03, .05, 1, .13, .15, .2, 1)
   local stage = CreateFrame("Frame", nil, f) stage:SetAllPoints(f) T.Above(stage, f, 3)
   local m = T.Preview(f, stage)
-  m:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -50) m:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -380, 70) f.zoom = -.5 T.Above(m, f, 2)
+  m:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -50) m:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -380, 70) f.zoom = -.75 T.Above(m, f, 2)
   local p = CreateFrame("Frame", nil, stage)
   p:SetWidth(380) p:SetPoint("TOPRIGHT", f, "TOPRIGHT") p:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT") p:EnableMouse(true)
   local bg = T.Tex(p, "BACKGROUND", {.05, .045, .04, .92}) bg:SetAllPoints(p)
@@ -699,7 +1073,7 @@ T.build.modern = function()
   f.title = T.Text(p, "GameFontNormalHuge") f.title:SetPoint("TOPLEFT", p, "TOPLEFT", 24, -22)
   f.text = T.Text(p, "GameFontHighlightSmall") f.text:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -6) f.text:SetWidth(336) f.text:SetHeight(26) f.text:SetJustifyH("LEFT") f.text:SetJustifyV("TOP")
   for i = 1, table.getn(OwOTailsPresets) do
-    T.Icon(f, p, i, 38):SetPoint("TOPLEFT", p, "TOPLEFT", 24 + math.mod(i - 1, 8) * 42.5, -88 - math.floor((i - 1) / 8) * 46)
+    T.Icon(f, p, i, 34):SetPoint("TOPLEFT", p, "TOPLEFT", 24 + math.mod(i - 1, 9) * 37.8, -88 - math.floor((i - 1) / 9) * 44)
   end
   local function rule(y) local t = T.Tex(p, "ARTWORK", {.75, .6, .3, .35}, 336, 1) t:SetPoint("TOPLEFT", p, "TOPLEFT", 24, y) end
   local st = {w = 336, h = 27, arrows = "flat", font = "GameFontNormal", valuefont = "GameFontHighlight", side = true, labelw = 116,
@@ -713,7 +1087,7 @@ T.build.modern = function()
   rule(-273)
   T.Button(p, "Randomize", 164, 24, "flat", T.Random):SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 60)
   T.Button(p, "No tail", 164, 24, "flat", function() T.off = true T.Changed() end):SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 60)
-  local mt, cd = T.Extras(p, 164, 24, "flat") mt:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 88) cd:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 88)
+  local mt, cd, ms = T.Extras(p, 164, 24, "flat") mt:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 88) ms:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 88) cd:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 116)
   T.Button(p, "Cancel", 164, 34, "flat", T.Close):SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 22)
   T.Button(p, "Accept", 164, 34, "flat", T.Accept):SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 22)
   T.PoseBar(f, stage, 200, 28, "flat"):SetPoint("BOTTOM", f, "BOTTOM", -190, 26)
@@ -727,7 +1101,7 @@ T.build.barber = function()
   T.Scene(f)
   local stage = CreateFrame("Frame", nil, f) stage:SetAllPoints(f) T.Above(stage, f, 3)
   local m = T.Preview(f, stage)
-  m:SetPoint("TOP", f, "TOP", 0, -150) m:SetPoint("BOTTOM", f, "BOTTOM", 0, 50) m:SetWidth(700) T.Above(m, f, 2) f.zoom, f.modelz = -.7, -.12   -- the head and ears stay under the banner
+  m:SetPoint("TOP", f, "TOP", 0, -150) m:SetPoint("BOTTOM", f, "BOTTOM", 0, -30) m:SetWidth(790) T.Above(m, f, 2) f.zoom, f.stage = -.9, {150, -30, 790}   -- the head and ears stay under the banner
   local art, bart = "Interface\\Barbershop\\UI-Barbershop", "Interface\\Barbershop\\UI-Barbershop-Banner"
   local ban = CreateFrame("Frame", nil, stage) ban:SetWidth(381) ban:SetHeight(210) ban:SetPoint("TOP", f, "TOP", 2, 5)
   T.Tex(ban, "BACKGROUND", bart, nil, nil, 0, .744, 0, .82):SetAllPoints(ban)
@@ -751,9 +1125,9 @@ T.build.barber = function()
   T.Button(p, "Exit", 86, 24, "panel", T.Close):SetPoint("BOTTOM", p, "BOTTOM", 46, 78)
   local q = board(330, 480) q:SetPoint("LEFT", f, "LEFT", 40, -20)
   for i = 1, table.getn(OwOTailsPresets) do
-    T.Icon(f, q, i, 37):SetPoint("TOPLEFT", q, "TOPLEFT", 65 + math.mod(i - 1, 5) * 41, -78 - math.floor((i - 1) / 5) * 45)
+    T.Icon(f, q, i, 31):SetPoint("TOPLEFT", q, "TOPLEFT", 65 + math.mod(i - 1, 6) * 34, -78 - math.floor((i - 1) / 6) * 36)
   end
-  local mt, cd = T.Extras(q, 102, 24, "panel") mt:SetPoint("BOTTOM", q, "BOTTOM", -53, 148) cd:SetPoint("BOTTOM", q, "BOTTOM", 53, 148)
+  local mt, cd, ms = T.Extras(q, 102, 24, "panel") mt:SetPoint("BOTTOM", q, "BOTTOM", -53, 148) ms:SetPoint("BOTTOM", q, "BOTTOM", 53, 148) cd:SetPoint("BOTTOM", q, "BOTTOM", 0, 174)
   f.text = q:CreateFontString(nil, "OVERLAY") f.text:SetFont("Fonts\\FRIZQT__.TTF", 11) f.text:SetTextColor(.16, .09, .02)
   f.text:SetWidth(196) f.text:SetPoint("BOTTOM", q, "BOTTOM", 0, 78) f.text:SetHeight(64)
   T.PoseBar(f, stage, 200, 24, "panel"):SetPoint("BOTTOM", f, "BOTTOM", 0, 18)
@@ -778,7 +1152,7 @@ T.build.window = function()
   local m = T.Preview(f, v) m:SetPoint("TOPLEFT", v, "TOPLEFT", 5, -5) m:SetPoint("BOTTOMRIGHT", v, "BOTTOMRIGHT", -5, 5) T.Above(m, v, 1)
   T.PoseBar(f, f, 200, 22, "panel"):SetPoint("TOP", v, "BOTTOM", 0, -4)
   for i = 1, table.getn(OwOTailsPresets) do
-    T.Icon(f, f, i, 25):SetPoint("TOPLEFT", v, "BOTTOMLEFT", math.mod(i - 1, 12) * 26.8, -32 - math.floor((i - 1) / 12) * 30)
+    T.Icon(f, f, i, 23):SetPoint("TOPLEFT", v, "BOTTOMLEFT", math.mod(i - 1, 13) * 24.7, -32 - math.floor((i - 1) / 13) * 30)
   end
   f.title = T.Text(f, "GameFontNormalLarge") f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 360, -38)
   f.text = T.Text(f, "GameFontHighlightSmall") f.text:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -4) f.text:SetWidth(330) f.text:SetHeight(26) f.text:SetJustifyH("LEFT") f.text:SetJustifyV("TOP")
@@ -790,7 +1164,7 @@ T.build.window = function()
   T.StyleBar(f, 82, 22, "panel", 2):SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 20, 20)
   T.Button(f, "Randomize", 82, 22, "panel", T.Random):SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -188, 52)
   T.Button(f, "No tail", 82, 22, "panel", function() T.off = true T.Changed() end):SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -104, 52)
-  local mt, cd = T.Extras(f, 100, 22, "panel") mt:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 20, 52) cd:SetPoint("LEFT", mt, "RIGHT", 4, 0)
+  local mt, cd, ms = T.Extras(f, 100, 22, "panel") mt:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 20, 52) ms:SetPoint("LEFT", mt, "RIGHT", 4, 0) cd:SetPoint("LEFT", ms, "RIGHT", 4, 0)
   T.Button(f, "Accept", 82, 22, "panel", T.Accept):SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -104, 20)
   T.Button(f, "Cancel", 82, 22, "panel", T.Close):SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 20)
   return f
@@ -808,19 +1182,25 @@ function T.Open(style)
     T.off = code == "0"
     T.look.own = saved and 1 or 0
   end
-  if T.codebox then T.codebox:Hide() end
+  if T.codebox then T.codebox:Hide() end if T.soundbox then T.soundbox:Hide() end if T.creditsframe then T.creditsframe:Hide() end
   T.shown = nil          -- switching layouts keeps the edits
   if old then old:Hide() end
   if not T.frames[style] then T.frames[style] = T.build[style]() end
   OwOTailSave("style", style)
   T.shown = T.frames[style]
   T.shown:Show()
-  T.Face(T.shown, T.tab == 2)
+  T.Face(T.shown, T.tab == 2 or T.tab == 3)
   T.SetPose(T.pose)
 end
 
 SLASH_OWOWAG1 = "/wag"
 SlashCmdList["OWOWAG"] = function() OwOTailWag("player", "wag", 5, 1) if T.sync then T.sync.Wag() end end
+-- The game has /purr, /bark and /pat. These say what they do as a custom emote, which every OwO Tails nearby hears (sync.lua).
+SLASH_OWOPET1, SLASH_OWOMEOW1, SLASH_OWOPANT1, SLASH_OWOHOWL1, SLASH_OWOHOWL2 = "/pet", "/meow", "/pant", "/howl", "/awoo"
+SlashCmdList["OWOHOWL"] = function() SendChatMessage("howls.", "EMOTE") end
+SlashCmdList["OWOPET"] = function() DoEmote("PAT") end
+SlashCmdList["OWOMEOW"] = function() SendChatMessage("meows.", "EMOTE") end
+SlashCmdList["OWOPANT"] = function() SendChatMessage("pants happily.", "EMOTE") end
 -- The secret word itself is not in here, only what it adds up to.
 function T.IsSecret(m)
   local a, b = 7, 11
@@ -843,6 +1223,9 @@ SlashCmdList["OWOTAILS"] = function(m)
   m = string.lower(m or "")
   if m == "test" and OwOTailTest then return OwOTailTest.Open() end
   if m == "guild" and T.sync then return T.sync.List() end
+  if m == "news" and T.News then return T.News() end
+  if m == "version" then return DEFAULT_CHAT_FRAME:AddMessage("OwO Tails " .. T.version .. ", build " .. OwOTailBuild(), .82, .55, .9) end
+  if m == "credits" then return T.Credits() end
   if T.IsSecret(m) then return T.Unlock() end
   if T.shown and m == "" then T.Close() else T.Open(m) end
 end

@@ -4,7 +4,7 @@ local T = OwOTails
 
 -- ------------------------------------------------------------------------------------------------ settings
 -- key = {default, lowest, highest}; the last two only for sliders
-T.view = {show = {1}, others = {1}, move = {1}, inraid = {1}, hd = {0}, wag = {1}, autos = {1}, most = {15, 1, 40}, range = {40, 10, 100}, moverange = {40, 10, 60}, minimap = {1}, sheet = {1}, angle = {232, 0, 360}}
+T.view = {show = {1}, others = {1}, move = {1}, inraid = {1}, hd = {0}, wag = {1}, autos = {1}, bell = {1}, bells = {0}, news = {1}, voices = {1}, paw = {1, 0, 2}, pawicon = {1, 1, 3}, most = {15, 1, 40}, range = {40, 10, 100}, moverange = {40, 10, 60}, minimap = {1}, sheet = {1}, angle = {232, 0, 360}}
 function T.Get(key)
   local d, v = T.view[key], tonumber(OwOTailLoad("view." .. key) or "")
   if not v then return d[1] end
@@ -18,8 +18,10 @@ end
 function T.Apply()
   local others = T.Get("others")
   if T.Get("inraid") == 0 and GetNumRaidMembers() > 0 then others = 0 end
-  OwOTailView(T.Get("show"), others, T.Get("most"), T.Get("range"), T.Get("moverange"), T.Get("hd"), T.Get("wag"), T.Get("autos"))
+  OwOTailView(T.Get("show"), others, T.Get("most"), T.Get("range"), T.Get("moverange"), T.Get("hd"), T.Get("wag"), T.Get("autos"), T.Get("bell"), T.Get("bells"), T.Get("voices"))
   OwOTailPhysics(T.Get("move"))
+  T.paw, T.pawicon = T.Get("paw"), T.Get("pawicon")
+  if T.pawlook then T.pawlook:SetTexture("Interface\\AddOns\\OwOTails\\icons\\Paw" .. T.pawicon) end
   T.PlaceMinimap()
   if T.Get("sheet") == 1 then T.sheet:Show() else T.sheet:Hide() end
 end
@@ -85,7 +87,7 @@ end
 -- setters names of global functions. Search, Defaults and Cancel then work by themselves.
 if GameOptions then
   local page = {name = "OwO Tails", options = {}}
-  local function add(kind, key, label, desc, depends, unit)
+  local function add(kind, key, label, desc, depends, unit, choices)
     local id, d = "OWOTAILS_" .. string.upper(key), T.view[key]
     local function name() setglobal(id, unit and string.format("%s: %d%s", label, T.Get(key), unit) or label) end
     name()
@@ -99,17 +101,33 @@ if GameOptions then
         if r and r.option and r.option.name == id then r.label:SetText(getglobal(id)) end
       end
     end)
-    table.insert(page.options, {name = id, desc = desc, type = kind, getter = "OwOTailsGet_" .. key, setter = "OwOTailsSet_" .. key,
+    if choices then
+      setglobal("OwOTails" .. key .. "Dropdown_Init", function()
+        local drop, info = getglobal(UIDROPDOWNMENU_INIT_MENU), {}
+        for i, text in ipairs(choices) do
+          info = {text = text, value = d[2] + i - 1, func = OptionsFrameDropdown_OnValueChanged}
+          if T.Get(key) == info.value then info.checked = 1 end
+          UIDropDownMenu_AddButton(info)
+        end
+        UIDropDownMenu_SetSelectedValue(drop, T.Get(key)) UIDropDownMenu_SetText(choices[T.Get(key) - d[2] + 1], drop)
+        if key == "pawicon" and not T.pawlook then T.pawlook = T.Tex(drop:GetParent(), "ARTWORK", "Interface\\AddOns\\OwOTails\\icons\\Paw" .. T.Get(key), 26, 26) T.pawlook:SetPoint("RIGHT", drop:GetParent(), "RIGHT", -134, 0) end
+      end)
+    end
+    table.insert(page.options, {name = id, desc = desc, type = kind, identifier = choices and "OwOTails" .. key, getter = "OwOTailsGet_" .. key, setter = "OwOTailsSet_" .. key,
       defaultValue = tostring(d[1]), minval = d[2], maxval = d[3], step = unit and 1 or nil, numberLabels = unit and true or nil,
       dependency = depends and {"OwOTailsGet_" .. depends .. "()", "1"} or nil})
   end
-  OwOTailsCustomize = function()
-    HideUIPanel(OptionsFrame)   -- its OnHide brings the game menu back
-    HideUIPanel(GameMenuFrame)
-    T.Open()
+  local function button(func, name, text, go)
+    setglobal(name, text)
+    setglobal(func, function()      -- Defaults calls this too, for every entry of the page: only a click on the button itself counts
+      if not (this and this.GetText and this:GetText() == text) then return end
+      HideUIPanel(OptionsFrame)   -- its OnHide brings the game menu back
+      HideUIPanel(GameMenuFrame)
+      go()
+    end)
+    table.insert(page.options, {name = name, type = "button", func = func})
   end
-  OWOTAILS_CUSTOMIZE = "Customize your tail"
-  table.insert(page.options, {name = "OWOTAILS_CUSTOMIZE", type = "button", func = "OwOTailsCustomize"})
+  button("OwOTailsCustomize", "OWOTAILS_CUSTOMIZE", "Customize your tail", function() T.Open() end)
   add("checkbutton", "show", "Show tails", "Show tails on characters in the world. Turn this off if you need every frame per second.")
   add("checkbutton", "others", "Show other players' tails", "Off shows only your own tail.", "show")
   add("checkbutton", "inraid", "Show them in raids", "Off hides other players' tails while you are in a raid group.", "show")
@@ -120,8 +138,16 @@ if GameOptions then
   add("slider", "moverange", "Physics distance", "Tails further from the camera only sway. Lower is faster.", "move", " yards")
   add("checkbutton", "autos", "Automatic tails", "Everybody in the OwO guild has a tail, also those who don't have OwO Tails. Off shows only the tails people chose themselves.", "others")
   add("checkbutton", "wag", "Tails wag", "Tails wag now and then, and react to emotes. Off keeps everybody's tail calm for you.", "show")
+  add("checkbutton", "bell", "My bell jingles", "The bell on your collar makes a sound when it swings.", "show")
+  add("checkbutton", "bells", "Other bells jingle", "Hear the bells of other players near you, too.", "others")
+  add("checkbutton", "voices", "Hear voices", "Hear characters near you purr, meow, bark, pant and howl, by emote or when they type it in say, yell or guild chat. What your own character does is on the Habits tab of the tail screen.")
+  add("dropdown", "paw", "Paw over OwO Tails users", "Shows a paw when your mouse is over somebody in the guild who has OwO Tails too: as the cursor, or on their tooltip. The cursors for attacking, casting and looting stay as they are.", nil, nil, {"Off", "Cursor", "Tooltip"})
+  add("dropdown", "pawicon", "Paw", "Which paw that is.", nil, nil, {"Furry paw", "Paw print", "Gold paw"})
   add("checkbutton", "minimap", "Minimap button", "Show the tail button on the minimap. /tails always works.")
   add("checkbutton", "sheet", "Character sheet button", "Show the tail button on your character sheet.")
+  add("checkbutton", "news", "Update notices", "Show what's new after an update, and tell you when somebody in the guild has a newer version.")
+  button("OwOTailsShowNews", "OWOTAILS_SHOWNEWS", "What's new", function() T.News() end)
+  button("OwOTailsShowCredits", "OWOTAILS_SHOWCREDITS", "Sound credits", function() if T.creditsframe then T.creditsframe:Hide() end T.Credits() end)
   T.page = page
   table.insert(GameOptions, page)
   if OptionsFrame_UpdateCategories then OptionsFrame_UpdateCategories() end

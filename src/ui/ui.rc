@@ -2,6 +2,7 @@ PRESETS_LUA RCDATA "presets.lua"
 MENU_LUA RCDATA "menu.lua"
 OPTIONS_LUA RCDATA "options.lua"
 SYNC_LUA RCDATA "sync.lua"
+NEWS_LUA RCDATA "news.lua"
 #ifdef OWO_DEV
 TESTER_LUA RCDATA "../../dev/tester.lua"
 #endif
