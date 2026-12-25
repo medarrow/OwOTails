@@ -93,7 +93,7 @@ member, so you see it right away the next time, also for members who are not run
 `/wag` is sent the same way. Nothing else is sent,
 and nobody outside your guild gets it. Automatic tails are not sent at all: every client works them out by itself.
 
-**No tail, please:** press **No tail** and Accept. Members without the mod can have `[notail]` in their public guild note.
+**No tail, please:** press **No tail** and Accept. Ears and a collar stay if you chose them, so you can have ears without a tail. Members without the mod can have `[notail]` in their public guild note.
 
 If something goes wrong, add this to `OwOTails.ini` next to `WoW.exe`, restart, and look in `OwOTails.log`:
 

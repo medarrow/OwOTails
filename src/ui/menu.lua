@@ -307,8 +307,21 @@ SlashCmdList["OWOWORGEN"] = function(m)
 end
 
 -- ------------------------------------------------------------------------------------------------ editing
+-- No tail is a look with the tail switched off (when = 2), so ears and collar stay. Without those there is nothing to show at all: "0".
+function T.Off() return T.look.when == 2 and T.look.ear == 0 and T.look.collar == 0 end
+function T.NoTail(f, p, w, h, kind)
+  local b = T.Button(p, "No tail", w, h, kind, function()
+    local l = T.look
+    if l.when == 2 then l.when = T.before or 0 T.before = nil else T.before = l.when l.when = 2 end
+    T.Changed()
+  end)
+  T.Tip(b, "No tail", "Takes the tail away, or brings it back. Your ears and collar stay.")
+  f.none = b
+  return b
+end
 function T.Changed(auto)   -- the look was edited; the DLL hears about it at most ten times a second
   T.look.own = auto and 0 or 1
+  T.off = T.Off()
   T.dirty = true
   T.Refresh()
 end
@@ -324,16 +337,17 @@ end
 function T.Refresh()
   local f = T.shown
   if not f then return end
-  local p = not T.off and T.PresetOf(T.Encode(T.look))
+  local p = T.look.when ~= 2 and T.PresetOf(T.Encode(T.look))
   for i = 1, table.getn(f.rows) do local r = f.rows[i] r.Refresh() if (T.options[i].tab or 1) == T.tab and T.Offered(T.options[i]) then r:Show() else r:Hide() end end
   for i = 1, table.getn(T.tabs) do if i == T.tab then f.tabs[i]:LockHighlight() else f.tabs[i]:UnlockHighlight() end end
+  T.Label(f.none, T.look.when == 2 and "Show tail" or "No tail")
   T.Label(f.poseButton, "Pose: " .. T.poses[T.pose][1])
   for i = 1, table.getn(f.icons) do
     local b = f.icons[i]
     if p and b.preset == p then b.glow:Show() else b.glow:Hide() end
   end
-  if f.title then f.title:SetText(T.off and "No tail" or p and p.name or "Your own design") end
-  if f.text then f.text:SetText(T.off and "Nothing to see here. Pick a species to get a tail." or p and p.text or "One of a kind.") end
+  if f.title then f.title:SetText(T.look.when == 2 and "No tail" or p and p.name or "Your own design") end
+  if f.text then f.text:SetText(T.off and "Nothing to see here. Pick a species to get a tail." or T.look.when == 2 and "Just the extras. Pick a species to get a tail." or p and p.text or "One of a kind.") end
   if f.portrait then
     if p then f.portrait:SetTexture(p.icon) f.lastIcon = p.icon elseif f.lastIcon then f.portrait:SetTexture(f.lastIcon) end
   end
@@ -355,7 +369,6 @@ function T.Use(code)   -- a species
   T.Keep(old, new)
   if string.len(code) >= 46 then local l = T.Decode(code) T.look.ear, T.look.mark, T.look.bare = l.ear, l.mark, l.bare for i = 8, 13 do T.look.slide[i] = l.slide[i] end
     if l.collar > 0 then for _, k in ipairs({"collar", "bell", "ring", "tag", "words", "font", "ink"}) do T.look[k] = l[k] end for i = 14, 17 do T.look.slide[i] = l.slide[i] end for i = 4, 6 do T.look.color[i] = l.color[i] end end end   -- a set with ears
-  T.off = false
   T.Changed()
 end
 function T.Step(opt, d)
@@ -372,7 +385,7 @@ function T.Step(opt, d)
     if key == "wolf" then T.peek = nil elseif key == "shift" then T.peek = o.shift == 1 elseif o.shift == 1 then T.peek = true else o.wolf = 1 end
     return T.SetPose(T.pose)
   end
-  T.off = false
+  if not opt.tab and kind ~= "color" and l.when == 2 then l.when = 0 end      -- working on the tail shows it again
   if key == "own" then   -- back to the automatic one, or keep what is there
     if l.own == 0 then return T.Changed() end
     local code = T.Default()
@@ -406,7 +419,7 @@ function T.Random()
   for i = 1, 3 do l.color[i] = T.palette[math.random(table.getn(T.palette))] end
   l.slide[1], l.slide[2], l.slide[7] = math.random(80, 170), math.random(90, 180), math.random(60, 220)
   T.Held(T.look, l)
-  T.look, T.off = l, false
+  T.look = l
   T.Changed()
 end
 -- The same tail in the character's own colours.
@@ -415,7 +428,7 @@ function T.Match()
   if not code then return UIErrorsFrame:AddMessage("Can't tell the colours of this body.", 1, .1, .1) end
   local l = T.Decode(code)
   T.Held(T.look, l)
-  T.look, T.off = l, false
+  T.look = l
   T.Changed()
 end
 -- The kind of tail and markings that suit the race and class, in the colours there are now.
@@ -424,9 +437,10 @@ function T.MatchShape()
   if not code then return UIErrorsFrame:AddMessage("Can't tell what suits this body.", 1, .1, .1) end
   local a, l = T.Decode(code), T.Decode(T.Encode(T.look))
   l.shape, l.pattern = a.shape, a.pattern
+  if l.when == 2 then l.when = 0 end
   for i = 1, 7 do l.slide[i] = a.slide[i] end
   T.Held(T.look, l)
-  T.look, T.off = l, false
+  T.look = l
   T.Changed()
 end
 -- Locks: what Randomize and the match buttons leave alone. Everything on the first tab has one.
@@ -548,7 +562,7 @@ function T.Sounds()
         PlaySound("igMainMenuOptionCheckBoxOn")
         if r.bit then T.Tick(b.kind, r.bit, not T.Ticked(b.kind, r.bit))
         else local all = r.on == table.getn(r.sound) for _, x in ipairs(r.sound) do T.Tick(b.kind, x, not all) end end
-        T.off = false T.Changed() b.Refresh()
+        T.Changed() b.Refresh()
       end)
       r.check:SetScript("OnEnter", function()
         local by = r.sound.by
@@ -657,14 +671,13 @@ function T.SetWords(s)
   l.words = string.sub(string.gsub(string.gsub(string.gsub(s or "", "[^ -~]", ""), "%s*/%s*", "\n"), "^%s*(.-)%s*$", "%1"), 1, 24)
   if l.collar == 0 then l.collar = 1 end
   if l.tag == 0 then l.tag = 1 end
-  T.off = false
   T.Changed()
 end
 function T.UseCode(s)
   if T.codebox and T.codebox.words then T.codebox:Hide() return T.SetWords(s) end
   local l = T.Decode((string.gsub(s or "", "%s", "")))
   if not l then T.codebox.text:SetText("That isn't a tail code.") T.codebox.text:SetTextColor(1, .3, .3) return end
-  T.look, T.off = l, false
+  T.look = l
   T.codebox:Hide()
   T.Changed()
 end
@@ -685,7 +698,6 @@ function T.PickColor(key)
   c.previousValues = {T.look.color[key]}
   c.func = function()
     local x, y, z = ColorPickerFrame:GetColorRGB()
-    T.off = false
     T.look.color[key] = math.floor(x * 255 + .5) * 65536 + math.floor(y * 255 + .5) * 256 + math.floor(z * 255 + .5)
     T.Changed()
   end
@@ -891,7 +903,7 @@ function T.Row(p, opt, st, bkind)
     s:SetScript("OnValueChanged", function()
       if r.busy then return end
       T.look.slide[key] = this:GetValue()
-      T.off = false
+      if not opt.tab and T.look.when == 2 then T.look.when = 0 end
       T.Changed()
     end)
     T.Tip(s, opt[3], opt[4])
@@ -1282,7 +1294,7 @@ T.build.classic = function()
   local back = T.Button(stage, "Back", 130, 34, "glue", T.Close) back:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -50, 20)
   T.Beside(T.OptionsBar(f, stage, 130, 34, "glue"), "RIGHT", back, "LEFT", -14, 0)
   local ok = T.Button(stage, "Accept", 170, 40, "glue", T.Accept) ok:SetPoint("BOTTOM", back, "TOP", 0, 4)
-  local none = T.Button(stage, "No tail", 130, 34, "glue", function() T.off = true T.Changed() end) none:SetPoint("BOTTOM", ok, "TOP", 0, 4)
+  local none = T.NoTail(f, stage, 130, 34, "glue") none:SetPoint("BOTTOM", ok, "TOP", 0, 4)
   local mt, cd, ms = T.Extras(stage, 150, 34, "glue") mt:SetPoint("BOTTOM", none, "TOP", 0, 4) ms:SetPoint("BOTTOM", mt, "TOP", 0, 0) cd:SetPoint("BOTTOM", ms, "TOP", 0, 0)
   return f
 end
@@ -1315,7 +1327,7 @@ T.build.modern = function()
   T.Rows(f, p, st, "flat", function(r, i) r:SetPoint("TOPLEFT", p, "TOPLEFT", 24, -241 - i * 28.4 - (i > 0 and 8 or 0)) end)
   rule(-273)
   T.Button(p, "Randomize", 164, 24, "flat", T.Random):SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 60)
-  T.Button(p, "No tail", 164, 24, "flat", function() T.off = true T.Changed() end):SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 60)
+  T.NoTail(f, p, 164, 24, "flat"):SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 60)
   local mt, cd, ms = T.Extras(p, 164, 24, "flat") mt:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 88) ms:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 88) cd:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 116)
   T.Button(p, "Cancel", 164, 34, "flat", T.Close):SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 22)
   T.Button(p, "Accept", 164, 34, "flat", T.Accept):SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 22)
@@ -1351,7 +1363,7 @@ T.build.barber = function()
   local st = {w = 208, h = 30, arrows = "book", font = "GameFontHighlightSmall", box = function(b) local t = T.Tex(b, "BACKGROUND", {.12, .07, .02, .55}) t:SetPoint("TOPLEFT", b, "TOPLEFT", 0, -3) t:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 3) end}
   T.Rows(f, p, st, "panel", function(r, i) r:SetPoint("TOP", p, "TOP", 0, -72 - i * 29.4) end)
   T.Button(p, "Random", 86, 24, "panel", T.Random):SetPoint("BOTTOM", p, "BOTTOM", -46, 106)
-  T.Button(p, "No tail", 86, 24, "panel", function() T.off = true T.Changed() end):SetPoint("BOTTOM", p, "BOTTOM", 46, 106)
+  T.NoTail(f, p, 86, 24, "panel"):SetPoint("BOTTOM", p, "BOTTOM", 46, 106)
   T.Button(p, "Okay", 86, 24, "panel", T.Accept):SetPoint("BOTTOM", p, "BOTTOM", -46, 78)
   T.Button(p, "Exit", 86, 24, "panel", T.Close):SetPoint("BOTTOM", p, "BOTTOM", 46, 78)
   local q = board(330, 480) q:SetPoint("LEFT", f, "LEFT", 40, -20)
@@ -1398,7 +1410,7 @@ T.build.window = function()
   T.Rows(f, f, st, "panel", function(r, i) r:SetPoint("TOPLEFT", f, "TOPLEFT", 358, -88 - i * 28.8) end)
   T.StyleBar(f, 82, 22, "panel", 2):SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 20, 20)
   T.Button(f, "Randomize", 82, 22, "panel", T.Random):SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -188, 52)
-  T.Button(f, "No tail", 82, 22, "panel", function() T.off = true T.Changed() end):SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -104, 52)
+  T.NoTail(f, f, 82, 22, "panel"):SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -104, 52)
   local mt, cd, ms = T.Extras(f, 100, 22, "panel") mt:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 20, 52) ms:SetPoint("LEFT", mt, "RIGHT", 4, 0) cd:SetPoint("LEFT", ms, "RIGHT", 4, 0)
   T.Button(f, "Accept", 82, 22, "panel", T.Accept):SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -104, 20)
   T.Button(f, "Cancel", 82, 22, "panel", T.Close):SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 20)
@@ -1413,8 +1425,9 @@ function T.Open(style)
   if not old then
     local saved = T.Saved()
     local code = saved or T.Default()
-    T.look = T.Decode(code) or T.Decode(OwOTailsPresets[1].code)
-    T.off = code == "0"
+    T.look = T.Decode(code) or T.Decode(T.Default()) or T.Decode(OwOTailsPresets[1].code)
+    if code == "0" then T.look.when, T.look.ear, T.look.collar = 2, 0, 0 end      -- ears chosen from here on come without a tail
+    T.off, T.before = T.Off(), nil
     T.look.own = saved and 1 or 0
     T.PickLists()      -- the body may be another one than at login
     T.stamp = T.Stamp()
@@ -1455,7 +1468,7 @@ function T.Unlock()
   end
   DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: you found the Mishi set! Its tail, fur and ears are now on this character's lists.", .82, .55, .9)
   if not T.shown then T.Open("") end
-  for _, p in ipairs(OwOTailsPresets) do if p.secret then T.off = false T.Use(p.code) end end
+  for _, p in ipairs(OwOTailsPresets) do if p.secret then T.Use(p.code) end end
 end
 SLASH_OWOTAILS1, SLASH_OWOTAILS2 = "/tails", "/owotails"
 SlashCmdList["OWOTAILS"] = function(m)

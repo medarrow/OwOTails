@@ -13,7 +13,7 @@
 // Some offsets come from VanillaHelpers (https://github.com/isfir/VanillaHelpers) and WeirdUtils. MIT license.
 
 #define NOMINMAX
-#define VERSION "0.6.2"      // the first entry in src/ui/news.lua must be the same
+#define VERSION "0.6.3"      // the first entry in src/ui/news.lua must be the same
 #include <windows.h>
 #include <share.h>
 

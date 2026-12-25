@@ -7,6 +7,7 @@ local PAGE = "https://github.com/medarrow/OwOTails/releases"
 
 -- newest first; the first one is this version
 T.news = {
+  {"0.6.3", {"Ears without a tail: the No tail button now leaves your ears and collar on, and brings the tail back when you press it again."}},
   {"0.6.2", {"OwO Tails has its own category in Escape > Options, with the pages General, Performance and Sounds. The Options button in the tail menu takes you there.",
     "Volume sliders for your bell, other players' bells and voices, how far you hear them, and how quickly they fade with distance.",
     "No Cataclysm worgen yet? Click the grey button on the Worgen tab: it explains how to get it, with the link.",

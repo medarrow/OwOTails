@@ -177,7 +177,7 @@ bool shift(uintptr_t unit) {
 const Look* dress(uint64_t g, uintptr_t unit, const Look* usual) {
   static std::map<uint64_t, Look> made; if (made.size() > 400) made.clear();
   const Form* f = formOf(unit); if (!f || (f->tail == 1 && !usual)) return nullptr;
-  Look l = usual ? *usual : Look(), t; l.when = 0;      // a worgen has its tail always or never
+  Look l = usual ? *usual : Look(), t; l.when = f->tail == 1 && usual->when == 2 ? 2 : 0;      // a worgen has its tail always or never
   if (!f->tail && look::parse(f->fur == kCata ? kTails[rd<uint32_t>(rd<uintptr_t>(unit + UnitFields) + 0x90) >> 16 & 255 ? 1 : 0][pickOf(unit, *f).fur] : kFurs[f->fur].tail, t)) { l.shape = t.shape; l.pattern = t.pattern; l.rest = t.rest; l.bushy = t.bushy; for (int i = 0; i < 3; ++i) l.colour[i] = t.colour[i]; for (int i = 0; i < 6; ++i) l.v[i] = t.v[i]; }
   if (f->tail == 2) l.when = 2;
   l.ear = 0; l.bare = false; return &(made[g] = l);
