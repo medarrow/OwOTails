@@ -7,6 +7,7 @@ local S = T.sync or CreateFrame("Frame")
 T.sync = S
 S.gap, S.last, S.heard, S.share, S.ask = 30, -100, S.heard or {}, nil, nil
 S.has = S.has or {}      -- who was heard from: they have the mod
+S.far, S.near = S.far or {}, {}      -- far: what players outside the guild told: {look, form, over, need: they don't know mine yet}; near: who is in view
 S.kept, S.queue = {}, {}      -- what was saved about members not heard from yet; false: nothing, 0: not read yet
 
 -- ------------------------------------------------------------------------------------------------ /tails debug
@@ -14,12 +15,12 @@ S.kept, S.queue = {}, {}      -- what was saved about members not heard from yet
 T.debug, T.debugsound = nil, nil
 function T.Say(s, r, g, b) DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: " .. s, r or .82, g or .55, b or .9) end
 S.kinds = {{"^T1:", "tail"}, {"^none$", "no tail"}, {"^0$", "automatic tail"}, {"^%?$", "asks for everybody's tails"}, {"^!wag$", "wags"}, {"^!w", "worgen form"}, {"^!b", "worgen when shapeshifted"},
-  {"^!v", "version"}, {"^%?n", "asks what's new"}, {"^!n", "what's new"}}
-function S.Debug(text, who)      -- who: the sender; nil for your own
+  {"^!v", "version"}, {"^%?n", "asks what's new"}, {"^!n", "what's new"}, {"^OwO1[^%s]*t", "tail and form"}, {"^OwO1[^%s]*[an]", "tail and form"}, {"^OwO1g", "wags"}, {"^OwO1", "form"}}
+function S.Debug(text, who, way)      -- who: the sender; nil for your own. way: other than over the guild
   if not T.debug then return end
   local what = "unknown" for _, k in ipairs(S.kinds) do if string.find(text, k[1]) then what = k[2] break end end
   local n = string.len(text) if n > 60 then text = string.sub(text, 1, 57) .. "..." end
-  T.Say((who and "received from " .. who or "sent to the guild") .. ": " .. what .. " |cff999999" .. string.gsub(text, "|", "||") .. " (" .. n .. ")|r", who and .55 or .95, who and .85 or .8, who and 1 or .45)
+  T.Say((who and "received from " .. who or "sent to " .. (way or "the guild")) .. (who and way and " (" .. way .. ")" or "") .. ": " .. what .. " |cff999999" .. string.gsub(text, "|", "||") .. " (" .. n .. ")|r", who and .55 or .95, who and .85 or .8, who and 1 or .45)
 end
 function T.Send(text) SendAddonMessage("OwOTails", text, "GUILD") S.Debug(text) end
 -- A mark in the world for every sound: a ring of dots around the spot, and its name and distance. avr.dll says where a point is on the screen.
@@ -87,23 +88,159 @@ function S.Share(wait)
 end
 function S.Wag()
   local now = GetTime()
-  if IsInGuild() and now - (S.wagged or -100) >= 5 then S.wagged = now T.Send("!wag") end
+  if now - (S.wagged or -100) < 5 then return end
+  S.wagged = now
+  if IsInGuild() then T.Send("!wag") end
+  S.TellNear("OwO1g")
 end
 -- The worgen form: right away when it changes, but at most every 3 seconds, and to whoever asks. Nothing for those who never were one.
 function S.Form() local o = T.form return "!w" .. o.wolf .. ":" .. o.coat + 1 .. ":" .. o.wolftail .. ":" .. o.shift .. (o.coat == T.cata and ":" .. T.PickCode() or "") end
-function S.ShareForm() S.form = math.max(GetTime(), (S.formed or -100) + 3) end
+function S.ShareForm() S.Changed() S.form = math.max(GetTime(), (S.formed or -100) + 3) end
 function S.Tick(now)
   if S.form and now >= S.form and not T.shown then S.form = nil if IsInGuild() then S.formed = now T.Send(S.Form()) if T.shifter and (OwOTailLoad(T.Key() .. ".over") or "") ~= "" then T.Send("!b" .. T.form.over) end end end
   if S.queue[1] then S.Recall(5) end
   if S.TickVersion then S.TickVersion(now) end
+  S.TickFar(now)
   if S.ask and now >= S.ask then S.ask = nil if IsInGuild() then T.Send("?") GuildRoster() end if not T.shown then T.Wear(T.Saved()) end end
   if S.share and now >= S.share then
     S.share = nil
-    if IsInGuild() then S.last = now T.Send(S.Mine()) if T.form.wolf == 1 or T.form.shift == 1 then S.ShareForm() end end
+    if IsInGuild() then S.last = now T.Send(S.Mine()) if T.form.wolf == 1 or T.form.shift == 1 then S.form = math.max(now, (S.formed or -100) + 3) end end
   end
 end
+
+-- ------------------------------------------------------------------------------------------------ players outside the guild
+-- "OwO1" and words with a space between, each one's first letter says what it is: "t" and a packed look (pack.h), "a" the automatic tail, "n" none,
+-- "w" the worgen form as in "!w", "b1" stays one when shapeshifted, "g" wags. Unknown ones are from a newer version and ignored, and so is what
+-- comes after the last one: a drunk character adds " ...hic!".
+-- Said once on the LFT channel after logging in and after a change, so that everybody who is there knows. Whoever logs in later doesn't: when one of
+-- those comes into view they are told privately, with Turtle's hidden message to one player. The group is told when somebody joins.
+S.speak = nil      -- true: also speak on LFT, which everybody there can see. Not before Mishi says so.
+S.LFT, S.out = "LFT", {}
+function S.Hello()
+  local c = S.Mine() if c == "0" and OwOTailsDefaults[UnitName("player")] then c = OwOTailsDefaults[UnitName("player")] end
+  local p = c ~= "0" and c ~= "none" and OwOTailPack(c)
+  local s, o = "OwO1" .. (p and "t" .. p or c == "none" and "n" or "a"), T.form
+  if o.wolf == 1 or o.shift == 1 then s = s .. " w" .. string.sub(S.Form(), 3) end
+  if T.shifter and o.over == 1 then s = s .. " b1" end
+  return s
+end
+function S.Channel() local id = GetChannelName(S.LFT) return id and id > 0 and id or nil end
+function S.Say(way, text, who)      -- one message at a time, so the server doesn't mind
+  if table.getn(S.out) < 40 then table.insert(S.out, {way, text, who}) end
+end
+function S.SendNow(way, text, who)
+  if way == "LFT" then
+    local id = S.Channel()
+    if not id or not S.speak then return end
+    SendChatMessage(text, "CHANNEL", nil, id)
+  elseif way == "private" then SendAddonMessage("TW_CHAT_MSG_WHISPER<" .. who .. ">", text, "GUILD")
+  else
+    way = GetNumRaidMembers() > 0 and "RAID" or GetNumPartyMembers() > 0 and "PARTY" or nil
+    if not way then return end
+    SendAddonMessage("OwOTails", text, way)
+  end
+  S.Debug(text, nil, who or way == "LFT" and "the LFT channel" or "the group")
+  return true
+end
+function S.InGuild(name) return IsInGuild() and S.kept[name] ~= nil end
+function S.InGroup(name)
+  for i = 1, GetNumPartyMembers() do if UnitName("party" .. i) == name then return true end end
+  for i = 1, GetNumRaidMembers() do if UnitName("raid" .. i) == name then return true end end
+end
+function S.IsFriend(name) for i = 1, GetNumFriends() do if GetFriendInfo(i) == name then return true end end end
+-- What they told, as far as the options let it show.
+function S.Show(name)
+  local o = S.far[name]
+  if not o then return end
+  local known = S.InGroup(name) or S.IsFriend(name)
+  local on = T.who == 1 or T.who == 2 and known
+  local how = not known and T.Get("words") == 0 and 1 or 0
+  local key = (on and (o.look or "auto") or "0") .. how .. (on and o.form or "") .. (on and o.over or "")
+  if key == o.key then return end
+  o.key = key
+  if OwOTailsDefaults[name] and (not o.look or o.look == "auto") then OwOTailDefault(name, on and OwOTailsDefaults[name] or "0", 0)
+  else OwOTailDefault(name, on and (o.look or "auto") or "0", how) end
+  local _, _, now, fur, tail, fight, pick = string.find(on and o.form or "", "^([01]):(%d+):([012]):([01]):?([%d%.]*)$")
+  if fur then OwOTailForm(name, tonumber(fur), tonumber(tail), tonumber(now), tonumber(fight), 0, pick) else OwOTailForm(name, 0) end
+  OwOTailOver(name, on and o.over == "1" and 1 or 0)
+end
+function S.ShowAll() for name in pairs(S.far) do S.Show(name) end end
+function S.HearFar(text, sender, way)      -- strangers: nothing in here is taken for granted
+  if string.sub(text or "", 1, 4) ~= "OwO1" or string.len(text) > 250 then return end
+  S.Debug(text, sender, way)
+  S.has[sender] = true
+  local o, look, form, over, wag = S.far[sender] or {}, nil, nil, nil, nil
+  for word in string.gfind(string.sub(text, 5), "[^ ]+") do
+    local kind, rest = string.sub(word, 1, 1), string.sub(word, 2)
+    if kind == "t" then look = OwOTailUnpack(rest) or look
+    elseif kind == "a" and rest == "" then look = "auto" elseif kind == "n" and rest == "" then look = "none"
+    elseif kind == "w" and string.find(rest, "^[01]:%d%d?:[012]:[01]$") then form = rest
+    elseif kind == "w" and string.find(rest, "^[01]:%d%d?:[012]:[01]:%d%d?%.%d%d?%.%d%d?%.%d%d?%.%d%d?$") then form = rest
+    elseif kind == "b" and (rest == "1" or rest == "0") then over = rest
+    elseif kind == "g" and rest == "" then wag = true end
+  end
+  if wag then OwOTailWag(sender, "wag", 5, 1) end
+  if not look or S.InGuild(sender) then return end      -- guild members say it there
+  if not S.far[sender] then
+    S.many = (S.many or 0) + 1
+    if S.many > 3000 then S.many, S.far = 1, {} end      -- somebody is making them up, or it is a very long evening
+    S.far[sender] = o
+  end
+  if way == "LFT" then o.need = true end      -- they came after I said mine
+  if form and string.sub(form, 1, 1) == "0" and string.find(form, "^0:%d+:%d:0") then form = nil end
+  o.look, o.form, o.over = look, form, over
+  S.Show(sender)
+end
+function S.Changed()      -- those outside the guild have to hear of it: with LFT all at once, without it when they come into view
+  for _, o in pairs(S.far) do o.need = true end
+  S.hello = math.max(GetTime() + 2, (S.helloed or -100) + 30)
+end
+function S.TellNear(text, most)
+  local n = 0
+  for name in pairs(S.near) do
+    if S.far[name] and n < (most or 10) then n = n + 1 S.Say("private", text, name) end
+  end
+end
+function S.TickFar(now)
+  if S.hello and now >= S.hello and not T.shown then
+    S.hello, S.helloed = nil, now
+    local s = S.Hello()
+    local _, _, at, said = string.find(OwOTailLoad(T.Key() .. ".hello") or "", "^(%d+) (.*)$")
+    if S.speak and S.Channel() and not (said == s and math.abs(time() - at) < 600) then      -- not again after every /reload
+      S.Say("LFT", s) OwOTailSave(T.Key() .. ".hello", time() .. " " .. s)
+      for _, o in pairs(S.far) do o.need = nil end
+    end
+    S.greet = nil S.Say("group", s)
+  end
+  if S.greet and now >= S.greet and not S.hello and not T.shown then S.greet = nil S.Say("group", S.Hello()) end
+  if now >= (S.looked or 0) then
+    S.looked, S.near = now + 2, {}
+    if next(S.far) then
+      local s, n = nil, 0
+      for name in string.gfind(OwOTailNear(), "[^,]+") do
+        S.near[name] = true
+        local o = S.far[name]
+        if o and o.need and not S.hello and n < 5 then n = n + 1 o.need = nil s = s or S.Hello() S.Say("private", s, name) end
+      end
+    end
+  end
+  if S.out[1] and now >= (S.nextout or 0) then local m = table.remove(S.out, 1) if S.SendNow(m[1], m[2], m[3]) then S.nextout = now + .4 end end
+end
+function S.Joined()      -- somebody new in the group: everybody in it says theirs, a little apart
+  local n = GetNumRaidMembers() > 0 and GetNumRaidMembers() or GetNumPartyMembers()
+  if n > (S.group or 0) then S.greet = math.max(GetTime() + 2 + math.random() * 4, (S.grouped or -100) + 20) S.grouped = S.greet end      -- only the group: LFT knows already
+  S.group = n
+  S.ShowAll()
+end
+function S.Ignores()
+  local s = "" for i = 1, GetNumIgnores() do s = s .. (GetIgnoreName(i) or "") .. "," end
+  if s ~= S.ignores then S.ignores = s OwOTailIgnore(s) end
+end
 function S.Hear(prefix, text, channel, sender)
-  if prefix ~= "OwOTails" or channel ~= "GUILD" or not sender or sender == UnitName("player") then return end
+  if not sender or sender == UnitName("player") then return end
+  if prefix == "TW_CHAT_MSG_WHISPER" then return S.HearFar(string.gsub(text or "", "^%s+", ""), sender, "private") end
+  if prefix ~= "OwOTails" then return end
+  if channel ~= "GUILD" then return S.HearFar(text, sender, "group") end
   S.Debug(text, sender)
   S.has[sender] = true
   if text == "?" then return S.Share(1 + math.random() * 9) end
@@ -114,9 +251,10 @@ function S.Hear(prefix, text, channel, sender)
   if over then return OwOTailOver(sender, tonumber(over)) end
   if string.sub(text, 1, 2) == "!v" then return S.HearVersion and S.HearVersion(string.sub(text, 3), sender) end
   if string.sub(text, 2, 2) == "n" and S.HearNotes then local c = string.sub(text, 1, 1) if c == "?" or c == "!" then return S.HearNotes(text, sender) end end
+  S.far[sender] = nil      -- in the guild now
   if text == "0" and OwOTailsDefaults[sender] then return end
   if text ~= "0" and text ~= "none" and not (string.sub(text, 1, 3) == "T1:" and string.len(text) <= 182) then return end
-  OwOTailDefault(sender, text)      -- the DLL checks the code
+  OwOTailDefault(sender, text == "0" and "auto" or text)      -- the DLL checks the code. Whoever says 0 has the mod: automatic in any guild
   S.heard[sender] = text
   if text == "0" then text = "" end
   if (OwOTailLoad(S.Key(sender)) or "") ~= text then OwOTailSave(S.Key(sender), text) end   -- for the next time, when they may be offline
@@ -167,9 +305,16 @@ function S.List()
   local n, tails = 0, ""
   for name, code in pairs(S.heard) do n = n + 1 tails = tails .. (n > 1 and ", " or "") .. name .. (code == "none" and " (no tail)" or code == "0" and " (automatic)" or "") end
   DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: " .. (not IsInGuild() and "you are not in a guild, so there is nobody to share with." or n == 0 and "nobody else in the guild has been heard from yet." or n .. " heard from: " .. tails))
+  local m, far = 0, "" for name in pairs(S.far) do m = m + 1 if m <= 40 then far = far .. (m > 1 and ", " or "") .. name end end
+  if m > 0 then DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: " .. m .. " outside your guild: " .. far .. (m > 40 and " and more." or "")) end
 end
+S:RegisterEvent("CHAT_MSG_CHANNEL") S:RegisterEvent("PARTY_MEMBERS_CHANGED") S:RegisterEvent("RAID_ROSTER_UPDATE") S:RegisterEvent("IGNORELIST_UPDATE") S:RegisterEvent("FRIENDLIST_UPDATE")
 S:RegisterEvent("CHAT_MSG_ADDON") S:RegisterEvent("CHAT_MSG_EMOTE") S:RegisterEvent("GUILD_ROSTER_UPDATE") S:RegisterEvent("PLAYER_GUILD_UPDATE")
 S:SetScript("OnEvent", function()
+  if event == "CHAT_MSG_CHANNEL" then      -- a busy one: the cheapest test first
+    if string.sub(arg1 or "", 1, 4) == "OwO1" and arg2 ~= UnitName("player") and string.lower(arg9 or "") == "lft" then S.HearFar(arg1, arg2, "LFT") end
+    return
+  end
   if event == "CHAT_MSG_EMOTE" then   -- /e wags her tail: works for everybody in sight
     S.Voice(arg1, arg2, true)
     if string.find(" " .. string.lower(arg1 or ""), "[^%a]wag") then OwOTailWag(arg2, "wag", 5, 1) end
@@ -177,6 +322,9 @@ S:SetScript("OnEvent", function()
   elseif event == "CHAT_MSG_YELL" then S.Voice(arg1, arg2, nil, "yell")      -- further
   elseif event == "CHAT_MSG_GUILD" then S.Voice(arg1, arg2)
   elseif event == "GUILD_ROSTER_UPDATE" then S.Notes()
+  elseif event == "PARTY_MEMBERS_CHANGED" or event == "RAID_ROSTER_UPDATE" then S.Joined()
+  elseif event == "IGNORELIST_UPDATE" then S.Ignores()
+  elseif event == "FRIENDLIST_UPDATE" then S.ShowAll()
   elseif event == "PLAYER_GUILD_UPDATE" then if not T.shown then T.Wear(T.Saved()) end
   else S.Hear(arg1, arg2, arg3, arg4) end
 end)
@@ -204,3 +352,5 @@ S:SetScript("OnUpdate", function()
 end)
 S.ask = GetTime() + 6 + math.random() * 4      -- the guild is not known right after login
 S.Share(8 + math.random() * 6)
+S.hello, S.group = GetTime() + 10 + math.random() * 10, GetNumRaidMembers() > 0 and GetNumRaidMembers() or GetNumPartyMembers()
+S.Ignores()

@@ -218,11 +218,8 @@ end
 
 -- What this character wears: their saved choice, "0" for no tail, or nil if they never chose.
 function T.Saved() return OwOTailLoad(T.Key() .. ".tail") end
--- The tail somebody has who never chose one: made for them, or worked out by the DLL for everybody in the guild.
-function T.Default()
-  local made, guild = OwOTailsDefaults[UnitName("player")], OwOTailGuild()
-  return made or (guild == "*" or (GetGuildInfo("player")) == guild) and OwOTailAuto("player") or nil
-end
+-- The tail somebody has who never chose one: made for them, or worked out by the DLL for everybody who has it.
+function T.Default() return OwOTailsDefaults[UnitName("player")] or OwOTailAuto("player") or nil end
 function T.Wear(code)
   if code then OwOTail("player", code) else OwOTail("player", "default") end
   code = code or T.Default() or "0"
@@ -746,7 +743,7 @@ function T.Accept()
   OwOTailSave(T.Key() .. ".tail", T.off and "0" or T.look.own == 0 and "" or T.Encode(T.look))
   if T.shifter and T.ticked then OwOTailSave(T.Key() .. ".over", T.form.over) if T.sync then T.sync.ShareForm() end end
   T.SaveForm()
-  if T.sync then T.sync.Share(0) end
+  if T.sync then T.sync.Share(0) T.sync.Changed() end
   T.Close()
   T.AskOver()
 end
@@ -1520,7 +1517,7 @@ SlashCmdList["OWOTAILS"] = function(m)
   if m == "test" and OwOTailTest then return OwOTailTest.Open() end
   if m == "guild" and T.sync then return T.sync.List() end
   if m == "news" and T.News then return T.News() end
-  if m == "version" then return DEFAULT_CHAT_FRAME:AddMessage("OwO Tails " .. T.version .. ", build " .. OwOTailBuild(), .82, .55, .9) end
+  if m == "version" then return DEFAULT_CHAT_FRAME:AddMessage("OwO Tails " .. T.version .. T.beta .. ", build " .. OwOTailBuild(), .82, .55, .9) end
   if T.Debug and (m == "debug" or string.sub(m, 1, 6) == "debug ") then return T.Debug(string.sub(m, 7)) end
   if m == "credits" then return T.Credits() end
   if T.IsSecret(m) then return T.Unlock() end

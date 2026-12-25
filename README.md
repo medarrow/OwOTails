@@ -81,21 +81,25 @@ delete the folder `Interface\AddOns\OwOTails\worgen`, and `Worgen_M.m2` and `Wor
   you listen to them and tick as many as you like for each kind and for the bells: recordings, the game's own animals, or generated ones. The
   arrow beside a sound shows its variations. Each time one of the ticked ones is picked at random, the same one for everybody who hears it.
   The options choose what you hear.
-- A paw shows when your mouse is over a guild member who has OwO Tails too. The options have it as the cursor, on the tooltip, or off, and
+- A paw shows when your mouse is over somebody who has OwO Tails too. The options have it as the cursor, on the tooltip, or off, and
   three paws to choose from.
 - `/tails news` shows what changed. OwO Tails tells you when somebody in your guild has a newer version (it can't look on
-  the internet itself).
+  the internet itself). Beta versions are not announced.
 - `/tails debug` (`on`, `off`) shows the hidden messages to and from your guild in your own chat window, and `/tails debug sound` where
   each sound comes from: its type, distance and volume, with a mark in the world if AVR's `avr.dll` is loaded. Off again after a reload.
-- `/tails guild` lists the guild members whose tails you have received.
+- `/tails guild` lists the guild members, and the players outside your guild, whose tails you have received.
 - Escape > Options (or the **Options** button in the tail screens) has an **OwO Tails** category: **General** (what to show, the paw, buttons), **Performance** (how many tails, how
   far, physics, HD tails) and **Sounds** (whose bells and voices you hear, how loud, how far, and how quickly they fade with distance).
 
 **Sharing:** your tail code goes out as a hidden addon message on the guild channel when you log in, press Accept, or
 somebody else logs in and asks. It can take up to 40 seconds to arrive. Your client remembers the last tail of every guild
 member, so you see it right away the next time, also for members who are not running the mod just then.
-`/wag` is sent the same way. Nothing else is sent,
-and nobody outside your guild gets it. Automatic tails are not sent at all: every client works them out by itself.
+`/wag` is sent the same way. Automatic tails are not sent at all: every client works them out by itself.
+
+**Outside your guild:** players in other guilds, or in none, see each other's tails too. Your look goes out once on the LFT channel after you log in or
+change it, and to your party or raid. Somebody who logged in after you gets it as a hidden private message once you see them. Options > OwO Tails > General
+chooses whose tails you see (everyone, friends and guild, or guild only) and whether you see what strangers wrote on their collar. Players on your
+ignore list are silent, and their collar says IGNORED.
 
 **No tail, please:** press **No tail** and Accept. Ears and a collar stay if you chose them, so you can have ears without a tail. Members without the mod can have `[notail]` in their public guild note.
 

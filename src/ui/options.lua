@@ -4,7 +4,7 @@ local T = OwOTails
 
 -- ------------------------------------------------------------------------------------------------ settings
 -- key = {default, lowest, highest}; the last two only for sliders
-T.view = {worgen = {1}, show = {1}, others = {1}, move = {1}, inraid = {1}, hd = {0}, wag = {1}, autos = {1}, bell = {1}, bells = {1}, bellvol = {100, 0, 200}, bellsvol = {100, 0, 200}, voicevol = {100, 0, 200}, bellsrange = {20, 5, 60}, voicerange = {100, 25, 200}, falloff = {2, 0, 3}, news = {1}, voices = {1}, paw = {1, 0, 2}, pawicon = {1, 1, 3}, most = {15, 1, 40}, range = {40, 10, 100}, moverange = {40, 10, 60}, minimap = {1}, sheet = {1}, angle = {232, 0, 360}}
+T.view = {who = {1, 1, 3}, words = {1}, worgen = {1}, show = {1}, others = {1}, move = {1}, inraid = {1}, hd = {0}, wag = {1}, autos = {1}, bell = {1}, bells = {1}, bellvol = {100, 0, 200}, bellsvol = {100, 0, 200}, voicevol = {100, 0, 200}, bellsrange = {20, 5, 60}, voicerange = {100, 25, 200}, falloff = {2, 0, 3}, news = {1}, voices = {1}, paw = {1, 0, 2}, pawicon = {1, 1, 3}, most = {15, 1, 40}, range = {40, 10, 100}, moverange = {40, 10, 60}, minimap = {1}, sheet = {1}, angle = {232, 0, 360}}
 function T.Get(key)
   local d, v = T.view[key], tonumber(OwOTailLoad("view." .. key) or "")
   if not v then return d[1] end
@@ -21,7 +21,8 @@ function T.Apply()
   OwOTailView(T.Get("show"), others, T.Get("most"), T.Get("range"), T.Get("moverange"), T.Get("hd"), T.Get("wag"), T.Get("autos"), T.Get("bell"), T.Get("bells"), T.Get("voices"), T.Get("worgen"))
   OwOTailLoudness(T.Get("bellvol"), T.Get("bellsvol"), T.Get("voicevol"), T.Get("bellsrange"), T.Get("voicerange"), T.Get("falloff"))
   OwOTailPhysics(T.Get("move"))
-  T.paw, T.pawicon = T.Get("paw"), T.Get("pawicon")
+  T.paw, T.pawicon, T.who = T.Get("paw"), T.Get("pawicon"), T.Get("who")
+  if T.sync and T.sync.ShowAll then T.sync.ShowAll() end
   if T.pawlook then T.pawlook:SetTexture("Interface\\AddOns\\OwOTails\\icons\\Paw" .. T.pawicon) end
   T.PlaceMinimap()
   if T.Get("sheet") == 1 then T.sheet:Show() else T.sheet:Hide() end
@@ -150,10 +151,12 @@ if GameOptions then
   button("OwOTailsCustomize", "OWOTAILS_CUSTOMIZE", "Customize your tail", function() T.Open() end)
   add("checkbutton", "show", "Show tails", "Show tails on characters in the world. Turn this off if you need every frame per second.")
   add("checkbutton", "others", "Show other players' tails", "Off shows only your own tail.", "show")
-  add("checkbutton", "autos", "Automatic tails", "Everybody in the OwO guild has a tail, also those who don't have OwO Tails. Off shows only the tails people chose themselves.", "others")
-  add("checkbutton", "worgen", "Show worgen", "Guild members who turned into a worgen look like one to you. Off shows them as themselves. Your own form is on the Worgen tab, or type /worgen.", "others")
+  add("dropdown", "who", "Whose tails", "Everyone who has OwO Tails, only friends, your group and your guild, or only your guild.", nil, nil, {"Everyone", "Friends and guild", "Guild only"})
+  add("checkbutton", "words", "Strangers' collar text", "Show what players outside your guild, friends and group wrote on their collar. Off shows their name there. Players you ignore always have IGNORED on theirs.", "others")
+  add("checkbutton", "autos", "Automatic tails", "Everybody in the OwO guild has a tail, also those who don't have OwO Tails, and so does anybody with OwO Tails who hasn't chosen one. Off shows only the tails people chose themselves.", "others")
+  add("checkbutton", "worgen", "Show worgen", "Players who turned into a worgen look like one to you. Off shows them as themselves. Your own form is on the Worgen tab, or type /worgen.", "others")
   add("checkbutton", "wag", "Tails wag", "Tails wag now and then, and react to emotes. Off keeps everybody's tail calm for you.", "show")
-  add("dropdown", "paw", "Paw over OwO Tails users", "Shows a paw when your mouse is over somebody in the guild who has OwO Tails too: as the cursor, or on their tooltip. The cursors for attacking, casting and looting stay as they are.", nil, nil, {"Off", "Cursor", "Tooltip"})
+  add("dropdown", "paw", "Paw over OwO Tails users", "Shows a paw when your mouse is over somebody who has OwO Tails too: as the cursor, or on their tooltip. The cursors for attacking, casting and looting stay as they are.", nil, nil, {"Off", "Cursor", "Tooltip"})
   add("dropdown", "pawicon", "Paw", "Which paw that is.", nil, nil, {"Furry paw", "Paw print", "Gold paw"})
   add("checkbutton", "minimap", "Minimap button", "Show the tail button on the minimap. /tails always works.")
   add("checkbutton", "sheet", "Character sheet button", "Show the tail button on your character sheet.")

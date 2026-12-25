@@ -7,6 +7,10 @@ local PAGE = "https://github.com/medarrow/OwOTails/releases"
 
 -- newest first; the first one is this version
 T.news = {
+  {"0.7.0", {"Tails outside the guild! You see the tail, ears, collar and worgen form of everybody who has OwO Tails, whatever their guild, and they see yours.",
+    "The options choose whose tails you see: everyone, friends and guild, or guild only. Another one hides the collar text of strangers.",
+    "Players you ignore are silent, and their collar says IGNORED.",
+    "Everybody with OwO Tails who hasn't chosen a tail gets an automatic one, not only in the OwO guild."}},
   {"0.6.3", {"Ears without a tail: the No tail button now leaves your ears and collar on, and brings the tail back when you press it again.",
     "Druids and shamans can stay a worgen when they shapeshift: a tick box on the Worgen tab, off unless you want it. You are asked once, the first time you turn into a worgen.",
     "Collars fit the Cataclysm worgen: around the throat and under the mane, not around the hair. And a Size slider on the Collar tab makes any collar tighter or wider.",
@@ -52,6 +56,8 @@ T.news = {
   }},
 }
 T.version = OwOTailVersion and OwOTailVersion() or T.news[1][1]
+-- "" or " beta 1". A beta never tells the guild its version or what's new in it. It does hear of releases, and the one with its own number counts as newer.
+T.beta = OwOTailVersion and (function(_, b) return b end)(OwOTailVersion()) or ""
 
 function T.VersionNumber(s)
   local _, _, a, b, c = string.find(s or "", "^(%d%d?)%.(%d%d?)%.(%d%d?)$")
@@ -104,10 +110,11 @@ function T.News(newer)   -- newer: a version somebody else has
     table.insert(UISpecialFrames, "OwOTailsNews")      -- Escape closes it
   end
   newer = newer or T.newer
-  if newer and not T.notes and S.AskNotes then S.AskNotes(0) end
-  w.Fill({newer and (T.notes or {{newer, {"Asking the guild what's new in it..."}}}) or {}, T.news})
+  local known = newer == T.version      -- the release of this beta: the list below is about it
+  if newer and not known and not T.notes and S.AskNotes then S.AskNotes(0) end
+  w.Fill({newer and not known and (T.notes or {{newer, {"Asking the guild what's new in it..."}}}) or {}, T.news})
   w.title:SetText(newer and "Version " .. newer .. " is out" or "What's new")
-  w.hint:SetText(newer and "You have " .. T.version .. ". Click the link and press Ctrl+C to copy it:" or "Downloads. Click the link and press Ctrl+C to copy it:")
+  w.hint:SetText(newer and "You have " .. T.version .. T.beta .. ". Click the link and press Ctrl+C to copy it:" or "Downloads. Click the link and press Ctrl+C to copy it:")
   w.scroll:SetVerticalScroll(0)
   w:Show()
   w.edit:SetText(PAGE) w.edit:SetText("")      -- changing the text fills in the link; set directly, it isn't drawn
@@ -251,17 +258,17 @@ function T.Newer(version, who)
   T.newer = version
   T.notes, S.part = nil, {}
   if T.Get("news") == 0 then return end
-  if OwOTailLoad("told") ~= version then S.asked = 0 S.AskNotes(2 + math.random() * 10) end
-  DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: " .. who .. " has a newer version, " .. version .. ". You have " .. T.version .. ". Type /tails news for the link.", .82, .55, .9)
+  if OwOTailLoad("told") ~= version and version ~= T.version then S.asked = 0 S.AskNotes(2 + math.random() * 10) end
+  DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: " .. who .. " has a newer version, " .. version .. ". You have " .. T.version .. T.beta .. ". Type /tails news for the link.", .82, .55, .9)
 end
 function S.HearVersion(text, sender)
   local theirs, mine = T.VersionNumber(text), T.VersionNumber(T.version)
   if not theirs then return end
   if theirs < mine then
-    if not S.tell then S.tell = math.max(GetTime() + 1 + math.random() * 9, (S.told or -100) + S.gap) end
+    if not S.tell and T.beta == "" then S.tell = math.max(GetTime() + 1 + math.random() * 9, (S.told or -100) + S.gap) end
   else
     S.tell = nil      -- they told everybody already
-    if theirs > mine then T.Newer(text, sender) end
+    if theirs > mine or theirs == mine and T.beta ~= "" then T.Newer(text, sender) end
   end
 end
 -- What's new in a version, for those who don't have it yet: "?n" and their version asks the guild, and one of those with a newer version answers
@@ -298,7 +305,7 @@ function S.HearNotes(text, sender)
     local from = string.sub(text, 3) local v = T.VersionNumber(from)
     if not v then return end
     if v < mine then
-      if not S.tellnotes and not S.sending and GetTime() - (S.toldnotes or -100) > 60 then S.tellnotes, S.notesfor = GetTime() + 1 + math.random() * 7, from end
+      if T.beta == "" and not S.tellnotes and not S.sending and GetTime() - (S.toldnotes or -100) > 60 then S.tellnotes, S.notesfor = GetTime() + 1 + math.random() * 7, from end
     elseif v == mine and S.wantnotes then S.wantnotes = GetTime() + 45 end      -- somebody else asked: the answer reaches everybody
     return
   end
@@ -336,9 +343,9 @@ function S.TickVersion(now)
   if S.tell and now >= S.tell then S.tell, S.told = nil, now if IsInGuild() then T.Send("!v" .. T.version) end end
   if S.popup and now >= S.popup and not UnitAffectingCombat("player") and not T.shown then
     S.popup = nil
-    OwOTailSave("seen", T.version)
+    OwOTailSave("seen", T.version .. T.beta)
     if T.Get("news") == 1 then T.News() end
   end
 end
-S.tell = GetTime() + 12 + math.random() * 6
-S.popup = OwOTailLoad("seen") ~= T.version and GetTime() + 10 or nil
+S.tell = T.beta == "" and GetTime() + 12 + math.random() * 6 or nil
+S.popup = OwOTailLoad("seen") ~= T.version .. T.beta and GetTime() + 10 or nil

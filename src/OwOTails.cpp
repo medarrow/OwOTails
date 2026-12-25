@@ -13,7 +13,8 @@
 // Some offsets come from VanillaHelpers (https://github.com/isfir/VanillaHelpers) and WeirdUtils. MIT license.
 
 #define NOMINMAX
-#define VERSION "0.6.3"      // the first entry in src/ui/news.lua must be the same
+#define VERSION "0.7.0"      // the first entry in src/ui/news.lua must be the same
+#define BETA " beta 1"      // "" for a release. A beta keeps quiet about its version, so nobody is told to update to it
 #include <windows.h>
 #include <share.h>
 
@@ -37,6 +38,7 @@ namespace { void logf(const char* f, ...); }
 #include "body.h"
 #include "neck.h"
 #include "look.h"
+#include "pack.h"
 #include "tailsim.h"
 
 namespace {
@@ -102,6 +104,8 @@ struct Choice { bool on = true; Look look; };
 std::map<uint64_t, Choice> g_show;               // players who chose (a tail, or none)
 std::map<std::string, Look> g_defaults;          // tails of players who did not, by name
 std::set<std::string> g_none;                    // players who want no tail, by name
+std::set<std::string> g_autos;                   // players outside that guild with an automatic tail: they have the mod and never chose, by name
+std::set<std::string> g_ignored;                 // on the ignore list: silent, and the plate of their collar says IGNORED
 std::string g_guild = "OwO";                     // everybody in this guild gets an automatic tail
 struct Auto { uint64_t key = 0; bool ok = false; Look look; };
 std::map<uint64_t, Auto> g_auto;                 // by player
@@ -651,7 +655,7 @@ void poseCollar(uintptr_t c) {
       for (int i = 0; i < steps; ++i) { V3 a = (pull - q.d * dot(pull, q.d)) * (pace * pace) - q.v * (2 * damp * pace); q.v = q.v + a * g; q.d = unit(q.d + q.v * g, {0, 0, -1}); q.v = q.v - q.d * dot(q.v, q.d); q.d = rest(q.d, &q.v); }
       if (!b) {        // the little ball inside doesn't follow at once
         q.lag = q.lag + (q.v - q.lag) * (1 - std::exp(-dt / .06)); double shake = len(q.v - q.lag); g_shake = std::max(g_shake, shake);
-        if (shake > 1.6 && l.bell % 4 && now - e.rang > e.gap && (e.who == 2 ? g_rings.others && len(apply(A, view)) < g_loud.bellYards + 30 : g_rings.mine)) e.gap = now - e.rang > 5000 ? 450 : std::min<DWORD>(3500, e.gap + 350 + rand() % 200), e.rang = now, jingle(l.bell % 4, l.sounds[4 + l.bell % 4], shake > 5, A, e.who);      // less and less often on a long run
+        if (shake > 1.6 && l.bell % 4 && !g_ignored.count(e.name) && now - e.rang > e.gap && (e.who == 2 ? g_rings.others && len(apply(A, view)) < g_loud.bellYards + 30 : g_rings.mine)) e.gap = now - e.rang > 5000 ? 450 : std::min<DWORD>(3500, e.gap + 350 + rand() % 200), e.rang = now, jingle(l.bell % 4, l.sounds[4 + l.bell % 4], shake > 5, A, e.who);      // less and less often on a long run
       }
     }
     e.at[b] = A; V3 z = q.d * -1., x = unit(ahead - z * dot(ahead, z), {1, 0, 0}), y = cross(z, x);
@@ -1008,7 +1012,7 @@ void setCollar(uintptr_t body, const Look* want, const char* name, int who) {
   EnterCriticalSection(&g_cs);
   if (g_collars.size() > 400) g_collars.clear();
   Collar& e = g_collars[c]; if (fresh) e = Collar(); e.look = *want; e.name = name ? name : ""; e.ring = ring; e.who = who;
-  std::string text = want->tag ? want->words.empty() ? e.name : want->words : "", key; uint32_t hash = 2166136261u; for (char x : text) hash = (hash ^ (uint8_t)x) * 16777619u;
+  std::string text = want->tag ? want->words.empty() ? e.name : g_ignored.count(e.name) ? "IGNORED" : want->words : "", key; uint32_t hash = 2166136261u; for (char x : text) hash = (hash ^ (uint8_t)x) * 16777619u;
   char b[96]; snprintf(b, sizeof b, "neck2%s_%06X_%06X_%06X_%08X", want->bell > 4 ? "c" : "", want->neckColour[0], want->neckColour[1], want->neckColour[2], text.empty() ? 0 : hash ^ (want->font * 8 + want->ink) * 0x9E3779B1u); key = b; bool same = e.shown == key; e.shown = key;
   LeaveCriticalSection(&g_cs);
   if (!same) {
@@ -1094,6 +1098,7 @@ void playCues() {      // on the main thread, every frame
 }
 // A voice. Not again while it still sounds.
 const Look* lookOf(uint64_t g, uintptr_t u, uint64_t me);
+bool ignored(uintptr_t unit) { const char* n = g_ignored.empty() || !valid(unit) ? nullptr : pPlayerName(unit, 0); return n && g_ignored.count(n); }
 namespace worgen { std::string recording(uintptr_t unit, const char* line, uint32_t take); }
 uint32_t halfMinute() { FILETIME t; GetSystemTimeAsFileTime(&t); return (uint32_t)(((uint64_t)t.dwHighDateTime << 32 | t.dwLowDateTime) / 300000000ull); }      // world time, so the same everywhere
 // how: 0 an emote or guild chat, 1 said (quieter, and not as far), 2 yelled (carries further)
@@ -1104,7 +1109,7 @@ void say(uint64_t guid, int what, int how = 0) {
   static std::map<std::pair<uint64_t, int>, std::pair<uint32_t, int>> made; if (made.size() > 2000) made.clear();      // counted even when it isn't heard: the others count it too
   uint32_t half = halfMinute(); auto& count = made[{guid, what}]; if (count.first != half) count = {half, 0}; const int nth = count.second++;
   uint64_t me = pActivePlayer(); uintptr_t u = pObjectPtr(kPlayer, nullptr, guid, 0); tail::V3 at, my; if (!g_rings.voices || !whereIs(guid, at) || !whereIs(me, my)) return;
-  const Look* l = lookOf(guid, u, me); const auto& k = sounds[what]; if ((l && l->voice == 3) || tail::len(at - my) > k.most * reach[how] * g_loud.voiceReach) return;
+  if (ignored(u)) return; const Look* l = lookOf(guid, u, me); const auto& k = sounds[what]; if ((l && l->voice == 3) || tail::len(at - my) > k.most * reach[how] * g_loud.voiceReach) return;
   DWORD now = GetTickCount(); if (g_said.size() > 500) g_said.clear(); Said& s = g_said[guid]; if (s.what && now - s.at < sounds[s.what].ms) return;
   for (Playing& p : g_playing) if (p.cue.guid == guid && p.cue.what == s.what && s.what) return;
   int pick = look::choose(l ? l->sounds[what - 1] : look::kStandard[what - 1], guid, what, half, nth); if (pick < 0) return;
@@ -1149,8 +1154,9 @@ bool inGuild(uint64_t g, uintptr_t fields) {
   }
   return k.ours;
 }
-const Look* guildLook(uint64_t g, uintptr_t fields) {
-  if (!valid(fields) || !inGuild(g, fields)) return nullptr;
+// asked: also outside that guild
+const Look* guildLook(uint64_t g, uintptr_t fields, bool asked) {
+  if (!valid(fields) || (!asked && !inGuild(g, fields))) return nullptr;
   uint64_t key = (uint64_t)rd<uint32_t>(fields + FBytes) << 32 | (rd<uint32_t>(fields + FBytes0) & 0xFFFFFF) | 1ull << 31;
   if (g_auto.size() > 1000) g_auto.clear();
   Auto& a = g_auto[g];
@@ -1199,7 +1205,7 @@ const Look* lookOf(uint64_t g, uintptr_t u, uint64_t me) {
   else if (!want) if (const char* name = pPlayerName(u, 0)) {
     auto d = g_defaults.find(name);
     if (d != g_defaults.end()) want = &d->second;
-    else if ((g == me || g_view.autos) && !g_none.count(name)) want = guildLook(g, rd<uintptr_t>(u + UnitFields));
+    else if ((g == me || g_view.autos) && !g_none.count(name)) want = guildLook(g, rd<uintptr_t>(u + UnitFields), g == me || g_autos.count(name));
   }
   return want && !g_all && !look::allowed(want->shape, want->pattern, pPlayerName(u, 0)) ? nullptr : want;
 }
@@ -1316,12 +1322,25 @@ int __fastcall luaAuto(void* L) {
   if ((keep && !look::parse(c.c_str(), l)) || !autoLook(pGuidFromName(str(L, 1).c_str()), l, keep)) { pPushNil(L); return 1; }
   pPushString(L, look::encode(l).c_str()); return 1;
 }
-// OwOTailDefault(name, code | "none" | "0"): what this player told us; 0 forgets it, which leaves the automatic tail
+// OwOTailDefault(name, code | "none" | "auto" | "0" [, 1: without the words on the collar]): what this player told us. auto: the automatic tail whatever their guild; 0 forgets it, which leaves that to the guild
 int __fastcall luaDefault(void* L) {
-  Look l; std::string who = str(L, 1), c = str(L, 2); bool code = look::parse(c.c_str(), l); if (!code && c != "0" && c != "none") return 0;
-  g_defaults.erase(who); g_none.erase(who);
-  if (code) g_defaults[who] = l; else if (c == "none") g_none.insert(who);
+  Look l; std::string who = str(L, 1), c = str(L, 2); bool code = look::parse(c.c_str(), l); if (!code && c != "0" && c != "none" && c != "auto") return 0;
+  g_defaults.erase(who); g_none.erase(who); g_autos.erase(who); if (pIsNumber(L, 3) && pToNumber(L, 3)) l.words.clear();
+  if (code) g_defaults[who] = l; else if (c == "none") g_none.insert(who); else if (c == "auto") g_autos.insert(who);
   return 0;
+}
+// OwOTailPack(code): the same look in as few characters as possible, for a message; OwOTailUnpack(those): the code. Nil if it isn't one.
+int __fastcall luaPack(void* L) { Look l; if (look::parse(str(L, 1).c_str(), l)) pPushString(L, pack::pack(l).c_str()); else pPushNil(L); return 1; }
+int __fastcall luaUnpack(void* L) { Look l; if (pack::unpack(str(L, 1), l)) pPushString(L, look::encode(l).c_str()); else pPushNil(L); return 1; }
+// OwOTailNear(): the names of the players in view, without your own, with commas between
+int __fastcall luaNear(void* L) {
+  std::vector<uint64_t> guids; std::string s; pEnumVisible(&collect, &guids); const uint64_t me = pActivePlayer();
+  for (uint64_t g : guids) if (g != me) { uintptr_t u = pObjectPtr(kPlayer, nullptr, g, 0); const char* n = valid(u) ? pPlayerName(u, 0) : nullptr; if (n && *n) s += (s.empty() ? "" : ",") + std::string(n); }
+  pPushString(L, s.c_str()); return 1;
+}
+// OwOTailIgnore("Name,Name"): the whole ignore list; empty for nobody
+int __fastcall luaIgnore(void* L) {
+  std::string s = str(L, 1); EnterCriticalSection(&g_cs); g_ignored.clear(); for (size_t i = 0; i < s.size();) { size_t j = std::min(s.find(',', i), s.size()); if (j > i) g_ignored.insert(s.substr(i, j - i)); i = j + 1; } LeaveCriticalSection(&g_cs); return 0;
 }
 int __fastcall luaGuild(void* L) { if (pIsString(L, 1)) g_guild = pToString(L, 1), g_guilds.clear(); pPushString(L, g_guild.c_str()); return 1; }   // OwOTailGuild([name]): "*" is everybody
 // OwOTailFrame(modelFrame, code | 1 | 0 [, headwind [, name on the plate]]): the frame must be a Model (PlayerModel, DressUpModel...)
@@ -1504,7 +1523,7 @@ int __fastcall luaPaw(void* L) {
   g_paw.icon = n; return 0;
 }
 int __fastcall luaCombat(void* L) { g_combat = pIsNumber(L, 1) ? pToNumber(L, 1) != 0 : -1; return 0; }   // OwOTailCombat(1 | 0 | nil), for tests
-int __fastcall luaVersion(void* L) { pPushString(L, VERSION); return 1; }
+int __fastcall luaVersion(void* L) { pPushString(L, VERSION); pPushString(L, BETA); return 2; }
 int __fastcall luaBuild(void* L) { pPushString(L, BUILD_ID); return 1; }
 // OwOTailSave(key, value) and OwOTailLoad(key): OwOTails.ini next to the DLL
 int __fastcall luaSave(void* L) { std::string k = str(L, 1), v = str(L, 2); if (!k.empty()) WritePrivateProfileStringA("tails", k.c_str(), v.empty() ? nullptr : v.c_str(), gamePath("OwOTails.ini").c_str()); return 0; }
@@ -1570,7 +1589,8 @@ void __fastcall hkLoadScripts() {
   pRegister("OwOTailCombat", reinterpret_cast<uintptr_t>(&luaCombat));
   pRegister("OwOTailBuild", reinterpret_cast<uintptr_t>(&luaBuild));
   pRegister("OwOTailVersion", reinterpret_cast<uintptr_t>(&luaVersion));
-  pRegister("OwOTailGuild", reinterpret_cast<uintptr_t>(&luaGuild));
+  pRegister("OwOTailGuild", reinterpret_cast<uintptr_t>(&luaGuild)); pRegister("OwOTailPack", reinterpret_cast<uintptr_t>(&luaPack)); pRegister("OwOTailUnpack", reinterpret_cast<uintptr_t>(&luaUnpack));
+  pRegister("OwOTailNear", reinterpret_cast<uintptr_t>(&luaNear)); pRegister("OwOTailIgnore", reinterpret_cast<uintptr_t>(&luaIgnore));
   pRegister("OwOTailForm", reinterpret_cast<uintptr_t>(&luaForm)); pRegister("OwOTailOver", reinterpret_cast<uintptr_t>(&luaOver)); pRegister("OwOTailWorgen", reinterpret_cast<uintptr_t>(&luaWorgen));
   pRegister("OwOTailWag", reinterpret_cast<uintptr_t>(&luaWag));
 #ifdef OWO_DEV
@@ -1617,6 +1637,6 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
   if (ok && !(mine(0x623C80, 0x83DC8B53) && mine(0x459270, 0x3BEC8B55) && mine(0x458250, 0xF18B5653) && hook(0x459270, &worgen::hkSoundOf, worgen::oSoundOf) && hook(0x623C80, &worgen::hkEmoteSound, worgen::oEmoteSound) && hook(0x458250, &worgen::hkErrorSound, worgen::oErrorSound))) logf("no worgen voices");
   if (!ok || !mine(cata::kTables, 0x83EC8B55) || !mine(cata::kBuild, 0x83DC8B53) || !mine(cata::kInit, 0x53EC8B55) || !mine(cata::kHelmet, 0x81EC8B55) || !(hook(cata::kTables, &cata::hkTables, cata::oTables) && hook(cata::kBuild, &cata::hkBuild, cata::oBuild) && hook(cata::kInit, &cata::hkInit, cata::oInit) && hook(cata::kHelmet, &cata::hkHelmet, cata::oHelmet))) logf("no newer worgen");
   srand(GetTickCount());
-  logf("OwOTails " VERSION " build " BUILD_ID ": hooks %s", ok ? "ok" : "FAILED");
+  logf("OwOTails " VERSION BETA " build " BUILD_ID ": hooks %s", ok ? "ok" : "FAILED");
   return TRUE;
 }
