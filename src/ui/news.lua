@@ -7,7 +7,8 @@ local PAGE = "https://github.com/medarrow/OwOTails/releases"
 
 -- newest first; the first one is this version
 T.news = {
-  {"0.7.0", {"Tails outside the guild! You see the tail, ears, collar and worgen form of everybody who has OwO Tails, whatever their guild, and they see yours.",
+  {"0.7.0", {"Ears can have colours of their own: Ears tab, Ear colours. They start as the tail's, and Match colours on that tab does just the ears.",
+    "Tails outside the guild! You see the tail, ears, collar and worgen form of everybody who has OwO Tails, whatever their guild, and they see yours.",
     "The options choose whose tails you see: everyone, friends and guild, or guild only. Another one hides the collar text of strangers.",
     "Players you ignore are silent, and their collar says IGNORED.",
     "Everybody with OwO Tails who hasn't chosen a tail gets an automatic one, not only in the OwO guild."}},

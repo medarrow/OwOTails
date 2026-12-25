@@ -61,6 +61,7 @@ inline std::string pack(const look::Look& l) {
   }
   w.opt(l.weight, 8, 128); w.put(l.beast, 1);
   const bool heard = memcmp(l.sounds, kStandard, sizeof kStandard) != 0; w.put(heard, 1); if (heard) for (int k = 0; k < kKinds; ++k) w.opt(l.sounds[k], 24, kStandard[k]);
+  uint32_t e[3]; fineEars(l, e); const bool own = e[0] | e[1] | e[2]; w.put(own, 1); if (own) for (uint32_t c : e) w.put(c, 16);
   return write(w.bits);
 }
 inline bool unpack(const std::string& s, look::Look& o) {
@@ -77,6 +78,7 @@ inline bool unpack(const std::string& s, look::Look& o) {
   }
   l.weight = r.opt(8, 128); l.beast = r.get(1) != 0;
   if (r.get(1)) for (int k = 0; k < kKinds; ++k) l.sounds[k] = r.opt(24, kStandard[k]) & known(k);
+  if (r.get(1)) { uint32_t e[3]; for (uint32_t& c : e) c = r.get(16); wideEars(e, l); }
   if (l.ear > 15 || l.mark >= kMarks || l.collar >= kCollars || l.words.size() > kWords) return false;
   return parse(encode(l).c_str(), o);      // the same checks as for every other code
 }

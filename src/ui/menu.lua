@@ -43,6 +43,7 @@ T.rings = {"Off", "Cat bell", "Sleigh bells", "Cow bell"}
 T.tags = {"None", "Name plate", "Round", "Heart", "Bone"}
 T.ears = {"None", "Cat", "Fox", "Wolf", "Bunny", "Mouse", "Floppy", "Deer", "Snow leopard", "Mishi"}
 T.marks = {"Plain", "Tipped", "Edged", "Spotted", "Fur inside"}
+T.eowns = {"Like the tail", "Their own"}
 T.bares = {"Keep", "Hide"}
 -- Tails made for one person: nobody else sees them here, can use their code or (in the DLL) wear them.
 -- And one set that is a secret: a character who knows the word (/tails <word>) can use it from then on. Everybody sees it on them.
@@ -84,12 +85,13 @@ T.options = {
   {"choice", "wag", "Wagging", "Now and then or often: by itself while you stand around, and when somebody uses an emote like /pat or /hug on you. For emotes: only then. /wag wags it right away.", tab = 4},
   {"choice", "voice", "Voice", "Cats purr and dogs pant when somebody uses /pat on them. Quiet: your character never makes a sound, not even with /purr, /meow, /bark, /pant or /howl, and nobody hears one.", tab = 4},
   {"text", "sounds", "Sounds", "Which sounds your character makes, and the bell on the collar: tick as many as you like. Each time one of them is picked at random, the same one for everybody.", tab = 4},
-  {"choice", "ear", "Ears", "Ears on top of your head, in the colours of the tail.", tab = 2},
+  {"choice", "ear", "Ears", "Ears on top of your head, in the colours of the tail or their own.", tab = 2},
   {"choice", "mark", "Ear markings", "Tips or edges in the markings colour. Fur inside: no skin showing, the inside is just the second colour.", tab = 2},
   {"choice", "bare", "Own ears", "Keep or hide the ears your character has by itself. Everybody sees what you choose here. Only while you wear other ears.", tab = 2},
-  {"color", 1, "Main colour", "The outside of the ears. The tail has the same colour.", tab = 2},
-  {"color", 2, "Second colour", "The inside of the ears. The tail has the same colour.", tab = 2},
-  {"color", 3, "Markings", "Tips and edges. The tail has the same colour.", tab = 2},
+  {"choice", "eown", "Ear colours", "Like the tail: ears and tail always match. Their own: colours only for the ears. Everybody sees them, if they have this version of OwO Tails; others see the tail's.", tab = 2},
+  {"color", 7, "Main colour", "The outside of the ears. As long as the ear colours are like the tail, this changes the tail too.", tab = 2},
+  {"color", 8, "Second colour", "The inside of the ears. As long as the ear colours are like the tail, this changes the tail too.", tab = 2},
+  {"color", 9, "Markings", "Tips and edges. As long as the ear colours are like the tail, this changes the tail too.", tab = 2},
   {"slide", 8, "Size", "How big the ears are.", function(v) return string.format("%d%%", 40 + v * 120 / 255 + .5) end, tab = 2},
   {"slide", 9, "Spread", "Close together on top, or out to the sides.", function(v) return string.format("%+d", (v - 128) * 100 / 127) end, tab = 2},
   {"slide", 10, "Height", "Lower or higher on the head.", function(v) return string.format("%+d", (v - 128) * 100 / 127) end, tab = 2},
@@ -152,24 +154,41 @@ function T.Hear(k)      -- one of the ticked ones, for this player only
 end
 -- S and six digits for each kind of sound, at the very end of a code. The first two digits of the sleigh bells are the size of the collar (0 as it fits):
 -- versions before 0.6.3 leave out sounds they don't know, and with them this. Those of the cowbells are the gravity, and the first bit after the size is the tail on druid forms.
-function T.SoundCode(sounds, size, weight, beast)
-  local s, own = "S", (size or 128) ~= 128 or (weight or 128) ~= 128 or beast == 1
-  for i, m in ipairs(T.standard) do own = own or sounds[i] ~= m s = s .. string.format("%06X", sounds[i] + (i == 7 and (size and math.mod(size + 128, 256) * 65536 or 0) + (beast == 1 and 32768 or 0) or i == 8 and weight and math.mod(weight + 128, 256) * 65536 or 0)) end
+-- Three colours of the ears' own are spread over the first two digits of purr, meow, bark, pant and cat, and bits 7-14 of the sleigh bells (look.h).
+function T.Fine(n) local r, g, b = T.RGB(n) return math.floor(r * 31 + .5) * 2048 + math.floor(g * 63 + .5) * 32 + math.floor(b * 31 + .5) end
+function T.Wide(v)
+  local r, g, b = math.floor(v / 2048), math.mod(math.floor(v / 32), 64), math.mod(v, 32)
+  return (r * 8 + math.floor(r / 4)) * 65536 + (g * 4 + math.floor(g / 16)) * 256 + b * 8 + math.floor(b / 4)
+end
+function T.EarBits(l)
+  if l.eown ~= 1 or l.ear == 0 then return end
+  local a, b, c = T.Fine(l.color[7]), T.Fine(l.color[8]), T.Fine(l.color[9])
+  if a + b + c == 0 then c = 1 end      -- all 0 means like the tail
+  return {math.floor(a / 256) * 65536, math.mod(a, 256) * 65536, math.floor(b / 256) * 65536, math.mod(b, 256) * 65536, 0, math.floor(c / 256) * 65536, math.mod(c, 256) * 128, 0}
+end
+-- Which colour a line of the menu is about: those of the ears are the tail's until they have their own.
+function T.Hue(key) return key > 6 and T.look.eown ~= 1 and key - 6 or key end
+function T.SoundCode(sounds, size, weight, beast, ears)
+  local s, own = "S", (size or 128) ~= 128 or (weight or 128) ~= 128 or beast == 1 or ears ~= nil
+  for i, m in ipairs(T.standard) do own = own or sounds[i] ~= m s = s .. string.format("%06X", sounds[i] + (ears and ears[i] or 0) + (i == 7 and (size and math.mod(size + 128, 256) * 65536 or 0) + (beast == 1 and 32768 or 0) or i == 8 and weight and math.mod(weight + 128, 256) * 65536 or 0)) end
   return own and s or ""
 end
 function T.Decode(code)
-  local sounds, size, weight, beast = {}, 128, 128, 0 for i, m in ipairs(T.standard) do sounds[i] = m end
+  local sounds, size, weight, beast, ears = {}, 128, 128, 0, nil for i, m in ipairs(T.standard) do sounds[i] = m end
   local cut = 1 + 6 * table.getn(T.voicekinds)
   if type(code) == "string" and string.len(code) >= 36 + cut and string.sub(code, -cut, -cut) == "S" then
     local tail = string.sub(code, 1 - cut)
     if string.find(tail, "[^0-9A-F]") then return end
     size, weight, beast = math.mod(tonumber(string.sub(tail, 37, 38), 16) + 128, 256), math.mod(tonumber(string.sub(tail, 43, 44), 16) + 128, 256), tonumber(string.sub(tail, 39, 39), 16) >= 8 and 1 or 0
     for i, v in ipairs(T.voicesof) do sounds[i] = math.mod(tonumber(string.sub(tail, i * 6 - 5, i * 6), 16), 2 ^ v.count) end      -- without those of a newer version
+    local function top(i) return tonumber(string.sub(tail, i * 6 - 5, i * 6 - 4), 16) end
+    local a, b, c = top(1) * 256 + top(2), top(3) * 256 + top(4), top(6) * 256 + math.mod(math.floor(tonumber(string.sub(tail, 37, 42), 16) / 128), 256)
+    if a + b + c > 0 then ears = {T.Wide(a), T.Wide(b), T.Wide(c)} end
     code = string.sub(code, 1, -1 - cut)
   end
   if type(code) ~= "string" or (string.len(code) ~= 36 and string.len(code) ~= 37 and string.len(code) ~= 39 and string.len(code) ~= 40 and string.len(code) ~= 46 and string.len(code) ~= 54 and (string.len(code) < 83 or string.len(code) > 133 or math.mod(string.len(code), 2) == 0)) or string.sub(code, 1, 3) ~= "T1:" or string.find(code, "[^0-9A-Fa-f]", 4) then return end
   local function h(a, n) return tonumber(string.sub(code, a, a + n - 1), 16) end
-  local l = {sounds = sounds, beast = beast, shape = h(4, 1), pattern = h(5, 1), rest = h(36, 1), when = string.len(code) > 36 and h(37, 1) or 0, wag = string.len(code) >= 40 and math.mod(h(40, 1), 4) or 0, voice = string.len(code) >= 40 and math.floor(h(40, 1) / 4) or 0, ear = 0, mark = 0, bare = 0, collar = 0, bell = 0, ring = 1, tag = 0, words = "", font = 0, ink = 0, color = {}, slide = {}}
+  local l = {sounds = sounds, beast = beast, shape = h(4, 1), pattern = h(5, 1), rest = h(36, 1), when = string.len(code) > 36 and h(37, 1) or 0, wag = string.len(code) >= 40 and math.mod(h(40, 1), 4) or 0, voice = string.len(code) >= 40 and math.floor(h(40, 1) / 4) or 0, ear = 0, mark = 0, bare = 0, eown = 0, collar = 0, bell = 0, ring = 1, tag = 0, words = "", font = 0, ink = 0, color = {}, slide = {}}
   if not T.shapes[l.shape + 1] or not T.patterns[l.pattern + 1] or l.rest >= table.getn(T.rests) or l.when > 2 then return end
   for i = 8, 18 do l.slide[i] = 128 end l.slide[19] = weight
   l.color[4], l.color[5], l.color[6] = 5326678, 15390794, 12039091      -- dark leather, gold, silver
@@ -190,6 +209,7 @@ function T.Decode(code)
     if l.mark == 12 or l.mark > 3 and l.mark < 8 then l.mark, l.bare = l.mark - 4, 1 end
     if l.mark == 8 then l.mark = 4 end
     if not T.ears[l.ear + 1] or l.mark >= table.getn(T.marks) then return end
+    if ears and l.ear > 0 then l.eown = 1 for i = 1, 3 do l.color[6 + i] = ears[i] end end
   end
   for i = 1, 3 do l.color[i] = h(6 * i, 6) end
   for i = 1, 6 do l.slide[i] = h(22 + 2 * i, 2) end
@@ -208,7 +228,7 @@ function T.Encode(l)
   for i = 1, 6 do s = s .. string.format("%02X", l.slide[i]) end
   return s .. l.rest .. l.when .. ((l.slide[7] ~= 128 or l.wag + l.voice > 0 or more) and string.format("%02X", l.slide[7]) or "") .. ((l.wag + l.voice > 0 or more) and string.format("%X", l.wag + l.voice * 4) or "")
     .. (more and string.format("%X%X%02X%02X", l.ear, (l.mark == 4 and 8 or l.mark) + l.bare * 4, l.slide[8], l.slide[9]) .. ((moved ~= "80808080" or l.collar > 0) and moved or "") .. neck or "")
-    .. T.SoundCode(l.sounds, l.collar > 0 and l.slide[18], l.slide[19], l.beast)
+    .. T.SoundCode(l.sounds, l.collar > 0 and l.slide[18], l.slide[19], l.beast, T.EarBits(l))
 end
 function T.RGB(n) return math.floor(n / 65536) / 255, math.mod(math.floor(n / 256), 256) / 255, math.mod(n, 256) / 255 end
 function T.PresetOf(code)   -- resting, when, wagging and the ears are chosen apart from the species
@@ -383,9 +403,9 @@ function T.Refresh()
 end
 function T.Keep(old, new)   -- another tail, but the same habits and ears
   if not old then return end
-  for _, k in ipairs({"rest", "beast", "wag", "voice", "ear", "mark", "bare", "collar", "bell", "ring", "tag", "words", "font", "ink", "sounds"}) do new[k] = old[k] end
+  for _, k in ipairs({"rest", "beast", "wag", "voice", "ear", "mark", "bare", "eown", "collar", "bell", "ring", "tag", "words", "font", "ink", "sounds"}) do new[k] = old[k] end
   for i = 8, 19 do new.slide[i] = old.slide[i] end
-  for i = 4, 6 do new.color[i] = old.color[i] end
+  for i = 4, 9 do new.color[i] = old.color[i] end
   new.own = 1
 end
 function T.Use(code)   -- a species
@@ -393,7 +413,7 @@ function T.Use(code)   -- a species
   if not new then return end      -- never without a look: the menu needs one
   T.look = new
   T.Keep(old, new)
-  if string.len(code) >= 46 then local l = T.Decode(code) T.look.ear, T.look.mark, T.look.bare = l.ear, l.mark, l.bare for i = 8, 13 do T.look.slide[i] = l.slide[i] end
+  if string.len(code) >= 46 then local l = T.Decode(code) T.look.ear, T.look.mark, T.look.bare, T.look.eown = l.ear, l.mark, l.bare, l.eown for i = 7, 9 do T.look.color[i] = l.color[i] end for i = 8, 13 do T.look.slide[i] = l.slide[i] end
     if l.collar > 0 then for _, k in ipairs({"collar", "bell", "ring", "tag", "words", "font", "ink"}) do T.look[k] = l[k] end for i = 14, 18 do T.look.slide[i] = l.slide[i] end for i = 4, 6 do T.look.color[i] = l.color[i] end end end   -- a set with ears
   T.Changed()
 end
@@ -421,6 +441,7 @@ function T.Step(opt, d)
   elseif kind == "choice" then
     local list = T[key .. "s"]
     repeat l[key] = math.mod(l[key] + d + table.getn(list), table.getn(list)) until list[l[key] + 1]
+    if key == "eown" and l.eown == 1 and not l.color[7] then for i = 1, 3 do l.color[6 + i] = l.color[i] end end      -- they start as they were
     if key == "bell" and l.bell > 0 and l.ring > 0 then l.ring = l.bell == 2 and 3 or l.ring == 3 and 1 or l.ring end      -- each starts with the sound it should have
     if key == "ring" and l.ring > 0 and l.bell == 0 then l.bell = l.ring == 3 and 2 or 1 end
     if (key == "ring" or key == "bell") and l[key] > 0 and l.ring > 0 then T.Hear(5 + l.ring) end
@@ -429,7 +450,7 @@ function T.Step(opt, d)
     if key == "wag" and T.shown then OwOTailWag(T.shown.model, l.wag < 3 and "wag" or "none", 3, .8) end
   elseif kind == "text" then if key == "sounds" then return T.Sounds() end return T.Words()
   elseif kind == "color" then
-    local at = d > 0 and 0 or 1
+    key = T.Hue(key) local at = d > 0 and 0 or 1
     for i = 1, table.getn(T.palette) do if T.palette[i] == l.color[key] then at = i end end
     l.color[key] = T.palette[math.mod(at - 1 + d + table.getn(T.palette), table.getn(T.palette)) + 1]
   else
@@ -450,6 +471,13 @@ function T.Random()
 end
 -- The same tail in the character's own colours.
 function T.Match()
+  if T.tab == 2 and T.look.eown == 1 then      -- the ears alone; fur, whatever the tail is
+    local l = T.Decode(T.Encode(T.look)) l.shape = 2
+    local code = OwOTailAuto("player", T.Encode(l)) l = code and T.Decode(code)
+    if not l then return UIErrorsFrame:AddMessage("Can't tell the colours of this body.", 1, .1, .1) end
+    for i = 1, 3 do T.look.color[6 + i] = l.color[i] end
+    return T.Changed()
+  end
   local code = OwOTailAuto("player", T.Encode(T.look))
   if not code then return UIErrorsFrame:AddMessage("Can't tell the colours of this body.", 1, .1, .1) end
   local l = T.Decode(code)
@@ -710,12 +738,13 @@ end
 -- The two extra buttons, in each layout's own style.
 function T.Extras(p, w, h, kind)
   local m, c, s = T.Button(p, "Match colours", w, h, kind, T.Match), T.Button(p, "Tail code", w, h, kind, function() T.Code() end), T.Button(p, "Match shape", w, h, kind, T.MatchShape)
-  T.Tip(m, "Match colours", "Gives this tail the colours of your hair, or of your skin if the tail has no fur. The shape stays.")
+  T.Tip(m, "Match colours", "Gives this tail the colours of your hair, or of your skin if the tail has no fur. The shape stays. On the Ears tab it does the ears, if they have their own colours.")
   T.Tip(s, "Match shape", "Picks the kind of tail and markings that suit your race and class. The colours stay.")
   T.Tip(c, "Tail code", "Copy your tail as a short text, or paste one.")
   return m, c, s
 end
 function T.PickColor(key)
+  key = T.Hue(key)
   local r, g, b = T.RGB(T.look.color[key])
   local c = ColorPickerFrame
   c:Hide()
@@ -918,7 +947,7 @@ function T.Row(p, opt, st, bkind)
     if st.side then sw:SetPoint("CENTER", mid, "CENTER", 0, 0) else sw:SetPoint("RIGHT", mid, "RIGHT", -(st.swatch or 10), st.dy or 0) end
     edge:SetPoint("TOPLEFT", sw, "TOPLEFT", -1, 1) edge:SetPoint("BOTTOMRIGHT", sw, "BOTTOMRIGHT", 1, -1)
     mid:SetScript("OnClick", function() T.PickColor(key) end)
-    r.Refresh = function() sw:SetTexture(T.RGB(T.look.color[key])) if not st.side then value:SetText(opt[3]) end end
+    r.Refresh = function() sw:SetTexture(T.RGB(T.look.color[T.Hue(key)])) if not st.side then value:SetText(opt[3]) end end
   elseif kind == "choice" then
     mid:SetScript("OnClick", function() T.Step(opt, 1) end)
     r.Refresh = function() local n = T[key .. "s"][(opt.tab == 5 and T.form or T.look)[key] + 1] value:SetText(st.side and n or opt[3] .. ": " .. n) end
