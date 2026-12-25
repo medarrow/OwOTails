@@ -116,6 +116,20 @@ end
 -- those comes into view they are told privately, with Turtle's hidden message to one player. The group is told when somebody joins.
 S.speak = nil      -- true: also speak on LFT, which everybody there can see. Not before Mishi says so.
 S.LFT, S.out = "LFT", {}
+-- The server lets new characters say nothing there ("You are unable to speak yet."), so a hello only counts once it comes back from the server.
+-- Until then S.saying holds it. Refused, or nothing back in 10 seconds: not said, and whoever comes into view is told privately. After a refusal
+-- not again before the next level, or half a day later for those who were silenced for another reason.
+function S.Said()
+  OwOTailSave(T.Key() .. ".hello", time() .. " " .. S.saying.text) OwOTailSave(T.Key() .. ".mute", "") S.saying = nil
+  for _, o in pairs(S.far) do o.need = nil end
+end
+function S.Refused()
+  S.saying = nil OwOTailSave(T.Key() .. ".mute", UnitLevel("player") .. " " .. time())
+end
+function S.Muted()
+  local _, _, level, at = string.find(OwOTailLoad(T.Key() .. ".mute") or "", "^(%d+) (%d+)$")
+  return level and tonumber(level) == UnitLevel("player") and math.abs(time() - at) < 43200
+end
 function S.Hello()
   local c = S.Mine() if c == "0" and OwOTailsDefaults[UnitName("player")] then c = OwOTailsDefaults[UnitName("player")] end
   local p = c ~= "0" and c ~= "none" and OwOTailPack(c)
@@ -131,7 +145,8 @@ end
 function S.SendNow(way, text, who)
   if way == "LFT" then
     local id = S.Channel()
-    if not id or not S.speak then return end
+    if not id or not S.speak then S.saying = nil return end
+    if S.saying then S.saying.at = GetTime() end
     SendChatMessage(text, "CHANNEL", nil, id)
   elseif way == "private" then SendAddonMessage("TW_CHAT_MSG_WHISPER<" .. who .. ">", text, "GUILD")
   else
@@ -206,12 +221,12 @@ function S.TickFar(now)
     S.hello, S.helloed = nil, now
     local s = S.Hello()
     local _, _, at, said = string.find(OwOTailLoad(T.Key() .. ".hello") or "", "^(%d+) (.*)$")
-    if S.speak and S.Channel() and not (said == s and math.abs(time() - at) < 600) then      -- not again after every /reload
-      S.Say("LFT", s) OwOTailSave(T.Key() .. ".hello", time() .. " " .. s)
-      for _, o in pairs(S.far) do o.need = nil end
+    if S.speak and S.Channel() and not S.Muted() and not (said == s and math.abs(time() - at) < 600) then      -- not again after every /reload
+      S.saying = {text = s, at = now} S.Say("LFT", s)
     end
     S.greet = nil S.Say("group", s)
   end
+  if S.saying and now - S.saying.at > 10 then S.saying = nil end
   if S.greet and now >= S.greet and not S.hello and not T.shown then S.greet = nil S.Say("group", S.Hello()) end
   if now >= (S.looked or 0) then
     S.looked, S.near = now + 2, {}
@@ -220,7 +235,7 @@ function S.TickFar(now)
       for name in string.gfind(OwOTailNear(), "[^,]+") do
         S.near[name] = true
         local o = S.far[name]
-        if o and o.need and not S.hello and n < 5 then n = n + 1 o.need = nil s = s or S.Hello() S.Say("private", s, name) end
+        if o and o.need and not S.hello and not S.saying and n < 5 then n = n + 1 o.need = nil s = s or S.Hello() S.Say("private", s, name) end
       end
     end
   end
@@ -308,11 +323,13 @@ function S.List()
   local m, far = 0, "" for name in pairs(S.far) do m = m + 1 if m <= 40 then far = far .. (m > 1 and ", " or "") .. name end end
   if m > 0 then DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: " .. m .. " outside your guild: " .. far .. (m > 40 and " and more." or "")) end
 end
-S:RegisterEvent("CHAT_MSG_CHANNEL") S:RegisterEvent("PARTY_MEMBERS_CHANGED") S:RegisterEvent("RAID_ROSTER_UPDATE") S:RegisterEvent("IGNORELIST_UPDATE") S:RegisterEvent("FRIENDLIST_UPDATE")
+S:RegisterEvent("CHAT_MSG_SYSTEM") S:RegisterEvent("PLAYER_LEVEL_UP") S:RegisterEvent("CHAT_MSG_CHANNEL") S:RegisterEvent("PARTY_MEMBERS_CHANGED") S:RegisterEvent("RAID_ROSTER_UPDATE") S:RegisterEvent("IGNORELIST_UPDATE") S:RegisterEvent("FRIENDLIST_UPDATE")
 S:RegisterEvent("CHAT_MSG_ADDON") S:RegisterEvent("CHAT_MSG_EMOTE") S:RegisterEvent("GUILD_ROSTER_UPDATE") S:RegisterEvent("PLAYER_GUILD_UPDATE")
 S:SetScript("OnEvent", function()
   if event == "CHAT_MSG_CHANNEL" then      -- a busy one: the cheapest test first
-    if string.sub(arg1 or "", 1, 4) == "OwO1" and arg2 ~= UnitName("player") and string.lower(arg9 or "") == "lft" then S.HearFar(arg1, arg2, "LFT") end
+    if string.sub(arg1 or "", 1, 4) == "OwO1" and string.lower(arg9 or "") == "lft" then
+      if arg2 ~= UnitName("player") then S.HearFar(arg1, arg2, "LFT") elseif S.saying then S.Said() end
+    end
     return
   end
   if event == "CHAT_MSG_EMOTE" then   -- /e wags her tail: works for everybody in sight
@@ -321,6 +338,8 @@ S:SetScript("OnEvent", function()
   elseif event == "CHAT_MSG_SAY" then S.Voice(arg1, arg2, nil, "say")      -- quieter
   elseif event == "CHAT_MSG_YELL" then S.Voice(arg1, arg2, nil, "yell")      -- further
   elseif event == "CHAT_MSG_GUILD" then S.Voice(arg1, arg2)
+  elseif event == "CHAT_MSG_SYSTEM" then if S.saying and string.find(string.lower(arg1 or ""), "unable to speak", 1, true) then S.Refused() end
+  elseif event == "PLAYER_LEVEL_UP" then if S.speak and OwOTailLoad(T.Key() .. ".mute") then S.hello = math.max(GetTime() + 5, (S.helloed or -100) + 30) end
   elseif event == "GUILD_ROSTER_UPDATE" then S.Notes()
   elseif event == "PARTY_MEMBERS_CHANGED" or event == "RAID_ROSTER_UPDATE" then S.Joined()
   elseif event == "IGNORELIST_UPDATE" then S.Ignores()
