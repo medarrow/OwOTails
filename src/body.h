@@ -25,6 +25,8 @@ struct Info {
   Limb limb[6];     // thigh and shin per side, the hips, the torso
   int hips = -1, torso = -1;   // their places in limb
   int limbs = 0;
+  int turn = -1; float lift = 0, lowest = -9; // the bone that says where the tail points, if not the waist; and higher by this, in radians
+  std::vector<int> fold; P3 foldAt{};   // bones of a tail of its own to fold away, and where to (beasts.h)
   std::vector<char> arm;   // per bone: part of an arm
 };
 

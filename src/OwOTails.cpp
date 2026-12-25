@@ -33,6 +33,7 @@
 namespace { void logf(const char* f, ...); }
 #define OWNEARS_LOG logf
 #include "ownears.h"
+#include "beasts.h"
 #include "body.h"
 #include "neck.h"
 #include "look.h"
@@ -175,6 +176,8 @@ bool isPlayerBody(uintptr_t model) {
   return !_strnicmp(p, "character\\", 10) || isWorgen(p);
 }
 
+bool isBeast(uintptr_t model) { return beasts::of(pathOf(model)) != nullptr; }
+
 uintptr_t findOurs(uintptr_t body, const char* kind) {
   int n = 0;
   for (uintptr_t c = rd<uintptr_t>(body + MFirstChild); valid(c) && n < 64; c = rd<uintptr_t>(c + MNextSibling), ++n)
@@ -190,7 +193,7 @@ const body::Info& bodyInfo(uintptr_t model) {
   auto it = g_bodies.find(path);
   if (it == g_bodies.end()) {
     uintptr_t sh = rd<uintptr_t>(model + MShared), h = rd<uintptr_t>(sh + SHeader), skin = rd<uintptr_t>(sh + SSkin);
-    it = g_bodies.emplace(path, valid(h) && valid(skin) ? body::read(h, skin, 0, isWorgen(path) ? 1.02f : .95f) : body::Info()).first;
+    it = g_bodies.emplace(path, valid(h) && valid(skin) ? beasts::of(path) ? beasts::read(h, 0, *beasts::of(path)) : body::read(h, skin, 0, isWorgen(path) ? 1.02f : .95f) : body::Info()).first;
     const body::Info& n = it->second;
     logf("body %s: %s waist %d anchor %.3f %.3f %.3f size %.2f limbs %d", path, n.ok ? "ok" : "none", n.waist, n.anchor.x, n.anchor.y, n.anchor.z, n.size, n.limbs);
     for (int i = 0; i < n.limbs; ++i) logf("  limb %d: bone %d radius %.3f", i, n.limb[i].bone, n.limb[i].r);
@@ -213,11 +216,39 @@ bool placement(uintptr_t tail, float* out) {
     l.grown = std::clamp(l.grown + (l.out ? dt / .45 : -dt / .7), 0., 1.); t.scale *= (float)std::max(.02, l.grown * l.grown * (3 - 2 * l.grown)); }
   LeaveCriticalSection(&g_cs);
   if (!a.ok) return false;
-  float s = a.size * t.scale, c = cosf(t.pitch) * s, n = sinf(t.pitch) * s;
+  t.pitch -= a.lift; float s = a.size * t.scale, c = cosf(t.pitch) * s, n = sinf(t.pitch) * s;
   const float L[4][3] = {{c, 0, n}, {0, s, 0}, {-n, 0, c}, {a.anchor.x + t.fwd, a.anchor.y + t.side, a.anchor.z + t.up}};
   const float* b = reinterpret_cast<const float*>(mats + a.waist * 0x40);
+  // A druid form: its animations say where its own tail points, and ours takes that direction, from the bone at the root (which may be shrunk already).
+  float turned[16]; memcpy(turned, b, sizeof turned);
+  auto size = [](const float* q) { return std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]); };
+  if (a.turn >= 0) for (int r = 0; r < 3; ++r) {
+    const float* m = reinterpret_cast<const float*>(mats + a.turn * 0x40) + r * 4; const float was = size(m);
+    if (was > 1e-6f) for (int k = 0; k < 3; ++k) turned[r * 4 + k] = m[k] * size(b + r * 4) / was;
+  }
+  // It never points further down than this, seen from the body: in a gallop the hips tip so far that it would swing in under the belly.
+  if (a.lowest > -2) {
+    const float* v = reinterpret_cast<const float*>(body + MView); const float *X = v, *Z = v + 8; const float nx = size(X), nz = size(Z), n = size(turned);
+    if (nx > 1e-6f && nz > 1e-6f && n > 1e-6f) {
+      auto along = [](const float* q, const float* e, float l) { return (q[0] * e[0] + q[1] * e[1] + q[2] * e[2]) / l; };
+      const float up = std::atan2(-along(turned, Z, nz), along(turned, X, nx)), by = up < a.lowest && up > -2.2f ? up - a.lowest : 0;
+      if (by) for (int r = 0; r < 3; ++r) {
+        float* q = turned + r * 4; const float x = along(q, X, nx), z = along(q, Z, nz), x2 = x * cosf(by) - z * sinf(by), z2 = x * sinf(by) + z * cosf(by);
+        for (int k = 0; k < 3; ++k) q[k] += (x2 - x) * X[k] / nx + (z2 - z) * Z[k] / nz;
+      }
+    }
+  }
+  // Every bone of its own tail then shrinks into the rump. These are this one body's matrices, made anew for every frame.
+  for (int f : a.fold) {
+    float* m = reinterpret_cast<float*>(mats + f * 0x40); const float p[3] = {a.foldAt.x, a.foldAt.y, a.foldAt.z}, tiny = .02f;
+    for (int k = 0; k < 3; ++k) {
+      float at = b[12 + k], own = 0;
+      for (int r = 0; r < 3; ++r) at += p[r] * b[r * 4 + k], m[r * 4 + k] = turned[r * 4 + k] * tiny, own += p[r] * m[r * 4 + k];
+      m[12 + k] = at - own;
+    }
+  }
   for (int r = 0; r < 4; ++r)
-    for (int k = 0; k < 4; ++k) out[r * 4 + k] = L[r][0] * b[k] + L[r][1] * b[4 + k] + L[r][2] * b[8 + k] + (r == 3 ? b[12 + k] : 0);
+    for (int k = 0; k < 4; ++k) { const float* q = r < 3 ? turned : b; out[r * 4 + k] = L[r][0] * q[k] + L[r][1] * q[4 + k] + L[r][2] * q[8 + k] + (r == 3 ? b[12 + k] : 0); }
   return true;
 }
 bool placementSafe(uintptr_t tail, float* out) {
@@ -850,10 +881,12 @@ bool swims(uintptr_t unit) { uintptr_t m = rd<uintptr_t>(unit + 0x118); return v
 Seat seatOf(uintptr_t unit) { uintptr_t f = rd<uintptr_t>(unit + UnitFields); return {valid(f) ? (int)(rd<uint32_t>(f + 0x228) & 0xFF) : -1, true, swims(unit)}; }     // UNIT_FIELD_BYTES_1: 1 floor, 2 and 4-6 chairs, 3 asleep
 Seat seatShown(uintptr_t model) { return {g_played.model == model && GetTickCount() - g_played.at < 500 && g_played.id >= 102 && g_played.id <= 104 ? g_played.id - 98 : -1, false, g_played.model == model && GetTickCount() - g_played.at < 500 && g_played.id >= 41 && g_played.id <= 45}; }
 
+bool bodyKnown(uintptr_t body) { EnterCriticalSection(&g_cs); bool ok = bodyInfo(body).ok; LeaveCriticalSection(&g_cs); return ok; }
 // Makes the body's tail match: none (null), or this look. Main thread only.
 // out: false draws it back in, and takes it off once it is gone. Only the world uses that.
 void setTail(uintptr_t body, const Look* want, double wind, bool dead = false, bool out = true, bool grow = false, const Acting* acting = nullptr, Seat seat = {}) {
-  if (want && (want->when == 2 || !isPlayerBody(body))) want = nullptr;
+  const bool beast = want && isBeast(body);
+  if (want && (want->when == 2 || !(beast ? want->beast && bodyKnown(body) : isPlayerBody(body)))) want = nullptr;
   uintptr_t tail = findTail(body);
   if (want && !out) {
     EnterCriticalSection(&g_cs);
@@ -867,7 +900,7 @@ void setTail(uintptr_t body, const Look* want, double wind, bool dead = false, b
     if (!p || _stricmp(p + 4, file.c_str())) { pDetach(tail); tail = 0; ++g_detached; }
   }
   if (tail && !want) { pDetach(tail); ++g_detached; }
-  hideOwnTail(body, want != nullptr);
+  if (!beast) hideOwnTail(body, want != nullptr);
   if (!want) return;
   bool fresh = !tail;
   if (fresh) {

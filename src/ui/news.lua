@@ -11,6 +11,7 @@ T.news = {
     "Druids and shamans can stay a worgen when they shapeshift: a tick box on the Worgen tab, off unless you want it. You are asked once, the first time you turn into a worgen.",
     "Collars fit the Cataclysm worgen: around the throat and under the mane, not around the hair. And a Size slider on the Collar tab makes any collar tighter or wider.",
     "New Gravity slider for tails: heavy, weightless or rising. In the water every tail floats.",
+    "Druids and shamans: Habits tab, Shapeshifted. Wear your own tail in cat, bear, travel form and so on, in place of the form's.",
     "/tails debug shows the messages between everybody's OwO Tails, /tails debug sound where a sound comes from. Only you see it."}},
   {"0.6.2", {"OwO Tails has its own category in Escape > Options, with the pages General, Performance and Sounds. The Options button in the tail menu takes you there.",
     "Volume sliders for your bell, other players' bells and voices, how far you hear them, and how quickly they fade with distance.",

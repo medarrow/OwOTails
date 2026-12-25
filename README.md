@@ -16,6 +16,7 @@ one, and everybody who has the mod sees them.
 - **Ears** too, if you like: cat, fox, wolf, bunny, mouse, floppy, deer or snow leopard. You can size, move, turn and
   tilt them. They fit every race and hair style, twitch now and then, lie flat or hang with your mood, and stand on top
   of a helmet. You can hide your character's own ears, and wear ears without a tail.
+- **Druid forms:** druids and shamans can keep their own tail in cat, bear, travel form, as a ghost wolf and so on, in place of the form's (Habits tab).
 - **Collars:** plain, with studs or with spikes, with a round bell or a cowbell and a name plate or a tag. Bell and tag swing as you
   move, the bell jingles, and you can write your own text on the plate, in eight fonts and finishes. They fit the neck of every race.
 - **Worgen:** `/worgen` or the Worgen tab turns you into one, with a matching tail, and by itself in combat if you like. Guild

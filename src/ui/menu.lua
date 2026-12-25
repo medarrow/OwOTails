@@ -19,6 +19,7 @@ T.poses = {{"Stand", 0, 0}, {"Walk", 4, 2.5}, {"Run", 5, 7}, {"Sneak", 119, 1.5}
   {"Dance", 69, 0, "wag"}, {"Wave", 67, 0, "wag"}, {"Cheer", 68, 0, "wag"}, {"Laugh", 70, 0, "wag"}, {"Applaud", 80, 0, "wag"}, {"Kiss", 76, 0, "wag"}, {"Bow", 66, 0}, {"Salute", 113, 0}, {"Talk", 60, 0},
   {"Shy", 83, 0, "droop"}, {"Cry", 77, 0, "droop"}, {"Beg", 79, 0, "droop"}, {"Roar", 74, 0, "puff"}, {"Flex", 82, 0}, {"Chicken", 78, 0}, {"Fight", 17, 0}, {"Cast", 54, 0}, {"Fish", 134, 0},
   {"Wag tail", mood = "wag"}, {"Puff up", mood = "puff"}, {"Droop", mood = "droop"}}
+T.beasts = {"Its own tail", "My tail"}      -- in a druid form
 T.pose, T.tab = 1, 1
 T.tabs = {"Tail", "Ears", "Collar", "Habits", "Worgen"}
 T.wolfs = {"Yourself", "Worgen"}
@@ -79,6 +80,7 @@ T.options = {
   {"choice", "own", "Tail", "Automatic: everybody in the OwO guild has a tail that suits their race, class, hair and skin, and everyone sees the same one. Any change you make gives you your own.", tab = 4},
   {"choice", "rest", "Resting", "What the tail does when you sit or lie down: curl around you, or nothing. On a chair, nothing means it rests on the seat, against the backrest.", tab = 4},
   {"choice", "when", "Shown", "Always, only while you are in combat, or never: for those who just want the ears or the collar.", tab = 4},
+  {"choice", "beast", "Shapeshifted", "In cat, bear, travel form and so on, or as a ghost wolf: keep the tail of the form, or wear yours. The guild sees it too, if they have this version of OwO Tails.", tab = 4, shifter = 1},
   {"choice", "wag", "Wagging", "Now and then or often: by itself while you stand around, and when somebody uses an emote like /pat or /hug on you. For emotes: only then. /wag wags it right away.", tab = 4},
   {"choice", "voice", "Voice", "Cats purr and dogs pant when somebody uses /pat on them. Quiet: your character never makes a sound, not even with /purr, /meow, /bark, /pant or /howl, and nobody hears one.", tab = 4},
   {"text", "sounds", "Sounds", "Which sounds your character makes, and the bell on the collar: tick as many as you like. Each time one of them is picked at random, the same one for everybody.", tab = 4},
@@ -149,25 +151,25 @@ function T.Hear(k)      -- one of the ticked ones, for this player only
   if on[1] then OwOTailSound(T.voicekinds[k], on[math.random(table.getn(on))]) end
 end
 -- S and six digits for each kind of sound, at the very end of a code. The first two digits of the sleigh bells are the size of the collar (0 as it fits):
--- versions before 0.6.3 leave out sounds they don't know, and with them this. Those of the cowbells are the gravity.
-function T.SoundCode(sounds, size, weight)
-  local s, own = "S", (size or 128) ~= 128 or (weight or 128) ~= 128
-  for i, m in ipairs(T.standard) do own = own or sounds[i] ~= m s = s .. string.format("%06X", sounds[i] + (i == 7 and size and math.mod(size + 128, 256) * 65536 or i == 8 and weight and math.mod(weight + 128, 256) * 65536 or 0)) end
+-- versions before 0.6.3 leave out sounds they don't know, and with them this. Those of the cowbells are the gravity, and the first bit after the size is the tail on druid forms.
+function T.SoundCode(sounds, size, weight, beast)
+  local s, own = "S", (size or 128) ~= 128 or (weight or 128) ~= 128 or beast == 1
+  for i, m in ipairs(T.standard) do own = own or sounds[i] ~= m s = s .. string.format("%06X", sounds[i] + (i == 7 and (size and math.mod(size + 128, 256) * 65536 or 0) + (beast == 1 and 32768 or 0) or i == 8 and weight and math.mod(weight + 128, 256) * 65536 or 0)) end
   return own and s or ""
 end
 function T.Decode(code)
-  local sounds, size, weight = {}, 128, 128 for i, m in ipairs(T.standard) do sounds[i] = m end
+  local sounds, size, weight, beast = {}, 128, 128, 0 for i, m in ipairs(T.standard) do sounds[i] = m end
   local cut = 1 + 6 * table.getn(T.voicekinds)
   if type(code) == "string" and string.len(code) >= 36 + cut and string.sub(code, -cut, -cut) == "S" then
     local tail = string.sub(code, 1 - cut)
     if string.find(tail, "[^0-9A-F]") then return end
-    size, weight = math.mod(tonumber(string.sub(tail, 37, 38), 16) + 128, 256), math.mod(tonumber(string.sub(tail, 43, 44), 16) + 128, 256)
+    size, weight, beast = math.mod(tonumber(string.sub(tail, 37, 38), 16) + 128, 256), math.mod(tonumber(string.sub(tail, 43, 44), 16) + 128, 256), tonumber(string.sub(tail, 39, 39), 16) >= 8 and 1 or 0
     for i, v in ipairs(T.voicesof) do sounds[i] = math.mod(tonumber(string.sub(tail, i * 6 - 5, i * 6), 16), 2 ^ v.count) end      -- without those of a newer version
     code = string.sub(code, 1, -1 - cut)
   end
   if type(code) ~= "string" or (string.len(code) ~= 36 and string.len(code) ~= 37 and string.len(code) ~= 39 and string.len(code) ~= 40 and string.len(code) ~= 46 and string.len(code) ~= 54 and (string.len(code) < 83 or string.len(code) > 133 or math.mod(string.len(code), 2) == 0)) or string.sub(code, 1, 3) ~= "T1:" or string.find(code, "[^0-9A-Fa-f]", 4) then return end
   local function h(a, n) return tonumber(string.sub(code, a, a + n - 1), 16) end
-  local l = {sounds = sounds, shape = h(4, 1), pattern = h(5, 1), rest = h(36, 1), when = string.len(code) > 36 and h(37, 1) or 0, wag = string.len(code) >= 40 and math.mod(h(40, 1), 4) or 0, voice = string.len(code) >= 40 and math.floor(h(40, 1) / 4) or 0, ear = 0, mark = 0, bare = 0, collar = 0, bell = 0, ring = 1, tag = 0, words = "", font = 0, ink = 0, color = {}, slide = {}}
+  local l = {sounds = sounds, beast = beast, shape = h(4, 1), pattern = h(5, 1), rest = h(36, 1), when = string.len(code) > 36 and h(37, 1) or 0, wag = string.len(code) >= 40 and math.mod(h(40, 1), 4) or 0, voice = string.len(code) >= 40 and math.floor(h(40, 1) / 4) or 0, ear = 0, mark = 0, bare = 0, collar = 0, bell = 0, ring = 1, tag = 0, words = "", font = 0, ink = 0, color = {}, slide = {}}
   if not T.shapes[l.shape + 1] or not T.patterns[l.pattern + 1] or l.rest >= table.getn(T.rests) or l.when > 2 then return end
   for i = 8, 18 do l.slide[i] = 128 end l.slide[19] = weight
   l.color[4], l.color[5], l.color[6] = 5326678, 15390794, 12039091      -- dark leather, gold, silver
@@ -206,7 +208,7 @@ function T.Encode(l)
   for i = 1, 6 do s = s .. string.format("%02X", l.slide[i]) end
   return s .. l.rest .. l.when .. ((l.slide[7] ~= 128 or l.wag + l.voice > 0 or more) and string.format("%02X", l.slide[7]) or "") .. ((l.wag + l.voice > 0 or more) and string.format("%X", l.wag + l.voice * 4) or "")
     .. (more and string.format("%X%X%02X%02X", l.ear, (l.mark == 4 and 8 or l.mark) + l.bare * 4, l.slide[8], l.slide[9]) .. ((moved ~= "80808080" or l.collar > 0) and moved or "") .. neck or "")
-    .. T.SoundCode(l.sounds, l.collar > 0 and l.slide[18], l.slide[19])
+    .. T.SoundCode(l.sounds, l.collar > 0 and l.slide[18], l.slide[19], l.beast)
 end
 function T.RGB(n) return math.floor(n / 65536) / 255, math.mod(math.floor(n / 256), 256) / 255, math.mod(n, 256) / 255 end
 function T.PresetOf(code)   -- resting, when, wagging and the ears are chosen apart from the species
@@ -294,7 +296,7 @@ end
 T.LoadForm()
 -- Who has forms with a body of their own can stay a worgen in them; for the others that line isn't there.
 do local _, class = UnitClass("player") T.shifter = class == "DRUID" or class == "SHAMAN" end
-if not T.shifter then for i, o in ipairs(T.options) do if o.shifter then table.remove(T.options, i) break end end end
+if not T.shifter then for i = table.getn(T.options), 1, -1 do if T.options[i].shifter then table.remove(T.options, i) end end end
 -- Asked once per character, after turning into a worgen for the first time, unless they ticked or saw to it themselves.
 function T.SetOver(on)
   T.form.over = on and 1 or 0
@@ -384,7 +386,7 @@ function T.Refresh()
 end
 function T.Keep(old, new)   -- another tail, but the same habits and ears
   if not old then return end
-  for _, k in ipairs({"rest", "wag", "voice", "ear", "mark", "bare", "collar", "bell", "ring", "tag", "words", "font", "ink", "sounds"}) do new[k] = old[k] end
+  for _, k in ipairs({"rest", "beast", "wag", "voice", "ear", "mark", "bare", "collar", "bell", "ring", "tag", "words", "font", "ink", "sounds"}) do new[k] = old[k] end
   for i = 8, 19 do new.slide[i] = old.slide[i] end
   for i = 4, 6 do new.color[i] = old.color[i] end
   new.own = 1
