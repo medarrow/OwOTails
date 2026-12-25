@@ -585,9 +585,9 @@ void poseCollar(uintptr_t c) {
   const float *view = reinterpret_cast<const float*>(scene + SceneView), *inv = reinterpret_cast<const float*>(scene + SceneInvView);
   EnterCriticalSection(&g_cs);
   auto it = g_collars.find(c); if (it == g_collars.end() || !it->second.ring) { LeaveCriticalSection(&g_cs); return; }
-  Collar& e = it->second; const neck::Ring& r = *e.ring; const Look& l = e.look; const double R = r.r, wide = .5 + l.neck[1] / 255., size = .6 + .8 * l.neck[2] / 255.;
+  Collar& e = it->second; const neck::Ring& r = *e.ring; const Look& l = e.look; const double R = r.r, wide = .5 + l.neck[1] / 255., size = .6 + .8 * l.neck[2] / 255., around = 1 + (l.neck[4] - 128) * (l.neck[4] < 128 ? .4 / 128 : .8 / 127);
   auto put = [&](int bone, V3 x, V3 y, V3 z, V3 at) { float* m = mats + bone * 16; int i = 0; for (V3 v : {x, y, z, at}) { m[i] = (float)v.x; m[i + 1] = (float)v.y; m[i + 2] = (float)v.z; m[i + 3] = i == 12 ? 1.f : 0.f; i += 4; } };
-  V3 s[neck::kCols]; float m[neck::kCols][16]; for (int k = 0; k < neck::kCols; ++k) s[k] = r.mid + r.dir(k) * (r.out[k] + .04 * R), neckMatrix(r, k, bones, m[k]);
+  V3 s[neck::kCols]; float m[neck::kCols][16]; for (int k = 0; k < neck::kCols; ++k) s[k] = r.mid + r.dir(k) * (r.out[k] * around + .04 * R), neckMatrix(r, k, bones, m[k]);
   auto out = [&](int k) { return cross(unit(s[(k + 1) % neck::kCols] - s[(k + neck::kCols - 1) % neck::kCols], {0, 1, 0}), r.up); };
   for (int k = 0; k < neck::kCols; ++k) { V3 x = out(k), y = cross(r.up, x); put(k + 1, turn(x * R, m[k]), turn(y * R, m[k]), turn(r.up * (R * wide), m[k]), apply(s[k], m[k])); }
 
@@ -999,7 +999,7 @@ struct Fmod {
   signed char(__stdcall* place)(int channel, const float* at, const float* speed); signed char(__stdcall* volume)(int channel, int); signed char(__stdcall* pause)(int channel, signed char); signed char(__stdcall* playing)(int channel); signed char(__stdcall* stop)(int channel);
   signed char(__stdcall* levels)(int channel, float* l, float* r); bool ok = false;
 } g_fmod;
-struct Playing { int channel; Cue cue; }; std::vector<Playing> g_playing; std::map<std::string, void*> g_samples; std::string g_heard;
+struct Playing { int channel; Cue cue; int id = 0; }; std::vector<Playing> g_playing; std::map<std::string, void*> g_samples; std::string g_heard;
 void(__stdcall* oFmodClose)(); void __stdcall hkFmodClose() { g_playing.clear(); g_samples.clear(); oFmodClose(); }      // the game restarts its sound: the samples are gone with it
 void findFmod() {
   HMODULE m = GetModuleHandleA("fmod.dll"); if (!m) return; auto get = [&](auto& f, const char* name) { f = reinterpret_cast<std::remove_reference_t<decltype(f)>>(GetProcAddress(m, name)); return f != nullptr; };
@@ -1008,6 +1008,8 @@ void findFmod() {
     get(g_fmod.volume, "_FSOUND_SetVolume@8") && get(g_fmod.pause, "_FSOUND_SetPaused@8") && get(g_fmod.playing, "_FSOUND_IsPlaying@4") && get(g_fmod.stop, "_FSOUND_StopSound@4") && get(g_fmod.levels, "_FSOUND_GetCurrentLevels@12") &&
     MH_CreateHook(close, reinterpret_cast<void*>(&hkFmodClose), reinterpret_cast<void**>(&oFmodClose)) == MH_OK && MH_EnableHook(close) == MH_OK;
 }
+struct Shown { int id; std::string name; const char* type; uint64_t guid; double yards, volume; bool flat; };      // for /tails debug sound
+std::vector<Shown> g_soundLog; bool g_showSounds = false; int g_soundId = 0;
 double setting(const char* name, double other) { static const auto find = reinterpret_cast<uintptr_t(__fastcall*)(const char*)>(0x63DEC0); uintptr_t v = find(name); return valid(v) ? rd<float>(v + 0x24) : other; }
 bool whereIs(uint64_t guid, tail::V3& at) {
   uintptr_t u = guid ? pObjectPtr(kPlayer, nullptr, guid, 0) : 0; if (!valid(u)) return false;
@@ -1047,7 +1049,8 @@ void playCues() {      // on the main thread, every frame
     if (c.kind == kOtherBell && std::count_if(g_playing.begin(), g_playing.end(), [](const Playing& p) { return p.cue.kind == kOtherBell; }) >= 6) continue;      // a raid full of bells
     void* s = sample(c.name); if (!s) continue;
     int channel = g_fmod.play(-1, s, nullptr, 1); if (channel < 0) continue;
-    tune(channel, c); g_fmod.pause(channel, 0); g_playing.push_back({channel, c});
+    tune(channel, c); g_fmod.pause(channel, 0); g_playing.push_back({channel, c, ++g_soundId});
+    if (tail::V3 me = c.at; g_showSounds && g_soundLog.size() < 50) { whereIs(pActivePlayer(), me); const double d = tail::len(c.at - me); const char* type = c.what > 0 && c.what < 6 ? look::kKindNames[c.what - 1] : c.kind == kMyBell || c.kind == kOtherBell ? "bell" : c.flat ? "preview" : "worgen"; g_soundLog.push_back({g_soundId, c.name, type, c.guid, d, loudness(c, d), c.flat}); }
   }
 }
 // A voice. Not again while it still sounds.
@@ -1307,6 +1310,18 @@ int __fastcall luaFeet(void* L) {
   return 3;
 }
 // OwOTailHeard(): the sound with a place that played last, how many play now, and how loud the newest is left and right
+// OwOTailSounds("on", 1 | 0): remember what is played. OwOTailSounds(): the next one, as id, name, who, yards, volume from 0 to 1, in the menu, type.
+// OwOTailSounds(id): x, y, z and yards of one that still plays, and 1.
+int __fastcall luaSounds(void* L) {
+  if (pIsNumber(L, 1)) {
+    const int id = (int)pToNumber(L, 1); for (Playing& p : g_playing) if (p.id == id) { tail::V3 me = p.cue.at; whereIs(pActivePlayer(), me); for (double v : {p.cue.at.x, p.cue.at.y, p.cue.at.z, tail::len(p.cue.at - me), 1.}) pPushNumber(L, v); return 5; }
+    return 0;
+  }
+  if (!str(L, 1).empty()) { g_showSounds = pToNumber(L, 2) != 0; g_soundLog.clear(); return 0; }
+  if (g_soundLog.empty()) return 0;
+  const Shown s = g_soundLog.front(); g_soundLog.erase(g_soundLog.begin()); uintptr_t u = s.guid ? pObjectPtr(kPlayer, nullptr, s.guid, 0) : 0; const char* who = valid(u) ? pPlayerName(u, 0) : nullptr;
+  pPushNumber(L, s.id); pPushString(L, s.name.c_str()); pPushString(L, who ? who : ""); pPushNumber(L, s.yards); pPushNumber(L, s.volume); pPushNumber(L, s.flat); pPushString(L, s.type); return 7;
+}
 int __fastcall luaHeard(void* L) {
   float l = 0, r = 0; if (!g_playing.empty()) g_fmod.levels(g_playing.back().channel, &l, &r);
   pPushString(L, g_heard.c_str()); pPushNumber(L, (double)g_playing.size()); pPushNumber(L, l); pPushNumber(L, r); return 4;
@@ -1506,7 +1521,7 @@ void __fastcall hkLoadScripts() {
   pRegister("OwOTailDefault", reinterpret_cast<uintptr_t>(&luaDefault));
   pRegister("OwOTailFrame", reinterpret_cast<uintptr_t>(&luaFrame));
   pRegister("OwOTailFeet", reinterpret_cast<uintptr_t>(&luaFeet));
-  pRegister("OwOTailHeard", reinterpret_cast<uintptr_t>(&luaHeard));
+  pRegister("OwOTailSounds", reinterpret_cast<uintptr_t>(&luaSounds)); pRegister("OwOTailHeard", reinterpret_cast<uintptr_t>(&luaHeard));
   pRegister("OwOTailSound", reinterpret_cast<uintptr_t>(&luaSound));
   pRegister("OwOTailLook", reinterpret_cast<uintptr_t>(&luaLook));
   pRegister("OwOTailPlay", reinterpret_cast<uintptr_t>(&luaPlay));

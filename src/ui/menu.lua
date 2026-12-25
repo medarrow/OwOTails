@@ -102,6 +102,7 @@ T.options = {
   {"color", 5, "Bell colour", "The metal of the bell.", tab = 3},
   {"color", 6, "Tag colour", "The metal of plate, tags, studs and spikes.", tab = 3},
   {"slide", 14, "Height", "Lower or higher on the neck, as far as there is one.", function(v) return string.format("%+d", (v - 128) * 100 / 127) end, tab = 3},
+  {"slide", 18, "Size", "How far around the neck the collar goes: tighter, or wider to go over fur and armour.", function(v) return string.format("%d%%", 100 + (v - 128) * (v < 128 and 40 / 128 or 80 / 127) + .5) end, tab = 3},
   {"slide", 15, "Width", "A thin band or a broad one.", function(v) return string.format("%d%%", 50 + v * 100 / 255 + .5) end, tab = 3},
   {"slide", 16, "Bell and tag", "How big the bell and the tag are.", function(v) return string.format("%d%%", 60 + v * 80 / 255 + .5) end, tab = 3},
   {"slide", 17, "Swing", "How freely the bell and the tag swing.", function(v) return string.format("%d%%", v * 100 / 255 + .5) end, tab = 3},
@@ -146,17 +147,20 @@ function T.Hear(k)      -- one of the ticked ones, for this player only
   local on = {} for i = 0, T.voicesof[k].count - 1 do if T.Ticked(k, i) then tinsert(on, i) end end
   if on[1] then OwOTailSound(T.voicekinds[k], on[math.random(table.getn(on))]) end
 end
-function T.SoundCode(sounds)      -- S and six digits for each kind, at the very end of a code
-  local s, own = "S", false
-  for i, m in ipairs(T.standard) do own = own or sounds[i] ~= m s = s .. string.format("%06X", sounds[i]) end
+-- S and six digits for each kind of sound, at the very end of a code. The first two digits of the sleigh bells are the size of the collar (0 as it fits):
+-- versions before 0.6.3 leave out sounds they don't know, and with them this.
+function T.SoundCode(sounds, size)
+  local s, own = "S", (size or 128) ~= 128
+  for i, m in ipairs(T.standard) do own = own or sounds[i] ~= m s = s .. string.format("%06X", sounds[i] + (i == 7 and size and math.mod(size + 128, 256) * 65536 or 0)) end
   return own and s or ""
 end
 function T.Decode(code)
-  local sounds = {} for i, m in ipairs(T.standard) do sounds[i] = m end
+  local sounds, size = {}, 128 for i, m in ipairs(T.standard) do sounds[i] = m end
   local cut = 1 + 6 * table.getn(T.voicekinds)
   if type(code) == "string" and string.len(code) >= 36 + cut and string.sub(code, -cut, -cut) == "S" then
     local tail = string.sub(code, 1 - cut)
     if string.find(tail, "[^0-9A-F]") then return end
+    size = math.mod(tonumber(string.sub(tail, 37, 38), 16) + 128, 256)
     for i, v in ipairs(T.voicesof) do sounds[i] = math.mod(tonumber(string.sub(tail, i * 6 - 5, i * 6), 16), 2 ^ v.count) end      -- without those of a newer version
     code = string.sub(code, 1, -1 - cut)
   end
@@ -164,7 +168,7 @@ function T.Decode(code)
   local function h(a, n) return tonumber(string.sub(code, a, a + n - 1), 16) end
   local l = {sounds = sounds, shape = h(4, 1), pattern = h(5, 1), rest = h(36, 1), when = string.len(code) > 36 and h(37, 1) or 0, wag = string.len(code) >= 40 and math.mod(h(40, 1), 4) or 0, voice = string.len(code) >= 40 and math.floor(h(40, 1) / 4) or 0, ear = 0, mark = 0, bare = 0, collar = 0, bell = 0, ring = 1, tag = 0, words = "", font = 0, ink = 0, color = {}, slide = {}}
   if not T.shapes[l.shape + 1] or not T.patterns[l.pattern + 1] or l.rest >= table.getn(T.rests) or l.when > 2 then return end
-  for i = 8, 17 do l.slide[i] = 128 end
+  for i = 8, 18 do l.slide[i] = 128 end
   l.color[4], l.color[5], l.color[6] = 5326678, 15390794, 12039091      -- dark leather, gold, silver
   if string.len(code) >= 46 then
     if string.len(code) >= 54 then for i = 10, 13 do l.slide[i] = h(27 + 2 * i, 2) end end
@@ -174,6 +178,7 @@ function T.Decode(code)
       if l.bell > 0 then l.ring, l.bell = math.mod(l.bell, 4), l.bell > 4 and 2 or 1 end
       for i = 4, 6 do l.color[i] = h(34 + 6 * i, 6) end
       for i = 14, 17 do l.slide[i] = h(48 + 2 * i, 2) end
+      l.slide[18] = size
       for i = 84, string.len(code), 2 do local c = h(i, 2) if i == 84 and c >= 128 and c < 192 then l.font, l.ink = math.floor(c / 8) - 16, math.mod(c, 8) c = nil end if c and c ~= 10 and (c < 32 or c > 126) then return end if c then l.words = l.words .. string.char(c) end end
       if string.len(l.words) > 24 then return end
     end
@@ -200,7 +205,7 @@ function T.Encode(l)
   for i = 1, 6 do s = s .. string.format("%02X", l.slide[i]) end
   return s .. l.rest .. l.when .. ((l.slide[7] ~= 128 or l.wag + l.voice > 0 or more) and string.format("%02X", l.slide[7]) or "") .. ((l.wag + l.voice > 0 or more) and string.format("%X", l.wag + l.voice * 4) or "")
     .. (more and string.format("%X%X%02X%02X", l.ear, (l.mark == 4 and 8 or l.mark) + l.bare * 4, l.slide[8], l.slide[9]) .. ((moved ~= "80808080" or l.collar > 0) and moved or "") .. neck or "")
-    .. T.SoundCode(l.sounds)
+    .. T.SoundCode(l.sounds, l.collar > 0 and l.slide[18])
 end
 function T.RGB(n) return math.floor(n / 65536) / 255, math.mod(math.floor(n / 256), 256) / 255, math.mod(n, 256) / 255 end
 function T.PresetOf(code)   -- resting, when, wagging and the ears are chosen apart from the species
@@ -379,7 +384,7 @@ end
 function T.Keep(old, new)   -- another tail, but the same habits and ears
   if not old then return end
   for _, k in ipairs({"rest", "wag", "voice", "ear", "mark", "bare", "collar", "bell", "ring", "tag", "words", "font", "ink", "sounds"}) do new[k] = old[k] end
-  for i = 8, 17 do new.slide[i] = old.slide[i] end
+  for i = 8, 18 do new.slide[i] = old.slide[i] end
   for i = 4, 6 do new.color[i] = old.color[i] end
   new.own = 1
 end
@@ -389,7 +394,7 @@ function T.Use(code)   -- a species
   T.look = new
   T.Keep(old, new)
   if string.len(code) >= 46 then local l = T.Decode(code) T.look.ear, T.look.mark, T.look.bare = l.ear, l.mark, l.bare for i = 8, 13 do T.look.slide[i] = l.slide[i] end
-    if l.collar > 0 then for _, k in ipairs({"collar", "bell", "ring", "tag", "words", "font", "ink"}) do T.look[k] = l[k] end for i = 14, 17 do T.look.slide[i] = l.slide[i] end for i = 4, 6 do T.look.color[i] = l.color[i] end end end   -- a set with ears
+    if l.collar > 0 then for _, k in ipairs({"collar", "bell", "ring", "tag", "words", "font", "ink"}) do T.look[k] = l[k] end for i = 14, 18 do T.look.slide[i] = l.slide[i] end for i = 4, 6 do T.look.color[i] = l.color[i] end end end   -- a set with ears
   T.Changed()
 end
 function T.Step(opt, d)
@@ -969,10 +974,12 @@ function T.Rows(f, p, st, kind, place)
     local w = b.need + (st.w - all) / table.getn(f.tabs)
     b:SetWidth(w - 2) b:SetPoint("LEFT", bar, "LEFT", x, 0) x = x + w
   end
+  local most = {0, 0, 0, 0, 0} for _, o in ipairs(T.options) do if not o.same then most[o.tab or 1] = most[o.tab or 1] + 1 end end
+  if T.cata then most[5] = 0 end      -- never all of them at once
   for i = 1, table.getn(T.options) do
     local r, t = T.Row(p, T.options[i], st, kind), T.options[i].tab or 1
     if not T.options[i].same then n[t] = n[t] + 1 end
-    place(r, n[t])
+    place(r, n[t] * math.min(1, 12 / math.max(1, most[t])))      -- twelve lines fit; more move closer together
     table.insert(f.rows, r)
   end
 end
@@ -1511,6 +1518,7 @@ SlashCmdList["OWOTAILS"] = function(m)
   if m == "guild" and T.sync then return T.sync.List() end
   if m == "news" and T.News then return T.News() end
   if m == "version" then return DEFAULT_CHAT_FRAME:AddMessage("OwO Tails " .. T.version .. ", build " .. OwOTailBuild(), .82, .55, .9) end
+  if T.Debug and (m == "debug" or string.sub(m, 1, 6) == "debug ") then return T.Debug(string.sub(m, 7)) end
   if m == "credits" then return T.Credits() end
   if T.IsSecret(m) then return T.Unlock() end
   if T.shown and m == "" then T.Close() else T.Open(m) end

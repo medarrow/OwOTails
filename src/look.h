@@ -8,7 +8,7 @@
 // own ears are hidden), size 2, spread 2. Eight more, 54, if the ears were moved: height, position (back to front), turn and tilt, 2 each.
 // With a collar there are always 83 or more: its style 1, bell 1, tag 1, the colours of band, bell and tag 6 each, then height, width,
 // size of what hangs on it and how freely that swings, 2 each. After that the words on the plate, 2 a letter, 0A for a new line; none: the wearer's name.
-// Right before the words, only if not both 0: 80 + font * 8 + finish.
+// Right before the words, only if not both 0: 80 + font * 8 + finish. The size of the collar is with the sounds: see kSizeKind.
 #pragma once
 
 #include <algorithm>
@@ -60,6 +60,7 @@ constexpr Voice kVoices[kKinds][kVoiceCount] = {
   {{"Sleigh bells hit", "sleigh_hit", "Selector"}, {"Generated", "made_sleigh1", "-"}, {"Generated", "made_sleigh2", "-"}, {"Generated", "made_sleigh3", "-"}},
   {{"Cow and goat bell", "cow_goat1", "fmiramar_"}, {"Cow and goat bell", "cow_goat2", "fmiramar_"}, {"Cow and goat bell", "cow_goat3", "fmiramar_"}, {"Cow and goat bell", "cow_goat4", "fmiramar_"}, {"Sheep bells", "cow_sheep1", "aerror"}, {"Sheep bells", "cow_sheep2", "aerror"}, {"Sheep bells", "cow_sheep3", "aerror"}, {"Mountain pasture", "cow_alps1", "nawerwohl02"}, {"Mountain pasture", "cow_alps2", "nawerwohl02"}, {"Generated", "made_cow1", "-"}, {"Generated", "made_cow2", "-"}, {"Generated", "made_cow3", "-"}}};
 constexpr int kSoundCode = 1 + kKinds * 6;
+constexpr int kSizeKind = 6;     // the top 8 of its 24 bits are the size of the collar, 0 as it fits: so there can be only 16 of these sounds. Versions before 0.6.3 ignore them.
 constexpr uint32_t kStandard[kKinds] = {0x3, 0x7, 0xF, 0x7, 0x3F, 0x1FF, 0x1, 0x1FF};      // the recordings, but not the panting as it came, with its noise
 inline uint32_t known(int kind) { uint32_t m = 0; for (int i = 0; i < kVoiceCount; ++i) if (kVoices[kind][i].name) m |= 1u << i; return m; }
 // Everybody's client has to choose the same one, without telling each other: who makes the sound, its kind, the half minute (by the computers' clocks: GetGameTime flips its minute up to a minute late, differently at each login)
@@ -76,7 +77,7 @@ struct Look {
   int shape = 0, pattern = 4;
   uint32_t colour[3] = {0xCEC8BE, 0xEEEBE4, 0x343032};   // main, second, markings
   int ear = 0, mark = 0, earSize = 128, earSpread = 128, earMove[4] = {128, 128, 128, 128}; // earMove: height, position, turn, tilt; ear: 0 none; mark: 0 plain, 1 tipped, 2 edged, 3 spotted, 4 fur inside
-  int collar = 0, bell = 0, tag = 0, neck[4] = {128, 128, 128, 128};      // collar: 0 none, 1 plain, 2 studs, 3 spikes; bell: a round one that sounds like 1 cat bell, 2 sleigh bells, 3 cow bell, 4 not at all, or a cowbell with 5-8 the same sounds; tag: 1 plate, 2 round, 3 heart, 4 bone; neck: height, width, size, swing
+  int collar = 0, bell = 0, tag = 0, neck[5] = {128, 128, 128, 128, 128};      // collar: 0 none, 1 plain, 2 studs, 3 spikes; bell: a round one that sounds like 1 cat bell, 2 sleigh bells, 3 cow bell, 4 not at all, or a cowbell with 5-8 the same sounds; tag: 1 plate, 2 round, 3 heart, 4 bone; neck: height, width, size of bell and tag, swing, size of the whole collar
   uint32_t neckColour[3] = {0x514756, 0xEAD84A, 0xB7B3B3}; std::string words; int font = 0, ink = 0, voice = 0;      // voice: 0 as the tail and ears, 1 cat, 2 dog, 3 none
   uint32_t sounds[kKinds];                              // which of kVoices, one bit each
   Look() { for (int i = 0; i < kKinds; ++i) sounds[i] = kStandard[i]; }
@@ -88,9 +89,9 @@ struct Look {
 
 constexpr int kWords = 24, kCollars = 4, kTags = 5;
 inline bool parse(const char* s, Look& o) {
-  size_t n = s ? strlen(s) : 0; Look l; auto hex = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
+  size_t n = s ? strlen(s) : 0; int around = 128; Look l; auto hex = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
   if (n >= 36 + kSoundCode && s[n - kSoundCode] == 'S') {      // chosen sounds, at the very end: 6 digits for each kind
-    for (int k = 0; k < kKinds; ++k) { uint32_t m = 0; for (int i = 0; i < 6; ++i) { int v = hex(s[n - kSoundCode + 1 + k * 6 + i]); if (v < 0) return false; m = m << 4 | v; } l.sounds[k] = m & known(k); }      // sounds from a newer version are left out
+    for (int k = 0; k < kKinds; ++k) { uint32_t m = 0; for (int i = 0; i < 6; ++i) { int v = hex(s[n - kSoundCode + 1 + k * 6 + i]); if (v < 0) return false; m = m << 4 | v; } l.sounds[k] = m & known(k); if (k == kSizeKind) around = (m >> 16) + 128 & 255; }      // sounds from a newer version are left out
     n -= kSoundCode;
   }
   if ((n != 36 && n != 37 && n != 39 && n != 40 && n != 46 && n != 54 && (n < 83 || n > 85 + 2 * kWords || n % 2 == 0)) || strncmp(s, "T1:", 3)) return false;
@@ -118,6 +119,7 @@ inline bool parse(const char* s, Look& o) {
     for (int i = 0; i < 4; ++i) l.neck[i] = d[72 + i * 2] * 16 + d[73 + i * 2];
     for (int i = 80; i < (int)n - 3; i += 2) { int c = d[i] * 16 + d[i + 1]; if (i == 80 && c >= 128 && c < 192) { l.font = c >> 3 & 7; l.ink = c & 7; continue; } if (c != 10 && (c < 32 || c > 126)) return false; l.words += (char)c; }
     if (l.words.size() > kWords) return false;
+    l.neck[4] = around;
   }
   o = l; return true;
 }
@@ -158,7 +160,8 @@ inline std::string encode(const Look& l) {
     if (l.font || l.ink) n += snprintf(b + n, sizeof b - n, "%02X", 128 + l.font * 8 + l.ink);
     for (size_t i = 0; i < l.words.size() && i < kWords; ++i) n += snprintf(b + n, sizeof b - n, "%02X", (unsigned char)l.words[i]);
   }
-  if (memcmp(l.sounds, kStandard, sizeof kStandard)) { n += snprintf(b + n, sizeof b - n, "S"); for (uint32_t m : l.sounds) n += snprintf(b + n, sizeof b - n, "%06X", m); }
+  const uint32_t around = l.collar ? (uint32_t)(l.neck[4] + 128 & 255) << 16 : 0;
+  if (around || memcmp(l.sounds, kStandard, sizeof kStandard)) { n += snprintf(b + n, sizeof b - n, "S"); for (int k = 0; k < kKinds; ++k) n += snprintf(b + n, sizeof b - n, "%06X", l.sounds[k] | (k == kSizeKind ? around : 0)); }
   return b;
 }
 

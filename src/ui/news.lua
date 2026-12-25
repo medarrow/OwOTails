@@ -8,7 +8,9 @@ local PAGE = "https://github.com/medarrow/OwOTails/releases"
 -- newest first; the first one is this version
 T.news = {
   {"0.6.3", {"Ears without a tail: the No tail button now leaves your ears and collar on, and brings the tail back when you press it again.",
-    "Druids and shamans can stay a worgen when they shapeshift: a tick box on the Worgen tab, off unless you want it. You are asked once, the first time you turn into a worgen."}},
+    "Druids and shamans can stay a worgen when they shapeshift: a tick box on the Worgen tab, off unless you want it. You are asked once, the first time you turn into a worgen.",
+    "Collars fit the Cataclysm worgen: around the throat and under the mane, not around the hair. And a Size slider on the Collar tab makes any collar tighter or wider.",
+    "/tails debug shows the messages between everybody's OwO Tails, /tails debug sound where a sound comes from. Only you see it."}},
   {"0.6.2", {"OwO Tails has its own category in Escape > Options, with the pages General, Performance and Sounds. The Options button in the tail menu takes you there.",
     "Volume sliders for your bell, other players' bells and voices, how far you hear them, and how quickly they fade with distance.",
     "No Cataclysm worgen yet? Click the grey button on the Worgen tab: it explains how to get it, with the link.",
@@ -319,17 +321,17 @@ end
 function S.TickNotes(now)
   if S.wantnotes and now >= S.wantnotes then
     S.wantnotes, S.asked = nil, (S.asked or 0) + 1
-    if IsInGuild() then SendAddonMessage("OwOTails", "?n" .. T.version, "GUILD") S.AskNotes(45) end      -- once more if nobody answers
+    if IsInGuild() then T.Send("?n" .. T.version) S.AskNotes(45) end      -- once more if nobody answers
   end
   if S.tellnotes and now >= S.tellnotes then S.tellnotes, S.toldnotes, S.sending, S.sent = nil, now, S.PackNotes(S.notesfor), now end
   if S.sending and now >= S.sent then      -- a few each second, so the server doesn't mind
     local p = table.remove(S.sending, 1)
-    if p and IsInGuild() then SendAddonMessage("OwOTails", p, "GUILD") S.sent = now + .3 else S.sending = nil end
+    if p and IsInGuild() then T.Send(p) S.sent = now + .3 else S.sending = nil end
   end
 end
 function S.TickVersion(now)
   S.TickNotes(now)
-  if S.tell and now >= S.tell then S.tell, S.told = nil, now if IsInGuild() then SendAddonMessage("OwOTails", "!v" .. T.version, "GUILD") end end
+  if S.tell and now >= S.tell then S.tell, S.told = nil, now if IsInGuild() then T.Send("!v" .. T.version) end end
   if S.popup and now >= S.popup and not UnitAffectingCombat("player") and not T.shown then
     S.popup = nil
     OwOTailSave("seen", T.version)

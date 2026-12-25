@@ -84,6 +84,8 @@ delete the folder `Interface\AddOns\OwOTails\worgen`, and `Worgen_M.m2` and `Wor
   three paws to choose from.
 - `/tails news` shows what changed. OwO Tails tells you when somebody in your guild has a newer version (it can't look on
   the internet itself).
+- `/tails debug` (`on`, `off`) shows the hidden messages to and from your guild in your own chat window, and `/tails debug sound` where
+  each sound comes from: its type, distance and volume, with a mark in the world if AVR's `avr.dll` is loaded. Off again after a reload.
 - `/tails guild` lists the guild members whose tails you have received.
 - Escape > Options (or the **Options** button in the tail screens) has an **OwO Tails** category: **General** (what to show, the paw, buttons), **Performance** (how many tails, how
   far, physics, HD tails) and **Sounds** (whose bells and voices you hear, how loud, how far, and how quickly they fade with distance).
