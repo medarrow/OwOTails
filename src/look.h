@@ -61,6 +61,7 @@ constexpr Voice kVoices[kKinds][kVoiceCount] = {
   {{"Cow and goat bell", "cow_goat1", "fmiramar_"}, {"Cow and goat bell", "cow_goat2", "fmiramar_"}, {"Cow and goat bell", "cow_goat3", "fmiramar_"}, {"Cow and goat bell", "cow_goat4", "fmiramar_"}, {"Sheep bells", "cow_sheep1", "aerror"}, {"Sheep bells", "cow_sheep2", "aerror"}, {"Sheep bells", "cow_sheep3", "aerror"}, {"Mountain pasture", "cow_alps1", "nawerwohl02"}, {"Mountain pasture", "cow_alps2", "nawerwohl02"}, {"Generated", "made_cow1", "-"}, {"Generated", "made_cow2", "-"}, {"Generated", "made_cow3", "-"}}};
 constexpr int kSoundCode = 1 + kKinds * 6;
 constexpr int kSizeKind = 6;     // the top 8 of its 24 bits are the size of the collar, 0 as it fits: so there can be only 16 of these sounds. Versions before 0.6.3 ignore them.
+constexpr int kWeightKind = 7;   // the same place in the cowbells: how heavy the tail is, 0 as usual
 constexpr uint32_t kStandard[kKinds] = {0x3, 0x7, 0xF, 0x7, 0x3F, 0x1FF, 0x1, 0x1FF};      // the recordings, but not the panting as it came, with its noise
 inline uint32_t known(int kind) { uint32_t m = 0; for (int i = 0; i < kVoiceCount; ++i) if (kVoices[kind][i].name) m |= 1u << i; return m; }
 // Everybody's client has to choose the same one, without telling each other: who makes the sound, its kind, the half minute (by the computers' clocks: GetGameTime flips its minute up to a minute late, differently at each login)
@@ -83,6 +84,7 @@ struct Look {
   Look() { for (int i = 0; i < kKinds; ++i) sounds[i] = kStandard[i]; }
   //     // font: see letters() in OwOTails.cpp; ink: 0 engraved, 1 raised, 2 black, 3 white, 4 gold, 5 colour of the band, 6 of the bell, 7 rainbow
   bool bare = false;                                     // without the character's own ears
+  int weight = 128;                                      // 0 rises, 64 weightless, 128 as usual, 255 heavy: see gravity()
   int rest = 1, when = 0, bushy = 128, wag = 0;          // bushy: 0 no tufts, 1-255 flat to wide open, 128 as drawn
   float v[6] = {1, 1, 0, 0, 0, .5f};                     // length, thickness, height, depth (yards), tilt (degrees), floppiness
 };
@@ -91,7 +93,7 @@ constexpr int kWords = 24, kCollars = 4, kTags = 5;
 inline bool parse(const char* s, Look& o) {
   size_t n = s ? strlen(s) : 0; int around = 128; Look l; auto hex = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
   if (n >= 36 + kSoundCode && s[n - kSoundCode] == 'S') {      // chosen sounds, at the very end: 6 digits for each kind
-    for (int k = 0; k < kKinds; ++k) { uint32_t m = 0; for (int i = 0; i < 6; ++i) { int v = hex(s[n - kSoundCode + 1 + k * 6 + i]); if (v < 0) return false; m = m << 4 | v; } l.sounds[k] = m & known(k); if (k == kSizeKind) around = (m >> 16) + 128 & 255; }      // sounds from a newer version are left out
+    for (int k = 0; k < kKinds; ++k) { uint32_t m = 0; for (int i = 0; i < 6; ++i) { int v = hex(s[n - kSoundCode + 1 + k * 6 + i]); if (v < 0) return false; m = m << 4 | v; } l.sounds[k] = m & known(k); if (k == kSizeKind) around = (m >> 16) + 128 & 255; if (k == kWeightKind) l.weight = (m >> 16) + 128 & 255; }      // sounds from a newer version are left out
     n -= kSoundCode;
   }
   if ((n != 36 && n != 37 && n != 39 && n != 40 && n != 46 && n != 54 && (n < 83 || n > 85 + 2 * kWords || n % 2 == 0)) || strncmp(s, "T1:", 3)) return false;
@@ -136,6 +138,7 @@ inline Sound says(int emote, bool mine, const Look* l) {
   if (mine) return emote == 123 ? kPurr : emote == 205 ? kBark : kSilent;
   return emote != 364 ? kSilent : v == 1 ? kPurr : v == 2 ? kPant : kSilent;
 }
+inline double gravity(const Look& l) { return (l.weight - 64) / 64.; }
 // How far out the edges of the collars go, 1 as drawn.
 inline float tuftReach(const Look& l) {
   float open = l.bushy < 128 ? .15f + .85f * (l.bushy - 1) / 127 : 1 + 1.2f * (l.bushy - 128) / 127;
@@ -160,8 +163,8 @@ inline std::string encode(const Look& l) {
     if (l.font || l.ink) n += snprintf(b + n, sizeof b - n, "%02X", 128 + l.font * 8 + l.ink);
     for (size_t i = 0; i < l.words.size() && i < kWords; ++i) n += snprintf(b + n, sizeof b - n, "%02X", (unsigned char)l.words[i]);
   }
-  const uint32_t around = l.collar ? (uint32_t)(l.neck[4] + 128 & 255) << 16 : 0;
-  if (around || memcmp(l.sounds, kStandard, sizeof kStandard)) { n += snprintf(b + n, sizeof b - n, "S"); for (int k = 0; k < kKinds; ++k) n += snprintf(b + n, sizeof b - n, "%06X", l.sounds[k] | (k == kSizeKind ? around : 0)); }
+  const uint32_t around = l.collar ? (uint32_t)(l.neck[4] + 128 & 255) << 16 : 0, weight = (uint32_t)(l.weight + 128 & 255) << 16;
+  if (around || weight || memcmp(l.sounds, kStandard, sizeof kStandard)) { n += snprintf(b + n, sizeof b - n, "S"); for (int k = 0; k < kKinds; ++k) n += snprintf(b + n, sizeof b - n, "%06X", l.sounds[k] | (k == kSizeKind ? around : k == kWeightKind ? weight : 0)); }
   return b;
 }
 

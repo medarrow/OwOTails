@@ -155,6 +155,24 @@ struct Mood {
   bool any() const { return wag > 0 || puff > 0 || droop > 0; }
 };
 
+// How heavy the tail is: 1 as posed, 3 pulled down, 0 weightless (straight out behind, drifting), -1 rising. up: the world's; time: seconds, for the drift.
+inline void weigh(Input& in, double g, V3 back, V3 across, double time) {
+  if (std::fabs(g - 1) < 1e-3) return;
+  const V3 up{0, 0, 1}; double loose = std::clamp(1 - g, 0., 1.), rise = std::clamp(-g, 0., 1.), heavy = std::clamp((g - 1) / 2, 0., 1.);
+  auto towards = [](V3 d, V3 to, double k) { return limitAngle(d, to, std::acos(std::clamp(dot(d, to), -1., 1.)) * (1 - k)); };
+  V3 from = in.pose[0], at = from; double drift = loose * (1 - .5 * rise);
+  for (int i = 1; i < kPts; ++i) {
+    double f = (double)i / kSeg, k = std::min(1., (i + 1) / 5.); V3 seg = in.pose[i] - from; from = in.pose[i]; double L = len(seg); V3 d = unit(seg, back);
+    d = towards(d, back, .8 * k * loose); d = towards(d, up, .8 * k * rise); d = towards(d, up * -1, .85 * k * heavy);
+    if (drift > 0) d = rotate(rotate(d, up, .28 * drift * f * std::sin(time * .9 - 2 * f)), across, .2 * drift * f * std::sin(time * .63 - 2.4 * f));
+    in.pose[i] = at = at + d * L;
+  }
+}
+// The springs that go with it: a weightless tail follows slowly, and water holds it back.
+inline Tuning weighed(Tuning t, double g, double water) {
+  double loose = std::clamp(1 - std::fabs(g), 0., 1.), f = 1 - .45 * loose; t.freqRoot *= f; t.freqTip *= f; t.drag *= 1 + .4 * water; t.damping *= 1 + .8 * water; return t;
+}
+
 // Moves the posed tail from side to side (across: the body's own side direction), raises or lowers it.
 inline void express(Input& in, const Mood& m, const WagStyle& w, V3 across) {
   if (!m.any()) return;

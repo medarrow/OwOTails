@@ -129,9 +129,9 @@ std::vector<float> g_recVerts;
 struct Tune { float fwd = 0, up = 0, side = 0, pitch = 0, scale = 1; } g_tune;
 std::map<std::string, body::Info> g_bodies;   // by character model path
 // How somebody sits: the game's own state, or in a model frame the animation shown there. Seats are the same height for everybody.
-struct Seat { int state = -1; bool world = false;      // -1: not known
+struct Seat { int state = -1; bool world = false, water = false;      // -1: not known
   double height() const { return state == 4 ? .38 : state == 2 || state == 5 ? .50 : state == 6 ? .71 : 0; } };
-struct Live { Look look; bool dead = false, out = true; double grown = 1; DWORD grownAt = 0; Seat seat; double low = 0, rest = 0, sat = 0; std::string shown; double wind = 0; Acting acting; tail::Mood mood; Stat stat; tail::State sim; uintptr_t body = 0; uint32_t ms = 0; DWORD seen = 0; };
+struct Live { Look look; bool dead = false, out = true; double grown = 1; DWORD grownAt = 0; Seat seat; double low = 0, rest = 0, sat = 0, water = 0, afloat = 0; std::string shown; double wind = 0; Acting acting; tail::Mood mood; Stat stat; tail::State sim; uintptr_t body = 0; uint32_t ms = 0; DWORD seen = 0; };
 std::unordered_map<uintptr_t, Live> g_live;    // by tail model
 tail::Tuning g_phys;
 bool g_physOn = true;
@@ -341,12 +341,17 @@ void simulate(uintptr_t tailModel) {
   uint32_t away = GetTickCount() - l.seen;   // not drawn: off screen, or the client stuttered
   if (l.body != body || away > 5000) l.sim.init = false, l.low = l.rest = 0;
   double dt = (int32_t)(ms - l.ms) * .001;
-  tail::WagStyle style{look::kWag[l.look.shape][0], look::kWag[l.look.shape][1], look::kWag[l.look.shape][2]};
+  double weight = 1; tail::WagStyle style{look::kWag[l.look.shape][0], look::kWag[l.look.shape][1], look::kWag[l.look.shape][2]};
   {
     DWORD now = GetTickCount(); const Acting& a = l.acting; bool go = g_view.wag && l.look.wag < 3 && !l.dead && a.on(now);
     double hz = a.act == kFlick ? std::max(style.hz, 2.5) : style.hz;
     l.mood.ease(go && (a.act == kWagging || a.act == kFlick) ? a.zest : 0, go && a.act == kPuffed ? a.zest : 0, go && a.act == kDrooping ? a.zest : 0, a.act == kFlick, hz, dt);
     V3 across = unit(turn(turn({0, 1, 0}, reinterpret_cast<const float*>(body + MView)), inv), {0, 1, 0});
+    double t = std::clamp(dt, 0., .1), to = l.seat.water && !l.dead;      // in the water it floats, whatever it weighs
+    l.water = away > 5000 || !l.sim.init ? to : l.water + std::clamp(to - l.water, -t * .8, t * .8); l.afloat = std::fmod(l.afloat + t, 6283.1853);
+    weight = look::gravity(l.look) * (1 - l.water);
+    if (l.look.shape == 8 || l.look.shape == 9) weight = 1 + (weight - 1) * .4;      // stubby
+    weigh(in, weight, unit(turn(turn({-1, 0, 0}, reinterpret_cast<const float*>(body + MView)), inv), {-1, 0, 0}), across, l.afloat);
     express(in, l.mood, style, across);
     bushy *= 1 + .45 * l.mood.puff; thick *= 1 + .2 * l.mood.puff;
   }
@@ -398,7 +403,7 @@ void simulate(uintptr_t tailModel) {
   Tuning feel = g_phys;
   double stiff = std::pow(1.6, 1 - 2 * l.look.v[5]) * ((l.look.shape == 8 || l.look.shape == 9) ? 2 : 1);   // stubby tails barely swing
   feel.freqRoot *= stiff; feel.freqTip *= stiff; feel.damping *= 1.5 - l.look.v[5];
-  feel = brisk(feel, l.mood, style.hz);
+  feel = brisk(weighed(feel, weight, l.water), l.mood, style.hz);
   if (on) step(l.sim, in, dt, feel); else l.sim.init = false;
   l.ms = ms; l.body = body; l.seen = GetTickCount();
   for (int k = 0; k < kPts && on; ++k) out[k] = l.sim.x[k];
@@ -841,8 +846,9 @@ void hideOwnEars(uintptr_t body, bool hide) {
 }
 
 struct Played { uintptr_t model = 0; int id = 0; DWORD at = 0; } g_played;      // what OwOTailPlay shows
-Seat seatOf(uintptr_t unit) { uintptr_t f = rd<uintptr_t>(unit + UnitFields); return {valid(f) ? (int)(rd<uint32_t>(f + 0x228) & 0xFF) : -1, true}; }     // UNIT_FIELD_BYTES_1: 1 floor, 2 and 4-6 chairs, 3 asleep
-Seat seatShown(uintptr_t model) { return {g_played.model == model && GetTickCount() - g_played.at < 500 && g_played.id >= 102 && g_played.id <= 104 ? g_played.id - 98 : -1, false}; }
+bool swims(uintptr_t unit) { uintptr_t m = rd<uintptr_t>(unit + 0x118); return valid(m) && rd<uint32_t>(m + 0x40) & 0x200000; }      // the movement flags, everybody's
+Seat seatOf(uintptr_t unit) { uintptr_t f = rd<uintptr_t>(unit + UnitFields); return {valid(f) ? (int)(rd<uint32_t>(f + 0x228) & 0xFF) : -1, true, swims(unit)}; }     // UNIT_FIELD_BYTES_1: 1 floor, 2 and 4-6 chairs, 3 asleep
+Seat seatShown(uintptr_t model) { return {g_played.model == model && GetTickCount() - g_played.at < 500 && g_played.id >= 102 && g_played.id <= 104 ? g_played.id - 98 : -1, false, g_played.model == model && GetTickCount() - g_played.at < 500 && g_played.id >= 41 && g_played.id <= 45}; }
 
 // Makes the body's tail match: none (null), or this look. Main thread only.
 // out: false draws it back in, and takes it off once it is gone. Only the world uses that.

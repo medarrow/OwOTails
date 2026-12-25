@@ -6,8 +6,8 @@ one, and everybody who has the mod sees them.
 ![The customization screen](docs/menu.jpg)
 
 - **23 tails** to start from (cats, dogs, critters, lizards, a bunny puff, bone and zombie...), then change the shape, markings, colours,
-  length, thickness, bushiness, angle and swing.
-- **They move:** tails swing with physics of their own, stay out of your legs and the ground, lie on your mount's back, and curl around you when you
+  length, thickness, bushiness, angle, swing and gravity.
+- **They move:** tails swing with physics of their own, stay out of your legs and the ground, lie on your mount's back, float in the water, and curl around you when you
   sit or lie down, on chairs too.
 - **They wag:** by themselves now and then, with `/wag`, and when somebody uses an emote like `/hug` or `/pat` on you. They
   puff up at a `/growl` and droop after a `/slap`.
