@@ -114,7 +114,7 @@ end
 -- comes after the last one: a drunk character adds " ...hic!".
 -- Said once on the LFT channel after logging in and after a change, so that everybody who is there knows. Whoever logs in later doesn't: when one of
 -- those comes into view they are told privately, with Turtle's hidden message to one player. The group is told when somebody joins.
-S.speak = nil      -- true: also speak on LFT, which everybody there can see. Not before Mishi says so.
+S.speak = true      -- also speak on LFT. The channel is hidden from chat by default, and other addons talk there too. nil: only listen
 S.LFT, S.out = "LFT", {}
 -- The server lets new characters say nothing there ("You are unable to speak yet."), so a hello only counts once it comes back from the server.
 -- Until then S.saying holds it. Refused, or nothing back in 10 seconds: not said, and whoever comes into view is told privately. After a refusal

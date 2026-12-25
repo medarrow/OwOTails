@@ -96,7 +96,7 @@ somebody else logs in and asks. It can take up to 40 seconds to arrive. Your cli
 member, so you see it right away the next time, also for members who are not running the mod just then.
 `/wag` is sent the same way. Automatic tails are not sent at all: every client works them out by itself.
 
-**Outside your guild:** players in other guilds, or in none, see each other's tails too. Your look goes out once on the LFT channel after you log in or
+**Outside your guild:** players in other guilds, or in none, see each other's tails too. Your look goes out once on the LFT channel (hidden from chat by default, and used by other addons too) after you log in or
 change it, and to your party or raid. Somebody who logged in after you gets it as a hidden private message once you see them. Options > OwO Tails > General
 chooses whose tails you see (everyone, friends and guild, or guild only) and whether you see what strangers wrote on their collar. Players on your
 ignore list are silent, and their collar says IGNORED.
