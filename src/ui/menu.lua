@@ -109,6 +109,7 @@ T.options = {
   {"choice", "wolf", "Form", "Turn into a worgen, and back. The guild sees it too, if they have this version of OwO Tails. /worgen does the same. Only looks: your race, spells and gear stay what they are.", tab = 5},
   {"choice", "wolftail", "Tail", "A worgen tail in the colour of the fur, the one from the Tail tab, or none. It is always there, also if your usual tail only shows in combat.", tab = 5},
   {"choice", "shift", "In combat", "Turn into a worgen when a fight starts, and back to the form above when it is over. The guild sees that too.", tab = 5},
+  {"tick", "over", "Stay a worgen when shapeshifted", "Your bear, cat, travel form, ghost wolf and so on look like your worgen too. The guild sees that as well, so nobody can tell your forms apart by their looks.", tab = 5, shifter = 1},
   {"choice", "coat", "Fur", "The ones from 2004 are plain, the Northrend ones come in armour of their own.", tab = 5, old = 1},
   {"choice", "wfur", "Fur", "Like me: goes by your own skin colour. The ghostly ones are the death knights'.", tab = 5, cata = 1, same = 1},      -- same: in the line of the one before, only one of them shows
   {"choice", "wface", "Face", "Like me: goes by your own face. Which faces there are depends on the fur.", tab = 5, cata = 1},
@@ -273,21 +274,41 @@ function T.SetEra(i)
   if o.shift == 1 and o.wolf == 0 then T.peek = true else o.wolf = 1 end
   T.SetPose(T.pose)
 end
-function T.Offered(opt) if opt.old then return T.form.coat ~= T.cata end return not opt.cata or T.cata and T.form.coat == T.cata and (opt.cata == 1 or T.hasbeard) end
+function T.Offered(opt) if opt.shifter and not T.shifter then return false end if opt.old then return T.form.coat ~= T.cata end return not opt.cata or T.cata and T.form.coat == T.cata and (opt.cata == 1 or T.hasbeard) end
 function T.LoadForm()
   local _, _, wolf, coat, tail, shift, pick = string.find(OwOTailLoad(T.Key() .. ".worgen") or "", "^([01]):(%d):([012]):([01]):?([%d%.]*)$")
   local _, _, a, b, c, d, e = string.find(pick or "", "^(%d+)%.(%d+)%.(%d+)%.(%d+)%.(%d+)$")
   T.cata = OwOTailWorgen(0) and table.getn(T.coats) - 1
   T.form = {wolf = tonumber(wolf or 0), coat = tonumber(coat or T.cata or 0), wolftail = tonumber(tail or 0), shift = tonumber(shift or 0),
     wfur = tonumber(a or 0), wface = tonumber(b or 0), wmane = tonumber(c or 0), wear = tonumber(d or 0), wbeard = tonumber(e or 0)}
+  T.form.over = OwOTailLoad(T.Key() .. ".over") == "1" and 1 or 0
   if not T.HasCoat(T.form.coat) then T.form.coat = 0 end
   T.PickLists()
 end
 T.LoadForm()
+-- Who has forms with a body of their own can stay a worgen in them; for the others that line isn't there.
+do local _, class = UnitClass("player") T.shifter = class == "DRUID" or class == "SHAMAN" end
+if not T.shifter then for i, o in ipairs(T.options) do if o.shifter then table.remove(T.options, i) break end end end
+-- Asked once per character, after turning into a worgen for the first time, unless they ticked or saw to it themselves.
+function T.SetOver(on)
+  T.form.over = on and 1 or 0
+  OwOTailSave(T.Key() .. ".over", T.form.over)
+  T.WearForm() if T.sync then T.sync.ShareForm() end
+end
+StaticPopupDialogs["OWOTAILS_OVER"] = {text = "Do you want to stay a worgen when you shapeshift?\n\nIt only changes how you look, for you and your guild. You can change this on the Worgen tab of /tails.", button1 = "Yes", button2 = "No", timeout = 0, whileDead = 1, hideOnEscape = 1,
+  OnAccept = function() T.SetOver(true) end, OnCancel = function() T.SetOver(false) end}
+T.asker = CreateFrame("Frame")
+T.asker:SetScript("OnEvent", function() this:UnregisterEvent("PLAYER_REGEN_ENABLED") T.AskOver() end)
+function T.AskOver()
+  if not T.shifter or T.shown or (T.form.wolf == 0 and T.form.shift == 0) or (OwOTailLoad(T.Key() .. ".over") or "") ~= "" then return end
+  if UnitAffectingCombat("player") then return T.asker:RegisterEvent("PLAYER_REGEN_ENABLED") end
+  StaticPopup_Show("OWOTAILS_OVER")
+end
 -- On the Worgen tab the character is one right away; on the others you see what you are changing, as yourself.
 function T.IsWolf() return T.tab == 5 and (T.form.wolf == 1 or T.peek) end      -- peek: a look at the one you only are in combat
 function T.WearForm(quiet)
   local o, me = T.form, UnitName("player")
+  OwOTailOver(me, (T.shown and T.tab == 5 or o.over == 1) and 1 or 0)
   if T.shown then OwOTailForm(me, o.coat + 1, o.wolftail, T.IsWolf() and 1 or 0, 0, 1, T.PickCode()) else OwOTailForm(me, o.coat + 1, o.wolftail, o.wolf, o.shift, quiet and 1 or 0, T.PickCode()) end
 end
 function T.SaveForm()
@@ -303,7 +324,7 @@ SlashCmdList["OWOWORGEN"] = function(m)
   for i, n in ipairs(T.coats) do if (m == string.lower(n) or m .. " (northrend)" == string.lower(n)) and T.HasCoat(i - 1) then coat = i - 1 end end
   if m ~= "" and not coat then return DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: /worgen turns you into a worgen and back. /worgen black, brown, grey, red or white picks the fur. More on the Worgen tab of /tails.", .82, .55, .9) end
   T.form.wolf, T.form.coat = (coat or T.form.wolf == 0) and 1 or 0, coat or T.form.coat
-  T.SaveForm() T.WearForm()
+  T.SaveForm() T.WearForm() T.AskOver()
 end
 
 -- ------------------------------------------------------------------------------------------------ editing
@@ -715,12 +736,14 @@ end
 
 function T.Accept()
   OwOTailSave(T.Key() .. ".tail", T.off and "0" or T.look.own == 0 and "" or T.Encode(T.look))
+  if T.shifter and T.ticked then OwOTailSave(T.Key() .. ".over", T.form.over) if T.sync then T.sync.ShareForm() end end
   T.SaveForm()
   if T.sync then T.sync.Share(0) end
   T.Close()
+  T.AskOver()
 end
 -- Escape, for every layout: first closes a box that is open on top, then the menu; asks when there is something to lose.
-function T.Stamp() local o = T.form return (T.off and "0" or T.look.own .. T.Encode(T.look)) .. "|" .. o.wolf .. o.coat .. ":" .. o.wolftail .. o.shift .. T.PickCode() end
+function T.Stamp() local o = T.form return (T.off and "0" or T.look.own .. T.Encode(T.look)) .. "|" .. o.wolf .. o.coat .. ":" .. o.wolftail .. o.shift .. o.over .. T.PickCode() end
 function T.Escape()
   for _, b in ipairs({T.codebox or false, T.soundbox or false, T.creditsframe or false, T.catabox or false, ColorPickerFrame or false, T.shown.list or false, T.shown.pages or false}) do if b and b:IsVisible() then return b:Hide() end end
   T.Leave()
@@ -739,7 +762,7 @@ T.escape:SetScript("OnHide", function() if T.shown then T.escape:Show() T.Escape
 tinsert(UISpecialFrames, "OwOTailsEscape")
 function T.Close()
   local f = T.shown
-  T.shown, T.dirty = nil, false
+  T.shown, T.dirty, T.ticked = nil, false, nil
   T.escape:Hide() StaticPopup_Hide("OWOTAILS_UNSAVED")
   T.Veil()
   if T.codebox then T.codebox:Hide() end if T.soundbox then T.soundbox:Hide() end if T.creditsframe then T.creditsframe:Hide() end if T.catabox then T.catabox:Hide() end
@@ -858,6 +881,17 @@ function T.Row(p, opt, st, bkind)
     end
     r.eras = b
     r.Refresh = function() for i = 1, n do b[i]:SetAlpha(T.HasEra(i) and 1 or .45) if i == T.Era() then b[i]:LockHighlight() else b[i]:UnlockHighlight() end end end
+    return r
+  end
+  if opt[1] == "tick" then
+    local c = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
+    c:SetWidth(24) c:SetHeight(24) c:SetPoint("LEFT", r, "LEFT", 0, 0)
+    local label = T.Text(r, st.w < 240 and "GameFontHighlightSmall" or st.font, opt[3]) label:SetPoint("LEFT", c, "RIGHT", 2, 0)
+    c:SetHitRectInsets(0, -label:GetStringWidth() - 4, 0, 0)
+    c:SetScript("OnClick", function() PlaySound("igMainMenuOptionCheckBoxOn") T.form[opt[2]] = this:GetChecked() and 1 or 0 T.ticked = true T.Refresh() end)
+    T.Tip(c, opt[3], opt[4])
+    r.check = c
+    r.Refresh = function() c:SetChecked(T.form[opt[2]] == 1) end
     return r
   end
   local kind, key = opt[1], opt[2]

@@ -1341,6 +1341,24 @@ int __fastcall luaForm(void* L) {
   pPushNumber(L, it == worgen::forms.end() ? 0 : it->second.fur); pPushNumber(L, it == worgen::forms.end() ? 0 : it->second.tail);
   pPushNumber(L, valid(u) && worgen::isRow(rd<uintptr_t>(u + worgen::UnitRow))); pPushNumber(L, worgen::puffs); return 4;
 }
+// OwOTailOver(name [, 1 | 0]): does this player stay a worgen in the forms of druids and shamans; and are they in one now
+int __fastcall luaOver(void* L) {
+  std::string who = str(L, 1); if (who.empty()) return 0;
+  if (pIsNumber(L, 2)) { if (pToNumber(L, 2)) worgen::over.insert(who); else worgen::over.erase(who); }
+  uint64_t g = playerNamed(who.c_str()); uintptr_t u = g ? pObjectPtr(kPlayer, nullptr, g, 0) : 0, f = valid(u) ? rd<uintptr_t>(u + UnitFields) : 0;
+  pPushNumber(L, worgen::over.count(who)); pPushNumber(L, valid(f) && worgen::inForm(f)); return 2;
+}
+#ifdef OWO_DEV
+// OwOTailPretend(form, display, scale): puts your own character in a form, for this client only; without arguments back to the way it was
+int __fastcall luaPretend(void* L) {
+  static uint32_t was[3] = {}; uintptr_t u = pObjectPtr(kPlayer, nullptr, pActivePlayer(), 0), f = valid(u) ? rd<uintptr_t>(u + UnitFields) : 0; if (!valid(f)) return 0;
+  auto at = [&](int o) -> uint32_t& { return *reinterpret_cast<uint32_t*>(f + o); };
+  if (!was[1]) was[0] = at(0x228), was[1] = at(0x20C), was[2] = at(0x10);
+  if (pIsNumber(L, 1)) { float s = pIsNumber(L, 3) ? (float)pToNumber(L, 3) : 1; at(0x228) = (at(0x228) & 0xFF00FFFF) | (uint32_t)pToNumber(L, 1) << 16; at(0x20C) = (uint32_t)pToNumber(L, 2); memcpy(&at(0x10), &s, 4); }
+  else { at(0x228) = was[0]; at(0x20C) = was[1]; at(0x10) = was[2]; was[1] = 0; }
+  reinterpret_cast<void(__fastcall*)(uintptr_t, void*)>(worgen::kUpdate)(u, nullptr); return 0;
+}
+#endif
 // OwOTailWorgen(fur): can the newer worgen body be shown (nil: its files aren't there), how many furs, faces on that fur, faces without glowing eyes among them, manes, ears and beards it has for the player's sex. fur: 0 automatic, or from 1
 int __fastcall luaWorgen(void* L) {
   uintptr_t u = pObjectPtr(kPlayer, nullptr, pActivePlayer(), 0), f = valid(u) ? rd<uintptr_t>(u + UnitFields) : 0; if (!cata::have || !valid(f)) return 0;
@@ -1499,12 +1517,12 @@ void __fastcall hkLoadScripts() {
   pRegister("OwOTailBuild", reinterpret_cast<uintptr_t>(&luaBuild));
   pRegister("OwOTailVersion", reinterpret_cast<uintptr_t>(&luaVersion));
   pRegister("OwOTailGuild", reinterpret_cast<uintptr_t>(&luaGuild));
-  pRegister("OwOTailForm", reinterpret_cast<uintptr_t>(&luaForm)); pRegister("OwOTailWorgen", reinterpret_cast<uintptr_t>(&luaWorgen));
+  pRegister("OwOTailForm", reinterpret_cast<uintptr_t>(&luaForm)); pRegister("OwOTailOver", reinterpret_cast<uintptr_t>(&luaOver)); pRegister("OwOTailWorgen", reinterpret_cast<uintptr_t>(&luaWorgen));
   pRegister("OwOTailWag", reinterpret_cast<uintptr_t>(&luaWag));
 #ifdef OWO_DEV
   pRegister("OwOTailPreview", reinterpret_cast<uintptr_t>(&luaPreview));
   pRegister("OwOTailVoice", reinterpret_cast<uintptr_t>(&luaVoice));
-  pRegister("OwOTailRecord", reinterpret_cast<uintptr_t>(&luaRecord));
+  pRegister("OwOTailRecord", reinterpret_cast<uintptr_t>(&luaRecord)); pRegister("OwOTailPretend", reinterpret_cast<uintptr_t>(&luaPretend));
 #endif
   pRegister("OwOTailStat", reinterpret_cast<uintptr_t>(&luaStat));
   pRegister("OwOTailSave", reinterpret_cast<uintptr_t>(&luaSave));
@@ -1540,6 +1558,8 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
   if (ok && rd<uint32_t>(0x523C20) == 0x2C2C0D39 && !hook(0x523C20, &hkCursorMode, oCursorMode)) logf("no paw cursor");
   auto mine = [](uintptr_t at, uint32_t is) { return rd<uint32_t>(at) == is || rd<uint8_t>(at) == 0xE9; };      // or another DLL, like TrueOrb, was here first
   if (!ok || !mine(worgen::kUpdate, 0xF18B5756) || !mine(worgen::kPath, 0x0110818B) || !(hook(worgen::kPath, &worgen::hkPath, worgen::oPath) && hook(worgen::kUpdate, &worgen::hkUpdate, worgen::oUpdate))) logf("no worgen");
+  if (ok && !(mine(0x5ED700, 0x83DC8B53) && mine(worgen::kToggles[0], 0x83EC8B55) && mine(worgen::kToggles[1], 0x83EC8B55) && mine(worgen::kToggles[2], 0x83EC8B55) && mine(worgen::kToggles[3], 0x83EC8B55) && hook(0x5ED700, &worgen::hkEquip, worgen::oEquip)
+    && hook(worgen::kToggles[0], &worgen::hkToggle<0>, worgen::oToggle[0]) && hook(worgen::kToggles[1], &worgen::hkToggle<1>, worgen::oToggle[1]) && hook(worgen::kToggles[2], &worgen::hkToggle<2>, worgen::oToggle[2]) && hook(worgen::kToggles[3], &worgen::hkToggle<3>, worgen::oToggle[3]))) logf("gear changes in a form show when it ends");
   if (ok && !(mine(0x623C80, 0x83DC8B53) && mine(0x459270, 0x3BEC8B55) && mine(0x458250, 0xF18B5653) && hook(0x459270, &worgen::hkSoundOf, worgen::oSoundOf) && hook(0x623C80, &worgen::hkEmoteSound, worgen::oEmoteSound) && hook(0x458250, &worgen::hkErrorSound, worgen::oErrorSound))) logf("no worgen voices");
   if (!ok || !mine(cata::kTables, 0x83EC8B55) || !mine(cata::kBuild, 0x83DC8B53) || !mine(cata::kInit, 0x53EC8B55) || !mine(cata::kHelmet, 0x81EC8B55) || !(hook(cata::kTables, &cata::hkTables, cata::oTables) && hook(cata::kBuild, &cata::hkBuild, cata::oBuild) && hook(cata::kInit, &cata::hkInit, cata::oInit) && hook(cata::kHelmet, &cata::hkHelmet, cata::oHelmet))) logf("no newer worgen");
   srand(GetTickCount());

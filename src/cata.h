@@ -75,11 +75,22 @@ void addRace() {
 void(__fastcall* oTables)() = nullptr;
 void __fastcall hkTables() { addRace(); oTables(); }      // the client is about to build its tables of looks
 
+// Many places in the client only dress a player whose display is the native one. A worgen is one, also over a druid's form: so for as long
+// as this lives, the two are the same.
+struct Native {
+  uint32_t* at = nullptr; uint32_t was = 0;
+  Native(uintptr_t unit, bool on) {
+    uintptr_t f = on ? rd<uintptr_t>(unit + UnitFields) : 0; if (!valid(f) || rd<uint32_t>(f + 0x20C) == rd<uint32_t>(f + 0x210)) return;
+    at = reinterpret_cast<uint32_t*>(f + 0x210); was = *at; *at = rd<uint32_t>(f + 0x20C);
+  }
+  ~Native() { if (at) *at = was; }
+  Native(const Native&) = delete;
+};
 const Pick* building = nullptr;                          // while a worgen is put together
 typedef void(__fastcall* BuildFn)(uintptr_t unit, void*); typedef bool(__fastcall* InitFn)(uintptr_t component, void*, const uint32_t* data);
 BuildFn oBuild = nullptr; InitFn oInit = nullptr;
 std::map<uintptr_t, Pick> looks;                         // by display row
-void __fastcall hkBuild(uintptr_t unit, void*) { auto it = looks.find(rd<uintptr_t>(unit + 0xB34)); building = it == looks.end() ? nullptr : &it->second; oBuild(unit, nullptr); building = nullptr; }
+void __fastcall hkBuild(uintptr_t unit, void*) { auto it = looks.find(rd<uintptr_t>(unit + 0xB34)); building = it == looks.end() ? nullptr : &it->second; Native n(unit, building != nullptr); oBuild(unit, nullptr); building = nullptr; }
 bool __fastcall hkInit(uintptr_t component, void*, const uint32_t* data) {      // data: race, sex, hair colour, skin, -, face, facial hair, hair style, ...
   if (!building || !data) return oInit(component, nullptr, data);
   uint32_t c[0x5B]; memcpy(c, data, sizeof c); c[0] = kRace; c[1] = c[1] ? 1 : 0; c[2] = 0; c[3] = building->fur; c[5] = building->face; c[6] = building->beard * kEars + building->ears; c[7] = building->mane;

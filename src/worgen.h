@@ -1,7 +1,7 @@
 // Worgen form: draws a player as a worgen from the game's own files. Included by OwOTails.cpp, inside its namespace.
 // Only how this client draws them changes: no field of the player is written, so race, class and everything addons ask for stay the same.
 // While the client works out a player's body, the row of their display in CreatureDisplayInfo is one of ours, which names the worgen's model
-// and fur. Whoever has another shape already (druid forms, polymorph, the Orb) keeps that.
+// and fur. Whoever has another shape already (polymorph, the Orb, and druid forms unless they chose otherwise) keeps that.
 namespace worgen {
 struct Fur { const char* name; uint32_t display; float tall; const char* tail; };
 // The last one is the newer body in the player's own gear (cata.h), which has furs of its own.
@@ -17,6 +17,7 @@ constexpr int kCount = sizeof kFurs / sizeof *kFurs, kCata = kCount - 1;
 struct Form { int fur = 0, tail = 0; bool on = false, fight = false; cata::Pick pick; };      // tail: 0 the worgen's, 1 their usual one, 2 none; fight: turns into one in combat, and back to `on` after it
 std::map<std::string, Form> forms;                      // by player name
 bool shown = true;                                      // others too
+std::set<std::string> over;                             // who stays a worgen in the forms of druids and shamans
 int faults = 0;
 
 constexpr uintptr_t kRows = 0xC0DE90, kMostRows = 0xC0DE94, kUpdate = 0x60ABE0, kPath = 0x600320;
@@ -31,10 +32,10 @@ bool plain = false;                                     // for the way back, and
 
 // Our row for this fur and race. Kept for good: the client holds on to it.
 std::set<uintptr_t> ourRows;
-const uint32_t* row(int fur, uint32_t race, uint32_t sex, const cata::Pick& p) {
+const uint32_t* row(int fur, uint32_t race, uint32_t sex, const cata::Pick& p, int percent) {
   static const float build[] = {1, 1, 1.02f, .74f, 1.08f, .95f, 1.14f, .56f, 1.05f, .6f, 1};      // human, orc, dwarf, night elf, undead, tauren, gnome, troll, goblin, high elf
   static std::map<uint64_t, std::array<uint32_t, 12>> made; if (race > 10) race = 0; sex = sex ? 1 : 0; const bool newer = fur == kCata && cata::have; if (fur == kCata && !newer) fur = kInstead[sex][p.fur];
-  uint64_t key = fur << 8 | race << 1 | sex; if (newer) key |= (uint64_t)(p.fur << 18 | p.face << 12 | p.mane << 8 | p.ears << 4 | p.beard) << 20;
+  uint64_t key = (uint64_t)percent << 50 | fur << 8 | race << 1 | sex; if (newer) key |= (uint64_t)(p.fur << 18 | p.face << 12 | p.mane << 8 | p.ears << 4 | p.beard) << 20;
 #ifdef OWO_DEV
   if (!preview.empty()) key |= 0x10000;
 #endif
@@ -47,15 +48,31 @@ const uint32_t* row(int fur, uint32_t race, uint32_t sex, const cata::Pick& p) {
   if (!preview.empty()) size = build[race];
 #endif
   if (newer) size = build[race], r[1] = cata::model[sex];
-  memcpy(&r[4], &size, 4);
+  size *= percent / 100.f; memcpy(&r[4], &size, 4);
   const uint32_t* made1 = (made[key] = r).data(); ourRows.insert(reinterpret_cast<uintptr_t>(made1)); if (newer) cata::looks[reinterpret_cast<uintptr_t>(made1)] = p;
   return made1;
 }
 bool isRow(uintptr_t p) { return ourRows.count(p) != 0; }
 cata::Pick pickOf(uintptr_t unit, const Form& w) { uintptr_t f = rd<uintptr_t>(unit + UnitFields); return cata::resolve(w.pick, rd<uint32_t>(f + 0x90) >> 16 & 255, rd<uint32_t>(f + FBytes), rd<uint32_t>(f + FBytes + 4)); }
+// The form a player is in, which the server tells everybody (third byte of field 0x228). Only those with a body of their own, by SpellShapeshiftForm.dbc:
+// cat, tree, travel, aquatic, bear, dire bear, tree of life, swift travel, the creatures' bear and cat, ghost wolf, moonkin. Not stances, stealth or shadowform.
+bool inForm(uintptr_t f) { uint32_t n = rd<uint32_t>(f + 0x228) >> 16 & 255; return n < 32 && (1u << n & (0x3Eu | 1u << 8 | 1u << 9 | 1u << 11 | 1u << 14 | 1u << 15 | 1u << 16 | 1u << 31)); }
+bool ownShape(uintptr_t unit, uintptr_t f) {
+  if (rd<uint32_t>(f + FDisplay) == rd<uint32_t>(f + FNative)) return true;
+  if (over.empty() || !inForm(f)) return false;
+  const char* name = pPlayerName(unit, 0); return name && over.count(name);
+}
+// The server sizes a form for its own model: a tauren is 1.35 times as big as his cat. In per cent, what brings a worgen in a form back to their usual size.
+int sizeOf(uintptr_t f) {
+  struct Size { float usual = 0; int now = 100; bool in = false; }; static std::map<uint64_t, Size> all; if (all.size() > 400) all.clear();
+  Size& s = all[rd<uint64_t>(f)]; float scale = rd<float>(f + 0x10); uint32_t b = rd<uint32_t>(f + 0x90);
+  if (rd<uint32_t>(f + FDisplay) == rd<uint32_t>(f + FNative)) { s.usual = scale; s.in = false; return s.now = 100; }
+  if (!s.in) { s.in = true; if (s.usual <= 0) s.usual = (b & 255) != 6 ? 1 : b >> 16 & 255 ? 1.25f : 1.35f; s.now = scale > 0 ? std::clamp((int)(s.usual / scale * 100 + .5f), 50, 200) : 100; }
+  return s.now;
+}
 const Form* formOf(uintptr_t unit) {
   if (forms.empty()) return nullptr;
-  uintptr_t f = rd<uintptr_t>(unit + UnitFields); if (!valid(f) || !(rd<uint32_t>(f + 8) & 0x10) || rd<uint32_t>(f + FDisplay) != rd<uint32_t>(f + FNative)) return nullptr;      // players in their own shape
+  uintptr_t f = rd<uintptr_t>(unit + UnitFields); if (!valid(f) || !(rd<uint32_t>(f + 8) & 0x10) || !ownShape(unit, f)) return nullptr;      // players in their own shape
   if (!g_view.show || (rd<uint64_t>(f) != pActivePlayer() && (!g_view.others || !shown))) return nullptr;
   const char* name = pPlayerName(unit, 0); auto it = name ? forms.find(name) : forms.end();
   if (it == forms.end() || !it->second.fur) return nullptr;
@@ -64,11 +81,11 @@ const Form* formOf(uintptr_t unit) {
 }
 const uint32_t* wanted(uintptr_t unit) {
   const Form* w = formOf(unit); if (!w) return nullptr;
-  uint32_t b = rd<uint32_t>(rd<uintptr_t>(unit + UnitFields) + 0x90); return row(w->fur, b & 255, b >> 16 & 255, w->fur == kCata ? pickOf(unit, *w) : cata::Pick());
+  uintptr_t f = rd<uintptr_t>(unit + UnitFields); uint32_t b = rd<uint32_t>(f + 0x90); return row(w->fur, b & 255, b >> 16 & 255, w->fur == kCata ? pickOf(unit, *w) : cata::Pick(), sizeOf(f));
 }
 struct Swap {                                           // the display's row is ours for as long as this lives
-  const uint32_t** slot = nullptr; const uint32_t* was = nullptr;
-  Swap(uintptr_t unit, const uint32_t* ours) {
+  const uint32_t** slot = nullptr; const uint32_t* was = nullptr; cata::Native native;
+  Swap(uintptr_t unit, const uint32_t* ours) : native(unit, ours != nullptr) {
     uint32_t id = rd<uint32_t>(rd<uintptr_t>(unit + UnitFields) + FDisplay); if (!ours || id > rd<uint32_t>(kMostRows)) return;
     slot = reinterpret_cast<const uint32_t**>(rd<uintptr_t>(kRows) + id * 4); was = *slot; *slot = ours;
   }
@@ -80,6 +97,13 @@ const char* __fastcall hkPath(uintptr_t unit, void*) { Swap s(unit, isRow(rd<uin
   if (!plain && !preview.empty() && wanted(unit)) return preview.c_str();
 #endif
   return oPath(unit, nullptr); }
+
+// Gear that changes, and helmet and cloak switched on and off, while a worgen is in a form.
+typedef void(__fastcall* EquipFn)(uintptr_t unit, void*, uintptr_t item, int slot); EquipFn oEquip = nullptr;
+void __fastcall hkEquip(uintptr_t unit, void*, uintptr_t item, int slot) { cata::Native n(unit, isRow(rd<uintptr_t>(unit + UnitRow))); oEquip(unit, nullptr, item, slot); }
+constexpr uintptr_t kToggles[] = {0x5EE660, 0x5EE740, 0x5EE7F0, 0x5EE8D0};
+UnitFn oToggle[4] = {};
+template <int I> void __fastcall hkToggle(uintptr_t unit, void*) { cata::Native n(unit, isRow(rd<uintptr_t>(unit + UnitRow))); oToggle[I](unit, nullptr); }
 
 // ---- voices: spoken emotes and "I can't do that yet" lines in a worgen's voice. The recordings aren't ours, so they aren't in this DLL: they
 // are used when they lie in OwOTails\worgen\male and \female, named after their line (cheer01.ogg). Without them everything sounds as before.
@@ -161,14 +185,14 @@ bool shift(uintptr_t unit) {
   if (!oUpdate) return false;
   uintptr_t is = rd<uintptr_t>(unit + UnitRow); const uint32_t* want = wanted(unit); bool ours = isRow(is);
   if (want ? is != reinterpret_cast<uintptr_t>(want) : ours) {
-    if (ours && want && is && rd<uint32_t>(is + 4) == want[1] && cata::looks.count(is) && valid(rd<uintptr_t>(unit + 0xD30))) {      // the same body with another fur or face: only its looks are made again
+    if (ours && want && is && rd<uint32_t>(is + 4) == want[1] && rd<uint32_t>(is + 16) == want[4] && cata::looks.count(is) && valid(rd<uintptr_t>(unit + 0xD30))) {      // the same body with another fur or face: only its looks are made again
       *reinterpret_cast<uintptr_t*>(unit + UnitRow) = reinterpret_cast<uintptr_t>(want); cata::hkBuild(unit, nullptr); return true;
     }
     if (ours) { plain = true; hkUpdate(unit, nullptr); plain = false; }      // the client compares models, and would miss another fur
     if (want) hkUpdate(unit, nullptr);
     uintptr_t snd = rd<uintptr_t>(unit + 0xB40); logf("%s: %s, combat sounds %u", pPlayerName(unit, 0), want ? kFurs[formOf(unit)->fur].name : "own shape", valid(snd) ? rd<uint32_t>(snd) : 0);
   }
-  uintptr_t f = rd<uintptr_t>(unit + UnitFields); bool own = rd<uint32_t>(f + FDisplay) == rd<uint32_t>(f + FNative); DWORD now = GetTickCount();
+  uintptr_t f = rd<uintptr_t>(unit + UnitFields); bool own = ownShape(unit, f); DWORD now = GetTickCount();
   if (seen.size() > 400) seen.clear();
   Seen& s = seen[rd<uint64_t>(f)]; if (s.wolf != (want != nullptr)) s.puff = !quiet && own && s.own && s.at && now - s.at < 1000 ? want ? 1 : 2 : 0;      // not for whoever comes into sight
   s.wolf = want != nullptr; s.own = own; s.at = now; return s.wolf;

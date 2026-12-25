@@ -22,6 +22,7 @@ one, and everybody who has the mod sees them.
   members with the mod see it too. There are four plain furs from 2004 and five from Northrend in armour of their own, with models
   that Turtle WoW already has, and the **Cataclysm** worgen, which wears your own gear and has furs, faces, manes, ears and beards to
   choose from. It needs one [extra step](#the-cataclysm-worgen). It is only a look.
+  Druids and shamans can choose to stay a worgen when they shapeshift.
 - **Four screens** to pick from: 2004 character creation, modern, barbershop and a small window.
   The backdrop of the full screens can fade to show the game world.
   Drag to turn your character, right-drag (or Shift and drag) to move it, and use the wheel to zoom.

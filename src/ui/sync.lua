@@ -1,7 +1,7 @@
 -- OwOTails: tells the guild which tail you wear and learns theirs. Embedded in OwOTails.dll, run after options.lua.
 -- Hidden addon messages on the guild channel, prefix "OwOTails": a tail code or "none" is what the sender chose, "0" that they didn't
 -- (they have the automatic tail, which every client works out by itself), "?" asks
--- everybody for theirs, "!wag" is /wag, "!v0.5.0" a version, "!w1:2:0:1" the sender's worgen form (now, fur, tail, in combat; for the Cataclysm one also ":0.3.0.0.0", its fur, face, mane, ears and beard), "?n" and "!n" ask for and tell what's new in it (news.lua). Nothing else is sent, and nobody can set another player's tail: the server names the sender.
+-- everybody for theirs, "!wag" is /wag, "!v0.5.0" a version, "!w1:2:0:1" the sender's worgen form (now, fur, tail, in combat; for the Cataclysm one also ":0.3.0.0.0", its fur, face, mane, ears and beard), "!b1" that they stay one when shapeshifted, "?n" and "!n" ask for and tell what's new in it (news.lua). Nothing else is sent, and nobody can set another player's tail: the server names the sender.
 local T = OwOTails
 local S = T.sync or CreateFrame("Frame")
 T.sync = S
@@ -28,7 +28,7 @@ end
 function S.Form() local o = T.form return "!w" .. o.wolf .. ":" .. o.coat + 1 .. ":" .. o.wolftail .. ":" .. o.shift .. (o.coat == T.cata and ":" .. T.PickCode() or "") end
 function S.ShareForm() S.form = math.max(GetTime(), (S.formed or -100) + 3) end
 function S.Tick(now)
-  if S.form and now >= S.form and not T.shown then S.form = nil if IsInGuild() then S.formed = now SendAddonMessage("OwOTails", S.Form(), "GUILD") end end
+  if S.form and now >= S.form and not T.shown then S.form = nil if IsInGuild() then S.formed = now SendAddonMessage("OwOTails", S.Form(), "GUILD") if T.shifter and (OwOTailLoad(T.Key() .. ".over") or "") ~= "" then SendAddonMessage("OwOTails", "!b" .. T.form.over, "GUILD") end end end
   if S.queue[1] then S.Recall(5) end
   if S.TickVersion then S.TickVersion(now) end
   if S.ask and now >= S.ask then S.ask = nil if IsInGuild() then SendAddonMessage("OwOTails", "?", "GUILD") GuildRoster() end if not T.shown then T.Wear(T.Saved()) end end
@@ -44,6 +44,8 @@ function S.Hear(prefix, text, channel, sender)
   if text == "!wag" then return OwOTailWag(sender, "wag", 5, 1) end
   local _, _, on, fur, tail, fight, pick = string.find(text, "^!w([01]):(%d+):([012]):([01]):?([%d%.]*)$")
   if fur and (pick == "" or string.find(pick, "^%d%d?%.%d%d?%.%d%d?%.%d%d?%.%d%d?$")) then return OwOTailForm(sender, tonumber(fur), tonumber(tail), tonumber(on), tonumber(fight), 0, pick) end
+  local _, _, over = string.find(text, "^!b([01])$")      -- apart from the form: 0.6.2 and older would not take a longer one
+  if over then return OwOTailOver(sender, tonumber(over)) end
   if string.sub(text, 1, 2) == "!v" then return S.HearVersion and S.HearVersion(string.sub(text, 3), sender) end
   if string.sub(text, 2, 2) == "n" and S.HearNotes then local c = string.sub(text, 1, 1) if c == "?" or c == "!" then return S.HearNotes(text, sender) end end
   if text == "0" and OwOTailsDefaults[sender] then return end
