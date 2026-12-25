@@ -40,6 +40,11 @@ You need a client that loads DLLs from `dlls.txt`, through [VanillaFixes](https:
 `customassets.dll` is not needed: OwO Tails loads its own models. The two work side by side. If you only added it for
 OwO Tails 0.1.0 you can take it out of `dlls.txt`; keep it if you use other loose files in `Data` or patches with long names.
 
+**The easy way:** [OwO Craft](https://medarrow.github.io/OwOCraft/), our mod updater for Windows, Mac and Linux. Tick OwO Tails and press the button. It finds your game folder,
+adds the line to `dlls.txt`, can get the [Cataclysm worgen](#the-cataclysm-worgen) too, and keeps the mod up to date. It needs no GitHub account or token.
+
+**By hand:**
+
 1. Close the game.
 2. Unzip `OwOTails.dll` into your game folder, next to `WoW.exe`.
 3. Open `dlls.txt` there and add a line with `OwOTails.dll`.
@@ -53,10 +58,11 @@ mod, delete its line in `dlls.txt`, `OwOTails.dll`, `OwOTails.ini` and `Interfac
 
 ### The Cataclysm worgen
 
-In the game, the grey **Cataclysm** button on the Worgen tab explains a short way to get it, with a link to copy. The other way:
+In [OwO Craft](https://medarrow.github.io/OwOCraft/), tick **Cataclysm worgen** on the Client page. Or, in the game, the grey **Cataclysm** button on the Worgen tab explains
+a short way to get it, with a link to copy. The steps for the small program in the zip are below.
 
-Its models, furs, helmets and voices are Blizzard's, so they are not part of OwO Tails. A small program in the download fetches them
-from another project on GitHub, [mod-worgoblin](https://github.com/heyitsbench/mod-worgoblin), and makes them fit this client. You do
+Its models, furs, helmets and voices are Blizzard's, so they are not part of OwO Tails. These programs fetch them
+from another project on GitHub, [mod-worgoblin](https://github.com/heyitsbench/mod-worgoblin), and make them fit this client. You do
 this once, and an update of OwO Tails doesn't undo it.
 
 1. Close the game.
@@ -109,8 +115,7 @@ log=1
 ## Build
 
 Run `build.cmd` with Visual Studio 2022 (C++) installed. The result is `build\OwOTails.dll`, with the models, patterns and
-icons from `assets` inside. `installer\build.cmd` makes `build\OwOTails-Worgen.exe`
-with the C# compiler that is part of Windows.
+icons from `assets` inside. `installer\build.cmd` makes `build\OwOTails-Worgen.exe` with the C# compiler that is part of Windows.
 
 Hooks use [MinHook](https://github.com/TsudaKageyu/minhook) (BSD licence, in `external`).
 
