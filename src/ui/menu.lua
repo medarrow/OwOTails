@@ -116,6 +116,7 @@ T.options = {
   {"choice", "wolftail", "Tail", "A worgen tail in the colour of the fur, the one from the Tail tab, or none. It is always there, also if your usual tail only shows in combat.", tab = 5},
   {"choice", "shift", "In combat", "Turn into a worgen when a fight starts, and back to the form above when it is over. The guild sees that too.", tab = 5},
   {"tick", "over", "Stay a worgen when shapeshifted", "Your bear, cat, travel form, ghost wolf and so on look like your worgen too. The guild sees that as well, so nobody can tell your forms apart by their looks.", tab = 5, shifter = 1},
+  {"tick", "wild", "Running Wild", "Run on all fours instead of sitting on your mount, just as fast. It is still your mount: only its looks are gone while you are a worgen. The guild sees it too, if they have this version of OwO Tails.", tab = 5},
   {"choice", "coat", "Fur", "The ones from 2004 are plain, the Northrend ones come in armour of their own.", tab = 5, old = 1},
   {"choice", "wfur", "Fur", "Like me: goes by your own skin colour. The ghostly ones are the death knights'.", tab = 5, cata = 1, same = 1},      -- same: in the line of the one before, only one of them shows
   {"choice", "wface", "Face", "Like me: goes by your own face. Which faces there are depends on the fur.", tab = 5, cata = 1},
@@ -291,6 +292,7 @@ function T.LoadForm()
   T.form = {wolf = tonumber(wolf or 0), coat = tonumber(coat or T.cata or 0), wolftail = tonumber(tail or 0), shift = tonumber(shift or 0),
     wfur = tonumber(a or 0), wface = tonumber(b or 0), wmane = tonumber(c or 0), wear = tonumber(d or 0), wbeard = tonumber(e or 0)}
   T.form.over = OwOTailLoad(T.Key() .. ".over") == "1" and 1 or 0
+  T.form.wild = OwOTailLoad(T.Key() .. ".wild") == "1" and 1 or 0
   if not T.HasCoat(T.form.coat) then T.form.coat = 0 end
   T.PickLists()
 end
@@ -313,11 +315,27 @@ function T.AskOver()
   if UnitAffectingCombat("player") then return T.asker:RegisterEvent("PLAYER_REGEN_ENABLED") end
   StaticPopup_Show("OWOTAILS_OVER")
 end
+-- Running Wild: 1 instead of a mount, 2 without one too ("/worgen runwild force"), which lasts until it is typed again or you log out.
+function T.Wild() return T.force and 2 or T.form.wild or 0 end
+function T.OldWorgen()
+  local _, able = OwOTailWild(UnitName("player"))
+  if T.Wild() > 0 and able == 0 and T.form.coat == T.cata then DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: for Running Wild the Cataclysm worgen has to be installed once more, with OwO Craft or OwOTails-Worgen.exe. Until then you see your mount.", .82, .55, .9) return true end
+end
+function T.RunWild(force)
+  if force then T.force = not T.force else T.form.wild, T.force = T.Wild() == 0 and 1 or 0, nil end
+  OwOTailSave(T.Key() .. ".wild", T.form.wild)      -- also when it is the same: so the others hear at the next login that the forced one is over
+  T.WearForm() if T.sync then T.sync.ShareForm() end
+  if T.OldWorgen() then return end
+  DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: " .. (T.force and "running wild all the time, also without a mount. /worgen runwild force again stops it."
+    or T.form.wild == 1 and "Running Wild is on: as a worgen you run on all fours instead of sitting on your mount." or "Running Wild is off.")
+    .. (T.force and T.form.wolf == 0 and " You see it while you are a worgen: /worgen." or ""), .82, .55, .9)
+end
 -- On the Worgen tab the character is one right away; on the others you see what you are changing, as yourself.
 function T.IsWolf() return T.tab == 5 and (T.form.wolf == 1 or T.peek) end      -- peek: a look at the one you only are in combat
 function T.WearForm(quiet)
   local o, me = T.form, UnitName("player")
   OwOTailOver(me, (T.shown and T.tab == 5 or o.over == 1) and 1 or 0)
+  OwOTailWild(me, T.Wild())
   if T.shown then OwOTailForm(me, o.coat + 1, o.wolftail, T.IsWolf() and 1 or 0, 0, 1, T.PickCode()) else OwOTailForm(me, o.coat + 1, o.wolftail, o.wolf, o.shift, quiet and 1 or 0, T.PickCode()) end
 end
 function T.SaveForm()
@@ -329,9 +347,11 @@ SLASH_OWOWORGEN1 = "/worgen"
 SlashCmdList["OWOWORGEN"] = function(m)
   m = string.lower(m or "")
   if T.shown then T.Close() end
+  local _, _, wild = string.find(m, "^runwild%s*(.-)%s*$") if not wild then _, _, wild = string.find(m, "^running wild%s*(.-)%s*$") end
+  if wild == "" or wild == "force" then return T.RunWild(wild == "force") end
   local coat
   for i, n in ipairs(T.coats) do if (m == string.lower(n) or m .. " (northrend)" == string.lower(n)) and T.HasCoat(i - 1) then coat = i - 1 end end
-  if m ~= "" and not coat then return DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: /worgen turns you into a worgen and back. /worgen black, brown, grey, red or white picks the fur. More on the Worgen tab of /tails.", .82, .55, .9) end
+  if m ~= "" and not coat then return DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: /worgen turns you into a worgen and back. /worgen black, brown, grey, red or white picks the fur. /worgen runwild lets you run on all fours instead of mounting, /worgen runwild force without a mount too. More on the Worgen tab of /tails.", .82, .55, .9) end
   T.form.wolf, T.form.coat = (coat or T.form.wolf == 0) and 1 or 0, coat or T.form.coat
   T.SaveForm() T.WearForm() T.AskOver()
 end
@@ -755,13 +775,18 @@ end
 function T.Accept()
   OwOTailSave(T.Key() .. ".tail", T.off and "0" or T.look.own == 0 and "" or T.Encode(T.look))
   if T.shifter and T.ticked then OwOTailSave(T.Key() .. ".over", T.form.over) if T.sync then T.sync.ShareForm() end end
+  if T.form.wild ~= (OwOTailLoad(T.Key() .. ".wild") == "1" and 1 or 0) then
+    OwOTailSave(T.Key() .. ".wild", T.form.wild) if T.sync then T.sync.ShareForm() end
+    if T.form.wild == 0 then T.force = nil end
+    T.OldWorgen()
+  end
   T.SaveForm()
   if T.sync then T.sync.Share(0) T.sync.Changed() end
   T.Close()
   T.AskOver()
 end
 -- Escape, for every layout: first closes a box that is open on top, then the menu; asks when there is something to lose.
-function T.Stamp() local o = T.form return (T.off and "0" or T.look.own .. T.Encode(T.look)) .. "|" .. o.wolf .. o.coat .. ":" .. o.wolftail .. o.shift .. o.over .. T.PickCode() end
+function T.Stamp() local o = T.form return (T.off and "0" or T.look.own .. T.Encode(T.look)) .. "|" .. o.wolf .. o.coat .. ":" .. o.wolftail .. o.shift .. o.over .. o.wild .. T.PickCode() end
 function T.Escape()
   for _, b in ipairs({T.codebox or false, T.soundbox or false, T.creditsframe or false, T.catabox or false, ColorPickerFrame or false, T.shown.list or false, T.shown.pages or false}) do if b and b:IsVisible() then return b:Hide() end end
   T.Leave()

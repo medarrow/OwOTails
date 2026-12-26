@@ -24,6 +24,8 @@ one, and everybody who has the mod sees them.
   that Turtle WoW already has, and the **Cataclysm** worgen, which wears your own gear and has furs, faces, manes, ears and beards to
   choose from. It needs one [extra step](#the-cataclysm-worgen). It is only a look.
   Druids and shamans can choose to stay a worgen when they shapeshift.
+  With **Running Wild** you run on all fours instead of sitting on your mount: a tick box on the Worgen tab, or `/worgen runwild`.
+  `/worgen runwild force` does it without a mount too. If you installed the Cataclysm worgen before 0.7.0, install it once more for this.
 - **Four screens** to pick from: 2004 character creation, modern, barbershop and a small window.
   The backdrop of the full screens can fade to show the game world.
   Drag to turn your character, right-drag (or Shift and drag) to move it, and use the wheel to zoom.
@@ -41,14 +43,15 @@ You need a client that loads DLLs from `dlls.txt`, through [VanillaFixes](https:
 OwO Tails 0.1.0 you can take it out of `dlls.txt`; keep it if you use other loose files in `Data` or patches with long names.
 
 1. Close the game.
-2. Unzip `OwOTails.dll` into your game folder, next to `WoW.exe`.
-3. Open `dlls.txt` there and add a line with `OwOTails.dll`.
+2. Unzip the whole download into your game folder, the one with `WoW.exe`. If Windows asks, replace the files.
+   Everything lands in its place.
+3. The first time only: open `dlls.txt` there and add a line with `OwOTails.dll`.
 4. Start the game the way you normally do. VanillaFixes may ask once if you want to load the new DLL.
 
-Everything is inside the DLL. When the game starts it writes the models and icons to `Interface\AddOns\OwOTails`, because
-the game can only read them from there.
+The models, icons and sounds are in `Interface\AddOns\OwOTails`, because the game can only read them from there. They are
+inside the DLL too: if some are missing or old, it writes them again when the game starts.
 
-To update, replace `OwOTails.dll`. If you had 0.1.0 you can delete `Data\OwOTails`: it isn't used any more. To remove the
+To update, unzip the new download over the old one. If you had 0.1.0 you can delete `Data\OwOTails`: it isn't used any more. To remove the
 mod, delete its line in `dlls.txt`, `OwOTails.dll`, `OwOTails.ini` and `Interface\AddOns\OwOTails`.
 
 ### The Cataclysm worgen
@@ -60,7 +63,7 @@ from another project on GitHub, [mod-worgoblin](https://github.com/heyitsbench/m
 this once, and an update of OwO Tails doesn't undo it.
 
 1. Close the game.
-2. Unzip `OwOTails-Worgen.exe` into your game folder, next to `WoW.exe`, and start it. It isn't signed, so Windows may say it protected
+2. Start `OwOTails-Worgen.exe` in your game folder, next to `WoW.exe`. It isn't signed, so Windows may say it protected
    your PC: "More info", then "Run anyway".
 3. Check that the first line shows your game folder, and press **Install**. It downloads about 56 MB.
 4. When it says "Done", start the game, type `/tails` and open the **Worgen** tab. The **Cataclysm** button isn't grey any more.

@@ -1245,6 +1245,7 @@ const Look* lookOf(uint64_t g, uintptr_t u, uint64_t me) {
 bool nearby(uintptr_t a, uintptr_t b) { double d2 = 0; for (int k = 0; k < 3; ++k) { double d = rd<float>(a + UnitPos + k * 4) - rd<float>(b + UnitPos + k * 4); d2 += d * d; } return d2 < 60 * 60; }
 #include "cata.h"
 #include "worgen.h"
+#include "wild.h"
 
 void photoChecks(uint64_t me);
 void update() {
@@ -1253,12 +1254,12 @@ void update() {
   struct Other { uintptr_t unit, body; const Look* look; bool dead, out; double far2; const Acting* acting; };
   if (g_idle.size() > 400) g_idle.clear();
   if (g_acting.size() > 400) g_acting.clear();
-  std::vector<Other> others; std::vector<uint64_t> guids;
+  std::vector<Other> others; std::vector<uint64_t> guids; wild::tidy();
   pEnumVisible(&collect, &guids);
   for (uint64_t g : guids) {
     uintptr_t u = pObjectPtr(kPlayer, nullptr, g, 0);
     if (!valid(u)) continue;
-    const bool wolf = worgen::shift(u);
+    const bool wolf = worgen::shift(u); wild::tick(u);
     uintptr_t body = rd<uintptr_t>(u + UnitModel);
     if (!valid(body) || !rd<uint32_t>(body + MLoaded)) continue;
     const Look* want = lookOf(g, u, me); worgen::Seen& changed = worgen::seen[g]; if (changed.puff && g_view.show && (g == me || !valid(self) || nearby(u, self))) worgen::puff(g, u, changed.puff == 1, want); changed.puff = 0; if (wolf) want = worgen::dress(g, u, want);
@@ -1573,6 +1574,13 @@ int __fastcall luaPretend(void* L) {
   reinterpret_cast<void(__fastcall*)(uintptr_t, void*)>(worgen::kUpdate)(u, nullptr); return 0;
 }
 #endif
+// OwOTailWild(name [, 0 | 1 | 2]): does this player run on all fours instead of mounting (1), or always (2); is there a worgen for them who can (0: their files are too old); do they now
+int __fastcall luaWild(void* L) {
+  std::string name = str(L, 1); if (name.empty()) return 0;
+  if (pIsNumber(L, 2)) { double v = pToNumber(L, 2); if (v) wild::who.insert(name); else wild::who.erase(name); if (v == 2) wild::always.insert(name); else wild::always.erase(name); }
+  uint64_t g = playerNamed(name.c_str()); uintptr_t u = g ? pObjectPtr(kPlayer, nullptr, g, 0) : 0, f = valid(u) ? rd<uintptr_t>(u + UnitFields) : 0;
+  pPushNumber(L, wild::who.count(name) + wild::always.count(name)); pPushNumber(L, !valid(f) || !cata::have || wild::able[wild::sexOf(f)]); pPushNumber(L, valid(f) && wild::wanted(u) && !rd<uintptr_t>(u + wild::UnitMount)); return 3;
+}
 // OwOTailWorgen(fur): can the newer worgen body be shown (nil: its files aren't there), how many furs, faces on that fur, faces without glowing eyes among them, manes, ears and beards it has for the player's sex. fur: 0 automatic, or from 1
 int __fastcall luaWorgen(void* L) {
   uintptr_t u = pObjectPtr(kPlayer, nullptr, pActivePlayer(), 0), f = valid(u) ? rd<uintptr_t>(u + UnitFields) : 0; if (!cata::have || !valid(f)) return 0;
@@ -1711,6 +1719,7 @@ typedef void(__fastcall* LoadScriptsFn)();
 LoadScriptsFn oLoadScripts = nullptr;
 void __fastcall hkLoadScripts() {
   keepHooks();      // after a logout, before the world is there
+  wild::bodies.clear(); wild::without.clear(); wild::look();
   worgen::looked = false;
   g_frames.clear(); g_previews.clear(); g_windows.clear(); g_rounds.clear(); g_fits.clear(); g_uiRun = false;   // a new Lua state: the old frames are gone
   oLoadScripts();
@@ -1736,7 +1745,7 @@ void __fastcall hkLoadScripts() {
   pRegister("OwOTailVersion", reinterpret_cast<uintptr_t>(&luaVersion));
   pRegister("OwOTailGuild", reinterpret_cast<uintptr_t>(&luaGuild)); pRegister("OwOTailPack", reinterpret_cast<uintptr_t>(&luaPack)); pRegister("OwOTailUnpack", reinterpret_cast<uintptr_t>(&luaUnpack));
   pRegister("OwOTailNear", reinterpret_cast<uintptr_t>(&luaNear)); pRegister("OwOTailIgnore", reinterpret_cast<uintptr_t>(&luaIgnore));
-  pRegister("OwOTailForm", reinterpret_cast<uintptr_t>(&luaForm)); pRegister("OwOTailOver", reinterpret_cast<uintptr_t>(&luaOver)); pRegister("OwOTailWorgen", reinterpret_cast<uintptr_t>(&luaWorgen));
+  pRegister("OwOTailForm", reinterpret_cast<uintptr_t>(&luaForm)); pRegister("OwOTailOver", reinterpret_cast<uintptr_t>(&luaOver)); pRegister("OwOTailWorgen", reinterpret_cast<uintptr_t>(&luaWorgen)); pRegister("OwOTailWild", reinterpret_cast<uintptr_t>(&luaWild));
   pRegister("OwOTailWag", reinterpret_cast<uintptr_t>(&luaWag));
 #ifdef OWO_DEV
   pRegister("OwOTailPreview", reinterpret_cast<uintptr_t>(&luaPreview));
@@ -1784,6 +1793,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
   if (!ok || !mine(worgen::kUpdate, 0xF18B5756) || !mine(worgen::kPath, 0x0110818B) || !(hook(worgen::kPath, &worgen::hkPath, worgen::oPath) && hook(worgen::kUpdate, &worgen::hkUpdate, worgen::oUpdate))) logf("no worgen");
   if (ok && !(mine(0x5ED700, 0x83DC8B53) && mine(worgen::kToggles[0], 0x83EC8B55) && mine(worgen::kToggles[1], 0x83EC8B55) && mine(worgen::kToggles[2], 0x83EC8B55) && mine(worgen::kToggles[3], 0x83EC8B55) && hook(0x5ED700, &worgen::hkEquip, worgen::oEquip)
     && hook(worgen::kToggles[0], &worgen::hkToggle<0>, worgen::oToggle[0]) && hook(worgen::kToggles[1], &worgen::hkToggle<1>, worgen::oToggle[1]) && hook(worgen::kToggles[2], &worgen::hkToggle<2>, worgen::oToggle[2]) && hook(worgen::kToggles[3], &worgen::hkToggle<3>, worgen::oToggle[3]))) logf("gear changes in a form show when it ends");
+  if (ok && !(worgen::oUpdate && mine(wild::kMount, 0x83EC8B55) && mine(wild::kPlay, 0x83EC8B55) && mine(wild::kMeasure, 0x83EC8B55) && hook(wild::kPlay, &wild::hkPlay, wild::oPlay) && hook(wild::kMeasure, &wild::hkMeasure, wild::oMeasure) && hook(wild::kMount, &wild::hkMount, wild::oMount))) logf("no running wild");
   if (ok && !(mine(0x623C80, 0x83DC8B53) && mine(0x459270, 0x3BEC8B55) && mine(0x458250, 0xF18B5653) && hook(0x459270, &worgen::hkSoundOf, worgen::oSoundOf) && hook(0x623C80, &worgen::hkEmoteSound, worgen::oEmoteSound) && hook(0x458250, &worgen::hkErrorSound, worgen::oErrorSound))) logf("no worgen voices");
   if (!ok || !mine(cata::kTables, 0x83EC8B55) || !mine(cata::kBuild, 0x83DC8B53) || !mine(cata::kInit, 0x53EC8B55) || !mine(cata::kHelmet, 0x81EC8B55) || !(hook(cata::kTables, &cata::hkTables, cata::oTables) && hook(cata::kBuild, &cata::hkBuild, cata::oBuild) && hook(cata::kInit, &cata::hkInit, cata::oInit) && hook(cata::kHelmet, &cata::hkHelmet, cata::oHelmet))) logf("no newer worgen");
   srand(GetTickCount());
