@@ -8,7 +8,8 @@ local PAGE = "https://github.com/medarrow/OwOTails/releases"
 -- newest first; the first one is this version
 T.news = {
   {"0.8.0", {"Furs of your own! The new Skin tab colours the Cataclysm worgen: fur, belly, markings, paws, mane, and patterns such as fox, tiger, snow leopard, husky, Hellhound or sparkle dog. Underwear too, with stripes, hearts or paw prints. Others with this version see it too. Options, General, Show custom skins: all, only the lore-friendly ones, or none.",
-    "A Face tab for the Cataclysm worgen: its face, mane, ears and beard, and eyes of your own: iris, pupil and white in any colour, round, slit or wide pupils, and a glow. The Worgen tab is called Race now.",
+    "A Face tab for the Cataclysm worgen: its face, mane, ears and beard, and eyes of your own: iris, pupil and white in any colour, round, slit or wide pupils, and a glow. And makeup: nose colour, eyeshadow, eyeliner, brows, lips, blush, freckles, hearts, whisker dots and cheetah lines, each in your own colour and opacity. The Worgen tab is called Race now.",
+    "Sharp textures: worgen with a fur, eyes or makeup of their own can have a much sharper face. Off unless you want it: Options, Performance. You are asked once, if you have the Cataclysm worgen.",
     "A better window for picking colours, Color Picker Plus: wheel, square, sliders, colour codes, favourites and the colours you used last.",
     "Running Wild can start by itself whenever you move clearly faster than a normal run (above 110%), with Sprint, a potion and so on: Race tab, Running Wild: When I'm fast. Or type /worgen runwild fast."}},
   {"0.7.1", {"Fixed: on a flight path, worgen with Running Wild sit on the gryphon or wyvern again."}},
@@ -351,6 +352,7 @@ end
 function S.TickVersion(now)
   S.TickNotes(now)
   if S.tell and now >= S.tell then S.tell, S.told = nil, now if IsInGuild() then T.Send("!v" .. T.version) end end
+  if S.asksharp and now >= S.asksharp and not S.popup then S.asksharp = T.AskSharp() and now + 3 or nil end
   if S.popup and now >= S.popup and not UnitAffectingCombat("player") and not T.shown then
     S.popup = nil
     OwOTailSave("seen", T.version .. T.beta)
@@ -358,4 +360,13 @@ function S.TickVersion(now)
   end
 end
 S.tell = T.beta == "" and GetTime() + 12 + math.random() * 6 or nil
+-- Sharp textures are off at first. Asked once on this computer, some time after logging in, of those who have the newer worgen and haven't seen to it in the options.
+StaticPopupDialogs["OWOTAILS_SHARP"] = {text = "New in OwO Tails: sharp textures\n\nCataclysm worgen with a fur, eyes or makeup of their own can have a much sharper face. It uses a little more memory for each of them near you, and needs no other mod. For now it is only the face.\n\nTurn it on? You can change this any time: Options, OwO Tails, Performance.", button1 = "Turn on", button2 = "Not now", timeout = 0, whileDead = 1, hideOnEscape = 1,
+  OnAccept = function() T.Set("sharp", 1) end, OnCancel = function(_, why) if why ~= "override" then T.Set("sharp", 0) end end}
+function T.AskSharp()      -- true: not a good moment, try again
+  if not T.cata or (OwOTailLoad("view.sharp") or "") ~= "" then return end
+  if UnitAffectingCombat("player") or T.shown or T.newsframe and T.newsframe:IsVisible() or StaticPopup_Visible("OWOTAILS_OVER") then return true end
+  StaticPopup_Show("OWOTAILS_SHARP")
+end
+S.asksharp = GetTime() + 12
 S.popup = OwOTailLoad("seen") ~= T.version .. T.beta and GetTime() + 10 or nil

@@ -980,7 +980,7 @@ function CPP:CreateWindow()
 	end
 	f.alphaGrad = alpha.segs[1]
 	f.alphaBar = alpha
-	f.alphaLabel = Label(f, "Alpha", "GameFontNormalSmall", "RIGHT", alpha.holder, "LEFT", -6, 0)
+	f.alphaLabel = Label(f, "Opacity", "GameFontNormalSmall", "RIGHT", alpha.holder, "LEFT", -6, 0)
 	MakePickable(alpha, function(x) CPP:SetAlpha(x, "alphabar") end,
 		function(d) CPP:SetAlpha(CPP.a + d / 100, "alphabar") end)
 
@@ -1016,7 +1016,7 @@ function CPP:CreateWindow()
 	end
 	Triple(-122, { "R", "G", "B" }, "RGB")
 	Triple(-158, { "H", "S", "L" }, "HSL")
-	f.alphaBoxLabel = Label(f, "Alpha %", "GameFontNormalSmall", "TOPLEFT", f, "TOPLEFT", col, -190)
+	f.alphaBoxLabel = Label(f, "Opacity %", "GameFontNormalSmall", "TOPLEFT", f, "TOPLEFT", col, -190)
 	f.boxes.A = CreateBox(f, "A", 34)
 	f.boxes.A:SetPoint("TOPLEFT", f, "TOPLEFT", col + 48, -184)
 

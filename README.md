@@ -27,7 +27,8 @@ one, and everybody who has the mod sees them.
   With **Running Wild** you run on all fours instead of sitting on your mount: choose it on the Race tab, or type `/worgen runwild`.
   It can also start whenever you move clearly faster than a normal run, as with Sprint (`/worgen runwild fast`), and `/worgen runwild force` does it all the time. If you installed the Cataclysm worgen before 0.7.0, install it once more for this.
 - **Furs and eyes of your own** for the Cataclysm worgen. The Skin tab has patterns such as fox, tiger, snow leopard, husky or
-  Hellhound in colours you mix yourself, and underwear with patterns; the Face tab has the eyes: iris, pupil, white and a glow.
+  Hellhound in colours you mix yourself, and underwear with patterns; the Face tab has the eyes: iris, pupil, white and a glow,
+  and makeup: nose colour, eyeshadow, eyeliner, brows, lips, blush, freckles and more.
   Others with this version see them, and can choose to see all of them, only the lore-friendly ones, or none.
 - **Four screens** to pick from: 2004 character creation, modern, barbershop and a small window.
   The backdrop of the full screens can fade to show the game world.
@@ -100,7 +101,7 @@ delete the folder `Interface\AddOns\OwOTails\worgen`, and `Worgen_M.m2` and `Wor
 - `/tails debug` (`on`, `off`) shows the hidden messages to and from your guild in your own chat window, and `/tails debug sound` where
   each sound comes from: its type, distance and volume, with a mark in the world if AVR's `avr.dll` is loaded. Off again after a reload.
 - `/tails guild` lists the guild members, and the players outside your guild, whose tails you have received.
-- Escape > Options (or the **Options** button in the tail screens) has an **OwO Tails** category: **General** (what to show, the paw, buttons), **Performance** (how many tails, how
+- Escape > Options (or the **Options** button in the tail screens) has an **OwO Tails** category: **General** (what to show, the paw, buttons), **Performance** (sharp textures, how many tails, how
   far, physics, HD tails) and **Sounds** (whose bells and voices you hear, how loud, how far, and how quickly they fade with distance).
 
 **Sharing:** your tail code goes out as a hidden addon message on the guild channel when you log in, press Accept, or

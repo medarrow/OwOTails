@@ -41,6 +41,12 @@ T.bottoms = {"Leather", "Plain", "Striped", "Dotted", "Checked", "Hearts", "Paw 
 T.pupils = {"Usual", "Round pupils", "Slit pupils", "Wide pupils", "One colour"} T.glows = {"None", "Faint", "Soft", "Bright"}      -- skins.h
 T.eyehues = {15245360, 1052692, 15789284, 16720932}      -- what iris, pupil, white and glow start with
 T.gifts = {[4] = {1, 2, 14688288, 1048576, 15261904, 16721944}}      -- eyes that come with a pattern: the Hellhound's are red
+-- Paint on the face, in the order of makeup.h: what kinds there are, and the colour it starts with
+T.paints = {"pnose", "pshadow", "pliner", "pbrow", "plip", "pcheek", "pmark"}
+T.pnoses, T.pshadows, T.pliners, T.pbrows = {"Usual", "Coloured"}, {"None", "Soft", "Winged", "Smoky"}, {"None", "Lined"}, {"Usual", "Thin", "Thick", "Stern", "Spots"}
+T.plips, T.pcheeks, T.pmarks = {"Usual", "Coloured"}, {"None", "Blush", "Freckles", "Hearts"}, {"None", "Whisker dots", "Cheetah lines"}
+T.painthues = {15764128, 12606120, 1315864, 2760740, 13117500, 15757456, 2760740}
+T.fparts, T.fpart = {{"Face", "The face, mane, ears and beard, and the colour of the nose."}, {"Eyes", "Colours and a glow of your own for the eyes."}, {"Makeup", "Eyeshadow, eyeliner, brows, lips, cheeks and markings."}}, 1
 T.parts, T.part = {{"Fur", "Patterns and colours of the fur and the mane. The preview takes the armour off, so that you see them."}, {"Underwear", "Bottoms, and a top for the ladies."}}, 1
 T.wilds = {"Off", "On my mount", "When I'm fast"}
 T.wolftails = {"Worgen tail", "My usual tail", "None"}
@@ -131,16 +137,31 @@ T.options = {
   {"tick", "over", "Stay a worgen when shapeshifted", "Your bear, cat, travel form, ghost wolf and so on look like your worgen too. The guild sees that as well, so nobody can tell your forms apart by their looks.", tab = 5, shifter = 1},
   {"choice", "wild", "Running Wild", "Run on all fours instead of sitting on your mount, just as fast. Or also whenever you move clearly faster than a normal run (above 110%), such as with Sprint or a potion. On a flight path you see your mount. The guild sees it too, if they have this version of OwO Tails.", tab = 5},
   {"choice", "coat", "Fur", "The ones from 2004 are plain, the Northrend ones come in armour of their own.", tab = 5, old = 1},
-  {"choice", "wface", "Face", "Like me: goes by your own face. Which faces there are depends on the fur.", tab = 6, cata = 1},
-  {"choice", "wmane", "Mane", "Like me: goes by your own hair style.", tab = 6, cata = 1},
-  {"choice", "wear", "Ears", "Like me: goes by your own hair colour, or earrings and the like.", tab = 6, cata = 1},
-  {"choice", "wbeard", "Beard", "Like me: goes by your own beard.", tab = 6, cata = 2},
-  {"choice", "pupil", "Eyes", "Eyes in colours of your own, and the shape of the pupils. One colour: no pupils at all, like the worgen's glowing ones.", tab = 6},
-  {"skincolor", 11, "Iris", "The coloured ring, or the whole eye if it has one colour.", tab = 6, eyes = 1},
-  {"skincolor", 12, "Pupil", "The middle of the eye.", tab = 6, eyes = 2},
-  {"skincolor", 13, "White", "The white of the eye, in any colour you like.", tab = 6, eyes = 2},
-  {"choice", "glow", "Eye glow", "Light around the eyes that shows in the dark too. Goes with every kind of eyes. Others with this version see it.", tab = 6},
-  {"skincolor", 14, "Glow colour", "The light around the eyes.", tab = 6, eyes = 3},
+  {"parts", "fpart", "Part", "", tab = 6},
+  {"choice", "wface", "Face", "Like me: goes by your own face. Which faces there are depends on the fur.", tab = 6, fp = 1, cata = 1},
+  {"choice", "wmane", "Mane", "Like me: goes by your own hair style.", tab = 6, fp = 1, cata = 1},
+  {"choice", "wear", "Ears", "Like me: goes by your own hair colour, or earrings and the like.", tab = 6, fp = 1, cata = 1},
+  {"choice", "wbeard", "Beard", "Like me: goes by your own beard.", tab = 6, fp = 1, cata = 2},
+  {"choice", "pnose", "Nose", "The nose as it is, or in a colour of your own.", tab = 6, fp = 1},
+  {"skincolor", 15, "Nose colour", "Pink, black, liver, blue: any colour you like. The colour window also has the opacity, for a subtle look.", tab = 6, fp = 1, paint = "pnose"},
+  {"choice", "pupil", "Eyes", "Eyes in colours of your own, and the shape of the pupils. One colour: no pupils at all, like the worgen's glowing ones.", tab = 6, fp = 2},
+  {"skincolor", 11, "Iris", "The coloured ring, or the whole eye if it has one colour.", tab = 6, fp = 2, eyes = 1},
+  {"skincolor", 12, "Pupil", "The middle of the eye.", tab = 6, fp = 2, eyes = 2},
+  {"skincolor", 13, "White", "The white of the eye, in any colour you like.", tab = 6, fp = 2, eyes = 2},
+  {"choice", "glow", "Eye glow", "Light around the eyes that shows in the dark too. Goes with every kind of eyes. Others with this version see it.", tab = 6, fp = 2},
+  {"skincolor", 14, "Glow colour", "The light around the eyes.", tab = 6, fp = 2, eyes = 3},
+  {"choice", "pshadow", "Eyeshadow", "Soft: a light veil over the lid. Winged: drawn out to the side. Smoky: all around the eye.", tab = 6, fp = 3},
+  {"skincolor", 16, "Eyeshadow colour", "The eyeshadow. The colour window also has the opacity, for a subtle look.", tab = 6, fp = 3, paint = "pshadow"},
+  {"choice", "pliner", "Eyeliner", "A fine line along the lashes, with a little wing.", tab = 6, fp = 3},
+  {"skincolor", 17, "Eyeliner colour", "The line around the eyes. The colour window also has the opacity.", tab = 6, fp = 3, paint = "pliner"},
+  {"choice", "pbrow", "Brows", "Thin, thick or stern ones, or the spots some dogs have above their eyes.", tab = 6, fp = 3},
+  {"skincolor", 18, "Brow colour", "The brows. The colour window also has the opacity.", tab = 6, fp = 3, paint = "pbrow"},
+  {"choice", "plip", "Lips", "The lips as they are, or in a colour of your own.", tab = 6, fp = 3},
+  {"skincolor", 19, "Lip colour", "The lips. The colour window also has the opacity.", tab = 6, fp = 3, paint = "plip"},
+  {"choice", "pcheek", "Cheeks", "A blush, freckles, or a little heart on each side.", tab = 6, fp = 3},
+  {"skincolor", 20, "Cheek colour", "What is on the cheeks. The colour window also has the opacity.", tab = 6, fp = 3, paint = "pcheek"},
+  {"choice", "pmark", "Markings", "Dots where the whiskers grow, or the lines a cheetah has from its eyes down.", tab = 6, fp = 3},
+  {"skincolor", 21, "Marking colour", "The dots or the lines. The colour window also has the opacity.", tab = 6, fp = 3, paint = "pmark"},
   {"parts", "part", "Part", "", tab = 7},
   {"choice", "skinkind", "Category", "Which patterns are listed below. Others can choose to see only the lore-friendly furs, in natural colours: Options, General, Show custom skins.", tab = 7},
   {"choice", "skin", "Pattern", "A fur in colours of your own, for the Cataclysm worgen. My own fur: one of those the worgen comes with. Each pattern starts with colours that suit it.", tab = 7},
@@ -319,6 +340,8 @@ function T.SetEra(i)
   T.SetPose(T.pose)
 end
 function T.Offered(opt)
+  if opt.fp and opt.fp ~= T.fpart then return false end
+  if opt.paint then return T.form[opt.paint] > 0 end
   if opt.eyes then local o = T.form if opt.eyes == 3 then return o.glow > 0 end return o.pupil > 0 and (opt.eyes == 1 or o.pupil < 4) end
   if opt.usual and T.form.pattern then return false end
   if opt.tab == 7 and opt[1] ~= "parts" then
@@ -347,16 +370,19 @@ T.letters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_"
 function T.Letter(n) return string.sub(T.letters, n + 1, n + 1) end
 function T.SkinCode()      -- as skins.h reads it; "" for none
   local o = T.form
-  local eyes = o.pupil > 0 or o.glow > 0
+  local paint = false for _, k in ipairs(T.paints) do paint = paint or o[k] > 0 end
+  local eyes = paint or o.pupil > 0 or o.glow > 0
   if not o.pattern and o.bottom == 0 and o.top == 0 and not eyes then return "" end
   local s, before = o.pattern and T.Letter(o.pattern) or "-", {[7] = o.bottom, [9] = o.top, [11] = o.pupil, [14] = o.glow}
-  for i = 1, eyes and 14 or 10 do local c = o.hues[i] if before[i] then s = s .. T.Letter(before[i]) end s = s .. T.Letter(math.floor(c / 262144)) .. T.Letter(math.floor(math.mod(c, 65536) / 1024)) .. T.Letter(math.floor(math.mod(c, 256) / 4)) end
+  for i, k in ipairs(T.paints) do before[14 + i] = o[k] end
+  for i = 1, paint and 21 or eyes and 14 or 10 do local c = o.hues[i] if before[i] then s = s .. T.Letter(before[i]) end s = s .. T.Letter(math.floor(c / 262144)) .. T.Letter(math.floor(math.mod(c, 65536) / 1024)) .. T.Letter(math.floor(math.mod(c, 256) / 4)) end
+  if paint then for i = 1, table.getn(T.paints) do s = s .. T.Letter(o.strong[i]) end end      -- how strong each of them is, 63 for fully
   return s
 end
 function T.LoadSkin()
   local s, o = OwOTailLoad(T.Key() .. ".skin") or "", T.form
   local function at(i) local a = string.find(T.letters, string.sub(s, i, i), 1, true) return a and a - 1 or 0 end
-  o.pattern, o.hues, o.skinkind, o.bottom, o.top = nil, {0, 0, 0, 0, 0, 0, 12073550, 16053490, 12073550, 16053490}, 2, 0, 0 o.pupil, o.glow = 0, 0 for i = 1, 4 do o.hues[10 + i] = T.eyehues[i] end
+  o.pattern, o.hues, o.skinkind, o.bottom, o.top = nil, {0, 0, 0, 0, 0, 0, 12073550, 16053490, 12073550, 16053490}, 2, 0, 0 o.pupil, o.glow = 0, 0 for i = 1, 4 do o.hues[10 + i] = T.eyehues[i] end for i, k in ipairs(T.paints) do o[k], o.hues[14 + i] = 0, T.painthues[i] end o.strong = {63, 63, 63, 63, 63, 63, 63}
   local function colour(i, from) local c = 0 for k = 0, 2 do local v = at(from + k) c = c * 256 + v * 4 + math.floor(v / 16) end o.hues[i] = c end
   if string.len(s) >= 19 and T.skinall[at(1) + 1] then
     o.pattern = at(1) o.skinkind = T.skinall[o.pattern + 1][2] - 1
@@ -370,6 +396,7 @@ function T.LoadSkin()
     o.pupil, o.glow = math.mod(at(34), table.getn(T.pupils)), math.mod(at(44), table.getn(T.glows))
     if o.pupil > 0 then for i = 11, 13 do colour(i, 35 + (i - 11) * 3) end end if o.glow > 0 then colour(14, 45) end
   end
+  if string.len(s) >= 75 then for i, k in ipairs(T.paints) do o[k] = math.mod(at(44 + i * 4), table.getn(T[k .. "s"])) if o[k] > 0 then colour(14 + i, 45 + i * 4) if string.len(s) >= 82 then o.strong[i] = at(75 + i) end end end end
   T.SkinList()
 end
 function T.SaveSkin()      -- "0": they had one, so the others have to hear that it is gone
@@ -550,7 +577,7 @@ function T.Step(opt, d)
       local at, n = d > 0 and 0 or 1, table.getn(T.palette)
       for i = 1, n do if T.palette[i] == o.hues[key] then at = i end end
       o.hues[key] = T.palette[math.mod(at - 1 + d + n, n) + 1]
-    elseif kind == "parts" then return T.SetPart(3 - T.part)
+    elseif kind == "parts" then local n = table.getn(T[key .. "s"]) return T.SetPart(math.mod(T[key] - 1 + d + n, n) + 1, key)
     elseif key ~= "skinkind" and key ~= "skin" then
       local n = table.getn(T[key .. "s"])
       o[key] = math.mod(o[key] + d + n, n)
@@ -892,6 +919,15 @@ function T.PickColor(key, hues)      -- hues: of the skin, instead of the look's
   local c = ColorPickerFrame
   c:Hide()
   c.func, c.cancelFunc, c.hasOpacity, c.opacityFunc = nil, nil, nil, nil
+  local paint, strong = hues and key > 14 and key - 14, T.form.strong      -- makeup can be see-through
+  local before = paint and strong[paint]
+  if paint then
+    c.hasOpacity, c.opacity = 1, 1 - before / 63      -- the game's slider goes the other way
+    c.opacityFunc = function()
+      local v = math.max(0, math.min(63, math.floor((1 - OpacitySliderFrame:GetValue()) * 63 + .5)))
+      if v ~= T.form.strong[paint] then T.form.strong[paint] = v done() end
+    end
+  end
   c:SetColorRGB(r, g, b)
   c.previousValues = {list()[key]}
   c.func = function()
@@ -901,7 +937,7 @@ function T.PickColor(key, hues)      -- hues: of the skin, instead of the look's
     list()[key] = v
     done()
   end
-  c.cancelFunc = function(v) list()[key] = v[1] done() end
+  c.cancelFunc = function(v) list()[key] = v[1] if paint then T.form.strong[paint] = before end done() end
   T.Front(c)
   local ours = not ColorPickerPlus and T.picker      -- colors.lua, or the addon it comes from; both show a window of their own instead, made on first use
   if ours then ours:HookBlizzard() ours.wanted = true end
@@ -983,7 +1019,7 @@ end
 function T.Face(f, on)   -- each layout has its own character: turn it only when that changes
   if f and on ~= (f.front or false) then f.front = on f.facing = on and .45 or 2.4 end
 end
-function T.SetPart(i) T.part = i T.Refresh() end
+function T.SetPart(i, key) T[key or "part"] = i T.Refresh() end      -- key: "fpart" on the Face tab
 function T.SetTab(i)   -- the ears are looked at from the front
   local f = T.shown
   if i >= 6 and not T.cata then return T.GetCata() end
@@ -1081,13 +1117,14 @@ function T.Row(p, opt, st, bkind)
     return r
   end
   if opt[1] == "parts" then
-    local n, b = table.getn(T.parts), {}
-    for i, e in ipairs(T.parts) do
+    local key = opt[2] local list = T[key .. "s"]
+    local n, b = table.getn(list), {}
+    for i, e in ipairs(list) do
       local j = i
-      b[i] = T.Button(r, e[1], st.w / n - 4, math.min(24, st.h), bkind, function() T.SetPart(j) end)
+      b[i] = T.Button(r, e[1], st.w / n - 4, math.min(24, st.h), bkind, function() T.SetPart(j, key) end)
       b[i]:SetPoint("LEFT", r, "LEFT", (i - 1) * st.w / n + 2, 0) T.Tip(b[i], e[1], e[2])
     end
-    r.Refresh = function() for i = 1, n do if i == T.part then b[i]:LockHighlight() else b[i]:UnlockHighlight() end end end
+    r.Refresh = function() for i = 1, n do if i == T[key] then b[i]:LockHighlight() else b[i]:UnlockHighlight() end end end
     return r
   end
   if opt[1] == "tick" then
@@ -1121,7 +1158,7 @@ function T.Row(p, opt, st, bkind)
     if st.side then sw:SetPoint("CENTER", mid, "CENTER", 0, 0) else sw:SetPoint("RIGHT", mid, "RIGHT", -(st.swatch or 10), st.dy or 0) end
     edge:SetPoint("TOPLEFT", sw, "TOPLEFT", -1, 1) edge:SetPoint("BOTTOMRIGHT", sw, "BOTTOMRIGHT", 1, -1)
     mid:SetScript("OnClick", function() T.PickColor(key, own) end)
-    r.Refresh = function() sw:SetTexture(T.RGB(own and T.form.hues[key] or not own and T.look.color[T.Hue(key)])) if not st.side then value:SetText(opt[3]) end end
+    r.Refresh = function() sw:SetTexture(T.RGB(own and T.form.hues[key] or not own and T.look.color[T.Hue(key)])) if opt.paint then sw:SetAlpha(.15 + .85 * T.form.strong[key - 14] / 63) end if not st.side then value:SetText(opt[3]) end end
   elseif kind == "choice" then
     mid:SetScript("OnClick", function() T.Step(opt, 1) end)
     r.Refresh = function() local n = T[key .. "s"][((opt.tab or 1) >= 5 and T.form or T.look)[key] + 1] value:SetText(st.side and n or opt[3] .. ": " .. n) end

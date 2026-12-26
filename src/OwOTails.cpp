@@ -34,6 +34,7 @@
 namespace { void logf(const char* f, ...); }
 #define OWNEARS_LOG logf
 #include "ownears.h"
+#include "bighead.h"
 #include "beasts.h"
 #include "body.h"
 #include "keephook.h"
@@ -897,8 +898,15 @@ struct OwnEars { uintptr_t header; std::unique_ptr<ownears::Fix> fix; };
 std::map<uintptr_t, OwnEars> g_ownEars;     // by the client's shared model; kept, as the client reads from it
 typedef int(__fastcall* SkinFn)(uintptr_t shared, void*);
 SkinFn oSkin = nullptr;
+struct BigHead { uintptr_t header; std::unique_ptr<bighead::Head> head; };
+std::map<uintptr_t, BigHead> g_bigHeads;     // the same for the second head of the newer worgen
+int addHead(uintptr_t shared, const char* p) {
+  uintptr_t h = rd<uintptr_t>(shared + SHeader); if (!valid(h) || rd<uint32_t>(h + 4) != 0x100) return 0;
+  auto head = bighead::make(h, 0); if (!head) { logf("%s: no second head, the face stays small", p); return 0; }
+  logf("%s: second head of %d triangles in %u pieces, from list %d", p, head->count, (unsigned)head->sharp.size(), head->view); bighead::use(h, *head); g_bigHeads[shared] = {h, std::move(head)}; return 0;
+}
 int splitEars(uintptr_t shared) {
-  const char* p = reinterpret_cast<const char*>(shared + SPath); if (_strnicmp(p, "Character\\", 10)) return 0;
+  const char* p = reinterpret_cast<const char*>(shared + SPath); if (strstr(p, "\\Worgen_M") || strstr(p, "\\Worgen_F")) return addHead(shared, p);      // ours is known by its whole path on the disk if (_strnicmp(p, "Character\\", 10)) return 0;
   uintptr_t h = rd<uintptr_t>(shared + SHeader); if (!valid(h) || rd<uint32_t>(h + 4) != 0x100) return 0;
   auto fix = ownears::make(h, 0, p); if (!fix) return 0;
   logf("%s: own ears can be hidden (%d triangles split off, %d to close up%s)", p, fix->ears, fix->cap, fix->patch ? ", tail hole patched" : "");
@@ -934,6 +942,22 @@ void hideOwnEars(uintptr_t body, bool hide) {
   for (auto& i : w.own) put(i[0], !hide && on[i[1]]);
   for (auto& i : w.cap) put(i[0], hide ? on[i[1]] ? 2 : 0 : !w.on);
   if (!hide) hidden.erase(was);
+  if (changed) pGeosetsChanged(body);
+}
+
+// The second head with the large picture of a face, or the usual one ("").
+void setFace(uintptr_t body, const std::string& picture) {
+  if (cataSex(body) < 0) return;
+  static std::map<uintptr_t, std::pair<uintptr_t, std::string>> worn; auto it = worn.find(body); if (picture.empty() && it == worn.end()) { if (g_bigHeads.empty()) return; }
+  uintptr_t sh = rd<uintptr_t>(body + MShared), h = rd<uintptr_t>(sh + SHeader), skin = rd<uintptr_t>(sh + SSkin); int* on = rd<int*>(body + 0x98); auto g = g_bigHeads.find(sh);
+  if (g == g_bigHeads.end() || g->second.header != h || !valid(skin) || !valid(reinterpret_cast<uintptr_t>(on)) || skin != rd<uintptr_t>(h + 0x50) + g->second.head->view * 0x2C) return;
+  const bighead::Head& b = *g->second.head; const uintptr_t* tex = rd<const uintptr_t*>(body + 0xA4); bool want = !picture.empty() && valid(reinterpret_cast<uintptr_t>(tex));
+  if (want && (it == worn.end() || it->second.first != h || it->second.second != picture || !tex[b.texture])) {
+    if (worn.size() > 400) worn.clear();
+    wearTexture(body, bighead::kTexture, picture); worn[body] = {h, picture}; tex = rd<const uintptr_t*>(body + 0xA4);
+  }
+  want = want && tex[b.texture]; if (!want && it != worn.end() && picture.empty()) worn.erase(it);
+  bool changed = false; auto put = [&](int i, bool v) { if ((on[i] != 0) != v) on[i] = v, changed = true; }; for (int i : b.sharp) put(i, want); for (int i : b.usual) put(i, !want);
   if (changed) pGeosetsChanged(body);
 }
 
@@ -1309,7 +1333,7 @@ void update() {
     uintptr_t fields = rd<uintptr_t>(u + UnitFields);   // health: the dead don't curl up
     bool dead = valid(fields) && rd<int>(fields + 0x58) <= 0;
     bool out = !want || !want->when || g_combat > 0 || (g_combat < 0 && valid(fields) && rd<uint32_t>(fields + 0xB8) & 0x80000);   // unit flag: in combat
-    setGlow(body, !dead && g_view.show && (g == me || !valid(self) || nearby(u, self)) ? worgen::eyesOf(u) : nullptr);
+    setFace(body, g == me || !valid(self) || nearby(u, self) ? worgen::sharpOf(u) : ""); setGlow(body, !dead && g_view.show && (g == me || !valid(self) || nearby(u, self)) ? worgen::eyesOf(u) : nullptr);
     if (want && want->wag < 2 && g_view.wag) idle(g, u, *want, dead, valid(fields) && rd<uint32_t>(fields + 0xB8) & 0x80000);
     if (g == me || !want) { setTail(body, g_view.show ? want : nullptr, 0, dead, out, want && want->when, actingOf(g), seatOf(u)); setEars(body, g_view.show ? want : nullptr, actingOf(g)); setCollar(body, g_view.show ? want : nullptr, pPlayerName(u, 0), g == me ? 1 : 2); continue; }
     double d2 = 0;
@@ -1359,7 +1383,7 @@ const Look* photoLook(uint64_t g, uintptr_t u, uint64_t me) {
 void dressPhoto(uintptr_t body) {
   const uintptr_t u = g_sitting.unit; const uint64_t g = rd<uint64_t>(rd<uintptr_t>(u + 8)); const char* name = pPlayerName(u, 0);
   if (g_photos.size() > 500) g_photos.clear();
-  const Look* l = photoLook(g, u, pActivePlayer()); g_photos[g] = photoKey(u, l, name); if (g_portraits && g_view.show) if (const skins::Eyes* e = worgen::eyesOf(u)) setGlow(body, e), g_sitting.body = body;
+  const Look* l = photoLook(g, u, pActivePlayer()); g_photos[g] = photoKey(u, l, name); setFace(body, worgen::sharpOf(u)); if (g_portraits && g_view.show) if (const skins::Eyes* e = worgen::eyesOf(u)) setGlow(body, e), g_sitting.body = body;
   if (!l) return;
   setEars(body, l, nullptr); setCollar(body, l, name, 0); g_sitting.body = body; ++g_photoCount;
   Fit fit; if (portraitFit(body, fit)) g_photoFit = {body, fit}, g_photoPass = 0;
@@ -1415,7 +1439,7 @@ void updatePreviews(bool units) {
       const Look* l = g_view.show && (p.guid == me || g_view.others) && (g_previewsOn || g_windows.count(f)) ? lookOf(p.guid, u, me) : nullptr;
       if (g_view.show && l && worgen::isRow(rd<uintptr_t>(u + worgen::UnitRow))) l = worgen::dress(p.guid, u, l);
       if (l) { p.look = *l; const char* n = pPlayerName(u, 0); p.name = n ? n : ""; } else if (p.on) strip(body);
-      p.on = l != nullptr; setGlow(body, g_view.show && (p.guid == me || g_view.others) && (g_previewsOn || g_windows.count(f)) ? worgen::eyesOf(u) : nullptr);
+      p.on = l != nullptr; setFace(body, worgen::sharpOf(u)); setGlow(body, g_view.show && (p.guid == me || g_view.others) && (g_previewsOn || g_windows.count(f)) ? worgen::eyesOf(u) : nullptr);
     }
     if (!p.on) continue;
     const Acting* a = actingOf(p.guid); setTail(body, p.tail ? &p.look : nullptr, 0, false, true, false, a, seatShown(body)); setEars(body, &p.look, a); setCollar(body, &p.look, p.name.c_str(), 0);
@@ -1425,7 +1449,7 @@ void updatePreviews(bool units) {
 void updateFrames() {
   for (auto& f : g_frames) {
     uintptr_t body = rd<uintptr_t>(f.first + FrameModel);
-    if (valid(body) && rd<uint32_t>(body + MLoaded)) { setTail(body, &f.second.look, f.second.wind, false, true, false, &f.second.acting, seatShown(body)); setEars(body, &f.second.look, &f.second.acting); setCollar(body, &f.second.look, f.second.name.c_str(), 0); uint64_t g = rd<uint64_t>(f.first + FrameGuid); uintptr_t u = g ? pObjectPtr(kPlayer, nullptr, g, 0) : 0; setGlow(body, valid(u) && !(f.second.look.when == 2 && !f.second.look.collar && !f.second.look.ear && f.second.name.empty()) ? worgen::eyesOf(u) : nullptr); }
+    if (valid(body) && rd<uint32_t>(body + MLoaded)) { setTail(body, &f.second.look, f.second.wind, false, true, false, &f.second.acting, seatShown(body)); setEars(body, &f.second.look, &f.second.acting); setCollar(body, &f.second.look, f.second.name.c_str(), 0); uint64_t g = rd<uint64_t>(f.first + FrameGuid); uintptr_t u = g ? pObjectPtr(kPlayer, nullptr, g, 0) : 0; setFace(body, valid(u) ? worgen::sharpOf(u) : ""); setGlow(body, valid(u) && !(f.second.look.when == 2 && !f.second.look.collar && !f.second.look.ear && f.second.name.empty()) ? worgen::eyesOf(u) : nullptr); }
   }
 }
 int updateSafe(bool units) { __try { if (units) update(); updateFrames();
@@ -1707,7 +1731,7 @@ int __fastcall luaView(void* L) {
   for (int i = 1; i <= 5; ++i) if (!pIsNumber(L, i)) return 0;
   g_view = {pToNumber(L, 1) != 0, pToNumber(L, 2) != 0, (int)pToNumber(L, 3), pToNumber(L, 4), pToNumber(L, 5), pIsNumber(L, 6) && pToNumber(L, 6) != 0, !pIsNumber(L, 7) || pToNumber(L, 7) != 0, !pIsNumber(L, 8) || pToNumber(L, 8) != 0};
   g_rings = {!pIsNumber(L, 9) || pToNumber(L, 9) != 0, pIsNumber(L, 10) && pToNumber(L, 10) != 0, !pIsNumber(L, 11) || pToNumber(L, 11) != 0};
-  worgen::shown = !pIsNumber(L, 12) || pToNumber(L, 12) != 0; g_previewsOn = !pIsNumber(L, 13) || pToNumber(L, 13) != 0; g_portraits = !pIsNumber(L, 14) || pToNumber(L, 14) != 0; worgen::furMode = pIsNumber(L, 15) ? std::clamp((int)pToNumber(L, 15), 0, 2) : 2;
+  worgen::shown = !pIsNumber(L, 12) || pToNumber(L, 12) != 0; g_previewsOn = !pIsNumber(L, 13) || pToNumber(L, 13) != 0; g_portraits = !pIsNumber(L, 14) || pToNumber(L, 14) != 0; worgen::furMode = pIsNumber(L, 15) ? std::clamp((int)pToNumber(L, 15), 0, 2) : 2; cata::g_sharp = pIsNumber(L, 16) && pToNumber(L, 16) != 0;
   return 0;
 }
 // OwOTailLoudness(my bell, other bells, voices, bell distance, voice distance, falloff [, 0 voice | 1 my bell | 2 other bell, yards]): volumes and the voices' distance in percent, the bells' in yards,

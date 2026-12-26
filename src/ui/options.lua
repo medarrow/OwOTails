@@ -4,7 +4,7 @@ local T = OwOTails
 
 -- ------------------------------------------------------------------------------------------------ settings
 -- key = {default, lowest, highest}; the last two only for sliders
-T.view = {skins = {0, 0, 2}, previews = {1}, portraits = {1, 0, 2}, who = {1, 1, 3}, words = {1}, worgen = {1}, show = {1}, others = {1}, move = {1}, inraid = {1}, hd = {0}, wag = {1}, autos = {1}, bell = {1}, bells = {1}, bellvol = {100, 0, 200}, bellsvol = {100, 0, 200}, voicevol = {100, 0, 200}, bellsrange = {20, 5, 60}, voicerange = {100, 25, 200}, falloff = {2, 0, 3}, news = {1}, voices = {1}, paw = {1, 0, 2}, pawicon = {1, 1, 3}, most = {15, 1, 40}, range = {40, 10, 100}, moverange = {40, 10, 60}, minimap = {1}, sheet = {1}, angle = {232, 0, 360}}
+T.view = {sharp = {0}, skins = {0, 0, 2}, previews = {1}, portraits = {1, 0, 2}, who = {1, 1, 3}, words = {1}, worgen = {1}, show = {1}, others = {1}, move = {1}, inraid = {1}, hd = {0}, wag = {1}, autos = {1}, bell = {1}, bells = {1}, bellvol = {100, 0, 200}, bellsvol = {100, 0, 200}, voicevol = {100, 0, 200}, bellsrange = {20, 5, 60}, voicerange = {100, 25, 200}, falloff = {2, 0, 3}, news = {1}, voices = {1}, paw = {1, 0, 2}, pawicon = {1, 1, 3}, most = {15, 1, 40}, range = {40, 10, 100}, moverange = {40, 10, 60}, minimap = {1}, sheet = {1}, angle = {232, 0, 360}}
 function T.Get(key)
   local d, v = T.view[key], tonumber(OwOTailLoad("view." .. key) or "")
   if not v then return d[1] end
@@ -18,7 +18,7 @@ end
 function T.Apply()
   local others = T.Get("others")
   if T.Get("inraid") == 0 and GetNumRaidMembers() > 0 then others = 0 end
-  OwOTailView(T.Get("show"), others, T.Get("most"), T.Get("range"), T.Get("moverange"), T.Get("hd"), T.Get("wag"), T.Get("autos"), T.Get("bell"), T.Get("bells"), T.Get("voices"), T.Get("worgen"), T.Get("previews"), T.Get("portraits"), 2 - T.Get("skins"))
+  OwOTailView(T.Get("show"), others, T.Get("most"), T.Get("range"), T.Get("moverange"), T.Get("hd"), T.Get("wag"), T.Get("autos"), T.Get("bell"), T.Get("bells"), T.Get("voices"), T.Get("worgen"), T.Get("previews"), T.Get("portraits"), 2 - T.Get("skins"), T.Get("sharp"))
   if T.portraits then T.portraits.All() end
   OwOTailLoudness(T.Get("bellvol"), T.Get("bellsvol"), T.Get("voicevol"), T.Get("bellsrange"), T.Get("voicerange"), T.Get("falloff"))
   OwOTailPhysics(T.Get("move"))
@@ -172,6 +172,7 @@ if GameOptions then
   add("checkbutton", "hd", "HD tails", "Smooth tails with many more triangles. Off shows low-poly tails that match the game's original 2004 models.", "show")
   add("slider", "most", "Most tails at once", "How many other players can have a tail at the same time. The nearest ones win. Lower is faster.", "show", "")
   add("slider", "range", "Tail distance", "How far away other players' tails are shown. Lower is faster.", "show", " yards")
+  add("checkbutton", "sharp", "Sharp textures", "For now this is the face: Cataclysm worgen with a fur, eyes or makeup of their own get a face picture with about 20 times as many pixels, up to 60 yards away. Uses a little more memory for each of them. Off shows the same makeup, less sharp. Needs no other mod.", "show")
   add("checkbutton", "move", "Tail physics", "Tails swing, hang and curl up with the body. Off leaves a simple sway, which is faster.", "show")
   add("slider", "moverange", "Physics distance", "Tails further from the camera only sway. Lower is faster.", "move", " yards")
 

@@ -195,7 +195,7 @@ function S.HearFar(text, sender, way)      -- strangers: nothing in here is take
     elseif kind == "a" and rest == "" then look = "auto" elseif kind == "n" and rest == "" then look = "none"
     elseif kind == "w" and string.find(rest, "^[01]:%d%d?:[012]:[01]$") then form = rest
     elseif kind == "w" and string.find(rest, "^[01]:%d%d?:[012]:[01]:%d%d?%.%d%d?%.%d%d?%.%d%d?%.%d%d?$") then form = rest
-    elseif kind == "s" and string.len(rest) >= 19 and string.len(rest) <= 64 and string.find(rest, "^[%w_%-]+$") then skin = rest
+    elseif kind == "s" and string.len(rest) >= 19 and string.len(rest) <= 160 and string.find(rest, "^[%w_%-]+$") then skin = rest
     elseif kind == "b" and (rest == "1" or rest == "0") then over = rest
     elseif kind == "r" and string.find(rest, "^[0-3]$") then wild = rest
     elseif kind == "g" and rest == "" then wag = true end
@@ -270,7 +270,7 @@ function S.Hear(prefix, text, channel, sender)
   if fur and (pick == "" or string.find(pick, "^%d%d?%.%d%d?%.%d%d?%.%d%d?%.%d%d?$")) then return OwOTailForm(sender, tonumber(fur), tonumber(tail), tonumber(on), tonumber(fight), 0, pick) end
   local _, _, over = string.find(text, "^!b([01])$")      -- apart from the form: 0.6.2 and older would not take a longer one
   if over then return OwOTailOver(sender, tonumber(over)) end
-  if string.sub(text, 1, 2) == "!s" then return OwOTailSkin(sender, string.len(text) <= 66 and string.sub(text, 3) or "") end
+  if string.sub(text, 1, 2) == "!s" then return OwOTailSkin(sender, string.len(text) <= 162 and string.sub(text, 3) or "") end
   local _, _, wild = string.find(text, "^!r([0-3])$")
   if wild then return OwOTailWild(sender, tonumber(wild)) end
   if string.sub(text, 1, 2) == "!v" then return S.HearVersion and S.HearVersion(string.sub(text, 3), sender) end

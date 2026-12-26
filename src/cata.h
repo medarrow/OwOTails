@@ -10,8 +10,9 @@ constexpr int kBeard[12] = {0, 2, 3, 4, 5, 7, 8, 10, 11, 13, 14, 15};      // th
 struct Pick { int fur = 0, face = 0, mane = 0, ears = 0, beard = 0, slot = 0; };      // chosen: 0 automatic, else from 1. After resolve(): from 0
 // Colours and patterns of the player's own (skins.h) are furs after the last one: rows without pictures at first, which get theirs when somebody needs them.
 constexpr int kSlots = 48;
-struct Slot { std::string key; uint32_t *skin = nullptr, *face = nullptr, *cloth = nullptr; DWORD used = 0; }; Slot slots[2][kSlots];
+struct Slot { std::string key; uint32_t *skin = nullptr, *face = nullptr, *cloth = nullptr; DWORD used = 0; std::string sharp; }; Slot slots[2][kSlots];
 bool have = false; std::vector<int> faces[2][13];      // the faces there are for each fur
+bool g_sharp = false;                                    // faces of their own on the second, sharp head (bighead.h): an option, off at first
 uint32_t model[2] = {}, helmets[3] = {}; uint32_t* raceRow = nullptr;                                 // numbers in CreatureModelData
 
 int wrap(int v, int n) { return n > 0 ? ((v % n) + n) % n : 0; }
@@ -88,14 +89,15 @@ int slotOf(const skins::Skin& skin, int sex, const Pick& p) {
   if (!have || !slots[sex][0].skin) return -1;
   const bool usual = skin.pattern < 0; const std::vector<int>& f = faces[sex][usual ? p.fur : 0]; if (f.empty()) return -1;
   int face = std::find(f.begin(), f.end(), p.face) != f.end() ? p.face : f[wrap(p.face, (int)f.size())]; DWORD now = GetTickCount(); std::string key = skins::name(skin, sex) + "_" + std::to_string(face) + (usual ? "_" + std::to_string(p.fur) : ""); for (int t = 0; t < 1 + sex; ++t) if (skin.cloth[t].kind) key += skins::clothName(skin, sex, p.fur, t);
-  key += skins::eyeName(skin.eyes);
+  key += skins::eyeName(skin.eyes) + skins::paintName(skin);
+  const bool big = g_sharp && (!usual || skin.face()); if (big) key += "+";
   int old = 0;
   for (int i = 0; i < kSlots; ++i) { Slot& s = slots[sex][i]; if (s.key == key) { s.used = now; return i + 1; } if (s.key.empty() ? !slots[sex][old].key.empty() : !slots[sex][old].key.empty() && (int)(s.used - slots[sex][old].used) < 0) old = i; }
-  int is = skins::maker.ask(key, {key, skin, sex, face, p.fur}); if (is != 1) return is ? -1 : 0;
+  int is = skins::maker.ask(key, {key, skin, sex, face, p.fur, big}); if (is != 1) return is ? -1 : 0;
   Slot& s = slots[sex][old]; if (!s.key.empty() && now - s.used < 5000) return -1;      // everybody in sight has one: too many
   static std::map<std::string, uint32_t> texts; auto str = [&](const std::string& n, bool made = true) { uint32_t& t = texts[made ? n : (sex ? "f" : "m") + n]; if (!t) t = text(std::string(kDir) + (made ? "skins\\" : sex ? "worgen\\female\\" : "worgen\\male\\") + n); return t; };
-  skins::Files n = skins::files(skin, sex, face, p.fur); s.key = key; s.used = now; 
-  if (usual) { char b[4][24]; snprintf(b[0], 24, "skin%02d.blp", p.fur); snprintf(b[1], 24, "extra%02d.blp", p.fur); snprintf(b[2], 24, "low%02d_%02d.blp", face, p.fur); snprintf(b[3], 24, "up%02d_%02d.blp", face, p.fur); s.skin[6] = str(b[0], false); s.skin[7] = str(b[1], false); s.face[6] = str(b[2], false); s.face[7] = str(b[3], false); if (skin.eyes.own()) s.face[6] = str(n.low), s.face[7] = str(n.up); }
+  skins::Files n = skins::files(skin, sex, face, p.fur); s.key = key; s.used = now; s.sharp = big ? std::string(kDir) + "skins\\" + n.big : "";
+  if (usual) { char b[4][24]; snprintf(b[0], 24, "skin%02d.blp", p.fur); snprintf(b[1], 24, "extra%02d.blp", p.fur); snprintf(b[2], 24, "low%02d_%02d.blp", face, p.fur); snprintf(b[3], 24, "up%02d_%02d.blp", face, p.fur); s.skin[6] = str(b[0], false); s.skin[7] = str(b[1], false); s.face[6] = str(b[2], false); s.face[7] = str(b[3], false); if (skin.face()) s.face[6] = str(n.low), s.face[7] = str(n.up); }
   else { s.skin[6] = str(n.skin); s.skin[7] = str(n.extra); s.face[6] = str(n.low); s.face[7] = str(n.up); }
   for (int t = 0; t < 2; ++t) if (t <= sex) s.cloth[6 + t] = str(skins::clothName(skin, sex, p.fur, t));
   return old + 1;

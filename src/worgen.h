@@ -64,6 +64,10 @@ const skins::Eyes* eyesOf(uintptr_t unit) {             // the light in their ey
   if (furs.empty() || !isRow(rd<uintptr_t>(unit + UnitRow))) return nullptr;
   const Form* f = formOf(unit); const skins::Skin* s = f && f->fur == kCata ? furOf(unit) : nullptr; return s && s->eyes.glow ? &s->eyes : nullptr;
 }
+std::string sharpOf(uintptr_t unit) {                   // the large picture of the face they wear, for the second head; "" for the usual one
+  uintptr_t row = rd<uintptr_t>(unit + UnitRow); if (!cata::g_sharp || furs.empty() || !isRow(row)) return "";
+  auto l = cata::looks.find(row); return l != cata::looks.end() && l->second.slot ? cata::slots[rd<uint32_t>(rd<uintptr_t>(unit + UnitFields) + 0x90) >> 16 & 255 ? 1 : 0][l->second.slot - 1].sharp : "";
+}
 cata::Pick pickOf(uintptr_t unit, const Form& w) {
   uintptr_t f = rd<uintptr_t>(unit + UnitFields); int sex = rd<uint32_t>(f + 0x90) >> 16 & 255 ? 1 : 0; cata::Pick p = cata::resolve(w.pick, sex, rd<uint32_t>(f + FBytes), rd<uint32_t>(f + FBytes + 4));
   if (const skins::Skin* s = furOf(unit)) {
