@@ -28,7 +28,7 @@ one, and everybody who has the mod sees them.
   It can also start whenever you move clearly faster than a normal run, as with Sprint (`/worgen runwild fast`), and `/worgen runwild force` does it all the time. If you installed the Cataclysm worgen before 0.7.0, install it once more for this.
 - **Furs and eyes of your own** for the Cataclysm worgen. The Skin tab has patterns such as fox, tiger, snow leopard, husky or
   Hellhound in colours you mix yourself, and underwear with patterns; the Face tab has the eyes: iris, pupil, white and a glow,
-  and makeup: nose colour, eyeshadow, eyeliner, brows, lips, blush, freckles and more.
+  and makeup: nose colour, eyeshadow, eyeliner, brows, lips, blush, freckles and more. Its ears can be shaped and coloured too.
   Others with this version see them, and can choose to see all of them, only the lore-friendly ones, or none.
 - **Four screens** to pick from: 2004 character creation, modern, barbershop and a small window.
   The backdrop of the full screens can fade to show the game world.

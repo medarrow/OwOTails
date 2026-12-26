@@ -60,6 +60,16 @@ const skins::Skin* furOf(uintptr_t unit) {              // their own colours, if
   const bool me = rd<uint64_t>(rd<uintptr_t>(unit + UnitFields)) == pActivePlayer(); return me ? furMode || trying ? &it->second : nullptr : furMode > 1 || (furMode && skins::lore(it->second)) ? &it->second : nullptr;
 }
 const Form* formOf(uintptr_t unit);
+std::map<std::string, wearears::Set> ears;              // by player name: how they wear the newer worgen's own ears
+std::map<std::string, int> heads;                       // by player name: which head of chimera.h they wear on the newer worgen, from 1
+int headOf(uintptr_t unit) {
+  if (heads.empty() || !isRow(rd<uintptr_t>(unit + UnitRow))) return 0;
+  const char* name = pPlayerName(unit, 0); auto it = name ? heads.find(name) : heads.end(); const Form* f = it == heads.end() ? nullptr : formOf(unit); return f && f->fur == kCata ? it->second : 0;
+}
+const wearears::Set* earsOf(uintptr_t unit) {
+  if (ears.empty() || !isRow(rd<uintptr_t>(unit + UnitRow))) return nullptr;
+  const char* name = pPlayerName(unit, 0); auto it = name ? ears.find(name) : ears.end(); const Form* f = it == ears.end() ? nullptr : formOf(unit); return f && f->fur == kCata ? &it->second : nullptr;
+}
 const skins::Eyes* eyesOf(uintptr_t unit) {             // the light in their eyes, while they are the newer worgen
   if (furs.empty() || !isRow(rd<uintptr_t>(unit + UnitRow))) return nullptr;
   const Form* f = formOf(unit); const skins::Skin* s = f && f->fur == kCata ? furOf(unit) : nullptr; return s && s->eyes.glow ? &s->eyes : nullptr;

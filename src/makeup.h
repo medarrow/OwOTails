@@ -84,3 +84,30 @@ inline void makeup(uint8_t* px, const Canvas& c, int sex, const Paint* paint) {
     }
   }
 }
+
+// ---- the worgen's own ears, which lie on the same picture. His are one strip, the back above and the inside below; hers a strip for the back and the inside at the
+// right, where the head goes on into the ear: there the colour fades in.
+constexpr int kEarKinds = 6;                            // like the fur, plain, tips, edges, bars, spots: T.wearfurs in menu.lua
+struct EarFur { int kind = 0; uint32_t colour[3] = {}; };      // outside, inside, markings
+struct EarPatch { std::vector<Pt> outline, inside, rim; Pt base, tip; double fade; std::vector<Pt> spots; };      // base, tip: which way it grows; fade: how much of it, from 0 to 1, belongs to the head as well
+inline const std::vector<EarPatch>& earsOnFace(int sex) {
+  static const std::vector<EarPatch> him = {{{{-3, 158}, {49, 158}, {49, 180.5}, {38, 180.5}, {17, 175}, {-3, 170}}, {{-3, 168}, {8, 168}, {16, 167.2}, {30, 167.8}, {38, 171}, {44, 177}, {46, 184}, {17, 184}, {-3, 172}}, {{-2, 167.6}, {8, 167.6}, {16, 166.6}, {30, 167}, {38, 170}, {45, 177}}, {48, 170}, {1.5, 167.5}, 0,
+    {{12, 164.5}, {20, 163.4}, {27, 165}, {33, 162.2}, {39, 166}, {44, 162.5}, {45, 169.5}}}};
+  static const std::vector<EarPatch> her = {{{{-3, 158}, {47.6, 158}, {46, 173.6}, {41, 174.6}, {36, 175.5}, {-3, 172}}, {{-3, 168.6}, {14, 168}, {28, 168.6}, {37, 172}, {42, 178}, {43, 186}, {-3, 186}}, {{-2, 167.8}, {14, 167}, {28, 167.5}, {38, 171}, {43, 178}}, {48, 168}, {2, 167}, 0,
+      {{14, 164.6}, {21, 162.6}, {27, 165.2}, {33, 162.2}, {39, 166.4}, {44, 162.6}, {45, 171}}},
+    {{{94, 193}, {100, 188.6}, {113, 187.2}, {124, 181}, {131, 178}, {131, 197}, {123.5, 211}, {117, 216}, {103, 216}, {96, 208}, {93, 200}}, {{101, 205.6}, {106, 200.8}, {114.5, 194}, {121, 188}, {126.6, 182.5}, {126, 192}, {120, 202}, {111, 209.4}, {103, 208}}, {{98, 190.5}, {113, 188.2}, {124, 182}, {127.4, 180.4}, {127, 194}, {122, 209.5}, {116, 214}}, {98, 204}, {127, 182}, .26,
+      {{109, 192}, {115, 190.2}, {120.4, 186.4}, {125, 203}, {121, 208.4}}}};
+  return sex ? her : him;
+}
+inline Shape polygon(const std::vector<Pt>& p, double soft) { Shape s; s.line = p; s.closed = true; s.soft = soft; s.box(0); return s; }
+// What an ear looks like at a point of the face: how much of it is ear, inside and markings. hair: -1 to 1, edges follow it.
+inline bool earAt(const EarPatch& e, const Shape& out, const Shape& in, const Shape& rim, const std::vector<Shape>& spots, int kind, double x, double y, double least, double hair, double* v) {
+  double a = out.cover(x, y, least); if (a <= 0) return false;
+  const double dx = e.tip.x - e.base.x, dy = e.tip.y - e.base.y, along = ((x - e.base.x) * dx + (y - e.base.y) * dy) / (dx * dx + dy * dy); if (e.fade > 0) { const double k = std::clamp((along + .10 + hair * .05) / e.fade, 0., 1.); a *= k * k * (3 - 2 * k); }
+  auto step = [](double t) { t = std::clamp(t, 0., 1.); return t * t * (3 - 2 * t); }; const double inside = in.cover(x, y, least); double m = 0;
+  if (kind == 2) m = step((along - .56 + hair * .07) / .10 + .5);
+  if (kind == 3) m = std::clamp(rim.cover(x, y, least) + hair * .12, 0., 1.);
+  if (kind == 4) m = step((std::sin((along + .02 * hair) * 25) - .15) / .5 + .5) * (1 - inside);
+  if (kind == 5) { for (const Shape& s : spots) m = std::max(m, s.cover(x + hair * .25, y, least)); m *= 1 - inside; }
+  v[0] = a; v[1] = inside; v[2] = m; return a > 0;
+}

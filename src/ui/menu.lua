@@ -45,9 +45,11 @@ T.gifts = {[4] = {1, 2, 14688288, 1048576, 15261904, 16721944}}      -- eyes tha
 T.paints = {"pnose", "pshadow", "pliner", "pbrow", "plip", "pcheek", "pmark"}
 T.pnoses, T.pshadows, T.pliners, T.pbrows = {"Usual", "Coloured"}, {"None", "Soft", "Winged", "Smoky"}, {"None", "Lined"}, {"Usual", "Thin", "Thick", "Stern", "Spots"}
 T.plips, T.pcheeks, T.pmarks = {"Usual", "Coloured"}, {"None", "Blush", "Freckles", "Hearts"}, {"None", "Whisker dots", "Cheetah lines"}
+T.wearfurs, T.wearhues = {"Like the fur", "Plain", "Tips", "Edges", "Bars", "Spots"}, {14276044, 15771808, 2760740}      -- the worgen's own ears: kinds of makeup.h, and the colours of outside, inside and markings
 T.painthues = {15764128, 12606120, 1315864, 2760740, 13117500, 15757456, 2760740}
-T.fparts, T.fpart = {{"Face", "The face, mane, ears and beard, and the colour of the nose."}, {"Eyes", "Colours and a glow of your own for the eyes."}, {"Makeup", "Eyeshadow, eyeliner, brows, lips, cheeks and markings."}}, 1
+T.fparts, T.fpart = {{"Face", "The face, mane, ears and beard, and the colour of the nose."}, {"Eyes", "Colours and a glow of your own for the eyes."}, {"Makeup", "Eyeshadow, eyeliner, brows, lips, cheeks and markings."}, {"Ears", "The worgen's own ears: which ones, their colours, how big, and where they sit."}}, 1
 T.parts, T.part = {{"Fur", "Patterns and colours of the fur and the mane. The preview takes the armour off, so that you see them."}, {"Underwear", "Bottoms, and a top for the ladies."}}, 1
+T.cheads = {"Worgen", "Cat", "Tiger", "Lion"}      -- the Chimera: heads of assets/heads.bin, hidden until unlocked
 T.wilds = {"Off", "On my mount", "When I'm fast"}
 T.wolftails = {"Worgen tail", "My usual tail", "None"}
 T.shifts = {"No change", "Turn worgen"}
@@ -78,11 +80,15 @@ function T.Personal()
   T.patterns[10], T.ears[10] = T.secret and "Mishi", T.secret and "Mishi"
 end
 T.Personal()
+-- Things that aren't finished, for those who know the passphrase: /tails unlock <passphrase>. It only opens the choice. Like the secret word it stands
+-- nowhere, only what it adds up to; .scratch/passphrase.py writes that. {0, 0}: nothing opens it.
+T.passes = {chimera = {0, 0}}
+T.opened = {} for n in string.gfind(OwOTailLoad("unlocked") or "", "%a+") do T.opened[n] = true end
 -- kind, key, label, tooltip; tab: 1 unless said otherwise. Sliders are 0-255 in the code.
 T.options = {
   {"choice", "shape", "Tail", "The shape of the tail."},
   {"choice", "pattern", "Fur", "The markings on the fur."},
-  {"color", 1, "Main colour", "Most of the fur. Click the colour to mix your own."},
+  {"color", 1, "Main colour", "Most of the fur. Click the colour to mix your own, and to set its opacity: less lets through what lies under it."},
   {"color", 2, "Second colour", "The belly, tip or stripe, depending on the fur."},
   {"color", 3, "Markings", "Spots, stripes and rings."},
   {"slide", 1, "Length", "How long the tail is.", function(v) return string.format("%d%%", 50 + v * 110 / 255 + .5) end},
@@ -140,10 +146,9 @@ T.options = {
   {"parts", "fpart", "Part", "", tab = 6},
   {"choice", "wface", "Face", "Like me: goes by your own face. Which faces there are depends on the fur.", tab = 6, fp = 1, cata = 1},
   {"choice", "wmane", "Mane", "Like me: goes by your own hair style.", tab = 6, fp = 1, cata = 1},
-  {"choice", "wear", "Ears", "Like me: goes by your own hair colour, or earrings and the like.", tab = 6, fp = 1, cata = 1},
   {"choice", "wbeard", "Beard", "Like me: goes by your own beard.", tab = 6, fp = 1, cata = 2},
   {"choice", "pnose", "Nose", "The nose as it is, or in a colour of your own.", tab = 6, fp = 1},
-  {"skincolor", 15, "Nose colour", "Pink, black, liver, blue: any colour you like. The colour window also has the opacity, for a subtle look.", tab = 6, fp = 1, paint = "pnose"},
+  {"skincolor", 15, "Nose colour", "Pink, black, liver, blue: any colour you like.", tab = 6, fp = 1, paint = "pnose"},
   {"choice", "pupil", "Eyes", "Eyes in colours of your own, and the shape of the pupils. One colour: no pupils at all, like the worgen's glowing ones.", tab = 6, fp = 2},
   {"skincolor", 11, "Iris", "The coloured ring, or the whole eye if it has one colour.", tab = 6, fp = 2, eyes = 1},
   {"skincolor", 12, "Pupil", "The middle of the eye.", tab = 6, fp = 2, eyes = 2},
@@ -151,21 +156,33 @@ T.options = {
   {"choice", "glow", "Eye glow", "Light around the eyes that shows in the dark too. Goes with every kind of eyes. Others with this version see it.", tab = 6, fp = 2},
   {"skincolor", 14, "Glow colour", "The light around the eyes.", tab = 6, fp = 2, eyes = 3},
   {"choice", "pshadow", "Eyeshadow", "Soft: a light veil over the lid. Winged: drawn out to the side. Smoky: all around the eye.", tab = 6, fp = 3},
-  {"skincolor", 16, "Eyeshadow colour", "The eyeshadow. The colour window also has the opacity, for a subtle look.", tab = 6, fp = 3, paint = "pshadow"},
+  {"skincolor", 16, "Eyeshadow colour", "The eyeshadow.", tab = 6, fp = 3, paint = "pshadow"},
   {"choice", "pliner", "Eyeliner", "A fine line along the lashes, with a little wing.", tab = 6, fp = 3},
-  {"skincolor", 17, "Eyeliner colour", "The line around the eyes. The colour window also has the opacity.", tab = 6, fp = 3, paint = "pliner"},
+  {"skincolor", 17, "Eyeliner colour", "The line around the eyes.", tab = 6, fp = 3, paint = "pliner"},
   {"choice", "pbrow", "Brows", "Thin, thick or stern ones, or the spots some dogs have above their eyes.", tab = 6, fp = 3},
-  {"skincolor", 18, "Brow colour", "The brows. The colour window also has the opacity.", tab = 6, fp = 3, paint = "pbrow"},
+  {"skincolor", 18, "Brow colour", "The brows.", tab = 6, fp = 3, paint = "pbrow"},
   {"choice", "plip", "Lips", "The lips as they are, or in a colour of your own.", tab = 6, fp = 3},
-  {"skincolor", 19, "Lip colour", "The lips. The colour window also has the opacity.", tab = 6, fp = 3, paint = "plip"},
+  {"skincolor", 19, "Lip colour", "The lips.", tab = 6, fp = 3, paint = "plip"},
   {"choice", "pcheek", "Cheeks", "A blush, freckles, or a little heart on each side.", tab = 6, fp = 3},
-  {"skincolor", 20, "Cheek colour", "What is on the cheeks. The colour window also has the opacity.", tab = 6, fp = 3, paint = "pcheek"},
+  {"skincolor", 20, "Cheek colour", "What is on the cheeks.", tab = 6, fp = 3, paint = "pcheek"},
   {"choice", "pmark", "Markings", "Dots where the whiskers grow, or the lines a cheetah has from its eyes down.", tab = 6, fp = 3},
-  {"skincolor", 21, "Marking colour", "The dots or the lines. The colour window also has the opacity.", tab = 6, fp = 3, paint = "pmark"},
+  {"skincolor", 21, "Marking colour", "The dots or the lines.", tab = 6, fp = 3, paint = "pmark"},
+  {"choice", "wear", "Ears", "Like me: goes by your own hair colour, or earrings and the like.", tab = 6, fp = 4, cata = 1},
+  {"choice", "wearfur", "Ear fur", "Like the fur: as the ears came with it. The others are in colours of their own.", tab = 6, fp = 4, cata = 1},
+  {"skincolor", 22, "Outside", "The back of the ears.", tab = 6, fp = 4, ear = 1},
+  {"skincolor", 23, "Inside", "The inside of the ears.", tab = 6, fp = 4, ear = 1},
+  {"skincolor", 24, "Ear markings", "Tips, edges, bars or spots.", tab = 6, fp = 4, ear = 2},
+  {"slide", 1, "Size", "How big the worgen's own ears are.", function(v) return string.format("%d%%", 100 + (v - 128) * 60 / (v < 128 and 128 or 127) + .5) end, tab = 6, fp = 4, cata = 1},
+  {"slide", 2, "Height", "Lower or higher on the head.", function(v) return string.format("%+d", (v - 128) * 100 / 127) end, tab = 6, fp = 4, cata = 1},
+  {"slide", 3, "Position", "Further back, or closer to the face.", function(v) return string.format("%+d", (v - 128) * 100 / 127) end, tab = 6, fp = 4, cata = 1},
+  {"slide", 4, "Spread", "Close together on top, or out to the sides.", function(v) return string.format("%+d", (v - 128) * 100 / 127) end, tab = 6, fp = 4, cata = 1},
+  {"slide", 5, "Turn", "Facing inwards and forwards, or out to the sides.", function(v) return string.format("%+d", (v - 128) * 60 / 127) end, tab = 6, fp = 4, cata = 1},
+  {"slide", 6, "Tilt", "Leaning back, or leaning forward.", function(v) return string.format("%+d", (v - 128) * 40 / 127) end, tab = 6, fp = 4, cata = 1},
   {"parts", "part", "Part", "", tab = 7},
   {"choice", "skinkind", "Category", "Which patterns are listed below. Others can choose to see only the lore-friendly furs, in natural colours: Options, General, Show custom skins.", tab = 7},
   {"choice", "skin", "Pattern", "A fur in colours of your own, for the Cataclysm worgen. My own fur: one of those the worgen comes with. Each pattern starts with colours that suit it.", tab = 7},
   {"choice", "wfur", "Colour", "The furs the worgen comes with. Like me: goes by your own skin colour. The ghostly ones are the death knights'.", tab = 7, cata = 1, usual = 1},
+  {"choice", "chead", "Head", "The Chimera: another animal's head on the worgen's body, in the colours of your fur. Not finished yet: the neck shows a seam, and helmets don't fit.", tab = 5, cata = 1, lock = "chimera"},
   {"skincolor", 1, "Fur", "Most of the fur. Click the colour to mix your own.", tab = 7, part = "f", same = 1},      -- same: in the line of the one before, only one of them shows
   {"skincolor", 5, "Mane", "The mane and the beard.", tab = 7, part = "h"},
   {"skincolor", 2, "Belly", "The belly, the chest and around the mouth.", tab = 7, part = "b"},
@@ -340,8 +357,10 @@ function T.SetEra(i)
   T.SetPose(T.pose)
 end
 function T.Offered(opt)
+  if opt.lock and not T.opened[opt.lock] then return false end
   if opt.fp and opt.fp ~= T.fpart then return false end
   if opt.paint then return T.form[opt.paint] > 0 end
+  if opt.ear then return T.form.wearfur >= opt.ear end
   if opt.eyes then local o = T.form if opt.eyes == 3 then return o.glow > 0 end return o.pupil > 0 and (opt.eyes == 1 or o.pupil < 4) end
   if opt.usual and T.form.pattern then return false end
   if opt.tab == 7 and opt[1] ~= "parts" then
@@ -370,19 +389,48 @@ T.letters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_"
 function T.Letter(n) return string.sub(T.letters, n + 1, n + 1) end
 function T.SkinCode()      -- as skins.h reads it; "" for none
   local o = T.form
-  local paint = false for _, k in ipairs(T.paints) do paint = paint or o[k] > 0 end
+  local paint = false for _, k in ipairs(T.paints) do paint = paint or o[k] > 0 end paint = paint or o.wearfur > 0
   local eyes = paint or o.pupil > 0 or o.glow > 0
   if not o.pattern and o.bottom == 0 and o.top == 0 and not eyes then return "" end
   local s, before = o.pattern and T.Letter(o.pattern) or "-", {[7] = o.bottom, [9] = o.top, [11] = o.pupil, [14] = o.glow}
   for i, k in ipairs(T.paints) do before[14 + i] = o[k] end
   for i = 1, paint and 21 or eyes and 14 or 10 do local c = o.hues[i] if before[i] then s = s .. T.Letter(before[i]) end s = s .. T.Letter(math.floor(c / 262144)) .. T.Letter(math.floor(math.mod(c, 65536) / 1024)) .. T.Letter(math.floor(math.mod(c, 256) / 4)) end
   if paint then for i = 1, table.getn(T.paints) do s = s .. T.Letter(o.strong[i]) end end      -- how strong each of them is, 63 for fully
+  if o.wearfur > 0 then s = s .. T.Letter(o.wearfur) for i = 22, 24 do local c = o.hues[i] s = s .. T.Letter(math.floor(c / 262144)) .. T.Letter(math.floor(math.mod(c, 65536) / 1024)) .. T.Letter(math.floor(math.mod(c, 256) / 4)) end end
   return s
+end
+-- Which numbers a slider moves: of the look, or of the worgen's own ears
+function T.Slides(opt) return opt.tab == 6 and T.form.wears or T.look.slide end
+function T.Slid(opt, v)
+  T.Slides(opt)[opt[2]] = math.max(0, math.min(255, v))
+  if opt.tab == 6 then return T.EarsChanged() end
+  if not opt.tab and T.look.when == 2 then T.look.when = 0 end
+  T.Changed()
+end
+function T.EarsCode() local s = "" for i = 1, 6 do s = s .. string.format("%02X", T.form.wears[i]) end return s ~= "808080808080" and s or "" end
+function T.EarsChanged()      -- seen right away: only bones move
+  local o = T.form o.coat = T.cata or o.coat
+  if o.shift == 1 and o.wolf == 0 then T.peek = true elseif o.wolf ~= 1 then o.wolf = 1 T.WearForm(true) end
+  OwOTailWorgenEars(UnitName("player"), T.EarsCode()) T.Refresh()
+end
+function T.LoadEars()
+  local s = OwOTailLoad(T.Key() .. ".wears") or "" T.form.wears = {}
+  for i = 1, 6 do T.form.wears[i] = string.len(s) == 12 and tonumber(string.sub(s, i * 2 - 1, i * 2), 16) or 128 end
+end
+function T.HeadNow() return T.opened.chimera and T.form.chead or 0 end
+function T.SaveHead()
+  local c, was = T.HeadNow() .. "", OwOTailLoad(T.Key() .. ".head") or ""
+  if c ~= was and not (c == "0" and was == "") then OwOTailSave(T.Key() .. ".head", c) if T.sync then T.sync.ShareForm() end end
+end
+function T.SaveEars()      -- "0": they had some, so the others have to hear that they are gone
+  local c, was = T.EarsCode(), OwOTailLoad(T.Key() .. ".wears") or ""
+  if c == "" and was ~= "" then c = "0" end
+  if c ~= was then OwOTailSave(T.Key() .. ".wears", c) if T.sync then T.sync.ShareForm() end end
 end
 function T.LoadSkin()
   local s, o = OwOTailLoad(T.Key() .. ".skin") or "", T.form
   local function at(i) local a = string.find(T.letters, string.sub(s, i, i), 1, true) return a and a - 1 or 0 end
-  o.pattern, o.hues, o.skinkind, o.bottom, o.top = nil, {0, 0, 0, 0, 0, 0, 12073550, 16053490, 12073550, 16053490}, 2, 0, 0 o.pupil, o.glow = 0, 0 for i = 1, 4 do o.hues[10 + i] = T.eyehues[i] end for i, k in ipairs(T.paints) do o[k], o.hues[14 + i] = 0, T.painthues[i] end o.strong = {63, 63, 63, 63, 63, 63, 63}
+  o.pattern, o.hues, o.skinkind, o.bottom, o.top = nil, {0, 0, 0, 0, 0, 0, 12073550, 16053490, 12073550, 16053490}, 2, 0, 0 o.pupil, o.glow = 0, 0 for i = 1, 4 do o.hues[10 + i] = T.eyehues[i] end for i, k in ipairs(T.paints) do o[k], o.hues[14 + i] = 0, T.painthues[i] end o.strong = {63, 63, 63, 63, 63, 63, 63} o.wearfur, o.earnew = 0, true for i = 1, 3 do o.hues[21 + i] = T.wearhues[i] end
   local function colour(i, from) local c = 0 for k = 0, 2 do local v = at(from + k) c = c * 256 + v * 4 + math.floor(v / 16) end o.hues[i] = c end
   if string.len(s) >= 19 and T.skinall[at(1) + 1] then
     o.pattern = at(1) o.skinkind = T.skinall[o.pattern + 1][2] - 1
@@ -397,6 +445,7 @@ function T.LoadSkin()
     if o.pupil > 0 then for i = 11, 13 do colour(i, 35 + (i - 11) * 3) end end if o.glow > 0 then colour(14, 45) end
   end
   if string.len(s) >= 75 then for i, k in ipairs(T.paints) do o[k] = math.mod(at(44 + i * 4), table.getn(T[k .. "s"])) if o[k] > 0 then colour(14 + i, 45 + i * 4) if string.len(s) >= 82 then o.strong[i] = at(75 + i) end end end end
+  if string.len(s) >= 92 then o.wearfur, o.earnew = math.mod(at(83), table.getn(T.wearfurs)), nil for i = 0, 2 do colour(22 + i, 84 + i * 3) end end
   T.SkinList()
 end
 function T.SaveSkin()      -- "0": they had one, so the others have to hear that it is gone
@@ -405,6 +454,7 @@ function T.SaveSkin()      -- "0": they had one, so the others have to hear that
   if c ~= was then OwOTailSave(T.Key() .. ".skin", c) if T.sync then T.sync.ShareForm() end end
 end
 function T.SkinChanged()      -- making its pictures takes a moment: when the colour has settled, and then the character is copied again once it wears them
+  T.Remix()
   local o = T.form
   o.coat = T.cata or o.coat
   if o.shift == 1 and o.wolf == 0 then T.peek = true else o.wolf = 1 end
@@ -429,7 +479,7 @@ function T.LoadForm()
     wfur = tonumber(a or 0), wface = tonumber(b or 0), wmane = tonumber(c or 0), wear = tonumber(d or 0), wbeard = tonumber(e or 0)}
   T.form.over = OwOTailLoad(T.Key() .. ".over") == "1" and 1 or 0
   T.form.wild = T.SavedWild()
-  T.LoadSkin()
+  T.LoadSkin() T.LoadEars() T.form.chead = math.mod(tonumber(OwOTailLoad(T.Key() .. ".head") or "") or 0, table.getn(T.cheads))
   if not T.HasCoat(T.form.coat) then T.form.coat = 0 end
   T.PickLists()
 end
@@ -478,7 +528,7 @@ function T.WearForm(quiet)
   local coat = T.shown and T.tab >= 6 and T.cata or o.coat
   OwOTailSkin(me, T.SkinCode(), T.shown and 1 or 0)
   OwOTailOver(me, (T.shown and T.tab >= 5 or o.over == 1) and 1 or 0)
-  OwOTailWild(me, T.Wild())
+  OwOTailWild(me, T.Wild()) OwOTailWorgenEars(me, T.EarsCode()) OwOTailHead(me, T.HeadNow())
   if T.shown then OwOTailForm(me, coat + 1, o.wolftail, T.IsWolf() and 1 or 0, 0, 1, T.PickCode()) else OwOTailForm(me, o.coat + 1, o.wolftail, o.wolf, o.shift, quiet and 1 or 0, T.PickCode()) end
 end
 function T.SaveForm()
@@ -514,6 +564,7 @@ function T.NoTail(f, p, w, h, kind)
 end
 function T.Changed(auto)   -- the look was edited; the DLL hears about it at most ten times a second
   T.look.own = auto and 0 or 1
+  T.Remix()
   T.off = T.Off()
   T.dirty = true
   T.Refresh()
@@ -573,6 +624,7 @@ function T.Step(opt, d)
   local kind, key, l = opt[1], opt[2], T.look
   if (opt.tab or 1) >= 6 then
     local o = T.form
+    if kind == "slide" then return T.Slid(opt, T.Slides(opt)[key] + d * 13) end
     if kind == "skincolor" then
       local at, n = d > 0 and 0 or 1, table.getn(T.palette)
       for i = 1, n do if T.palette[i] == o.hues[key] then at = i end end
@@ -581,6 +633,7 @@ function T.Step(opt, d)
     elseif key ~= "skinkind" and key ~= "skin" then
       local n = table.getn(T[key .. "s"])
       o[key] = math.mod(o[key] + d + n, n)
+      if key == "wearfur" and o.earnew and o.wearfur > 0 then o.earnew = nil if o.pattern then o.hues[22], o.hues[24] = o.hues[1], o.hues[3] end end      -- they start in the colours of the fur
       if key == "wfur" then T.PickLists() end
     elseif key == "skinkind" then o.skinkind = math.mod(o.skinkind + d + table.getn(T.skinkinds), table.getn(T.skinkinds)) T.SkinList() T.SetSkin(T.skinids[1])
     else T.SetSkin(T.skinids[math.mod(o.skin + d + table.getn(T.skins), table.getn(T.skins))]) end
@@ -625,6 +678,52 @@ function T.Step(opt, d)
     l.slide[key] = math.max(0, math.min(255, l.slide[key] + d * 13))
   end
   T.Changed()
+end
+-- The list of all choices of a line, for a click on its middle. The arrows go one on or back.
+function T.Choices(opt)      -- names, how many steps away each is, and which is chosen now
+  local key, names, steps = opt[2], {}, {}
+  local now = ((opt.tab or 1) >= 5 and T.form or T.look)[key]
+  if key == "coat" then
+    local list, at = T.eras[T.Era()][2], 1 for i, c in ipairs(list) do if c == now then at = i end end
+    for i, c in ipairs(list) do table.insert(names, T.coats[c + 1]) table.insert(steps, i - at) end
+  else
+    local list = T[key .. "s"] for i = 1, table.getn(list) do if list[i] then table.insert(names, list[i]) table.insert(steps, i - 1 - now) end end
+  end
+  return names, steps
+end
+function T.Drop(opt, anchor)
+  local f = T.dropbox
+  if not f then
+    f = CreateFrame("Frame", "OwOTailsDrop", UIParent) T.dropbox = f f.b = {}
+    f:SetBackdrop({bgFile = "Interface\\Tooltips\\UI-Tooltip-Background", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border", tile = true, tileSize = 16, edgeSize = 14, insets = {left = 4, right = 4, top = 4, bottom = 4}})
+    f:SetBackdropColor(.05, .05, .07, 1) f:SetBackdropBorderColor(.6, .5, .3) f:EnableMouse(true) local g = f:CreateTexture(nil, "BORDER") g:SetTexture(.05, .05, .07, 1) g:SetPoint("TOPLEFT", f, "TOPLEFT", 4, -4) g:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -4, 4)
+    f.off = CreateFrame("Button", nil, UIParent) f.off:SetAllPoints(UIParent) f.off:RegisterForClicks("LeftButtonUp", "RightButtonUp") f.off:SetScript("OnClick", function() f:Hide() end) f.off:Hide()      -- a click beside it closes it
+    f:SetScript("OnHide", function() f.off:Hide() f.opt = nil end)
+  end
+  if f:IsVisible() and f.opt == opt then return f:Hide() end
+  local names, steps = T.Choices(opt)
+  local n, w = table.getn(names), 90
+  f:SetParent(T.shown) f.off:SetParent(T.shown) f:SetFrameStrata("FULLSCREEN_DIALOG") f.off:SetFrameStrata("FULLSCREEN_DIALOG") f.off:SetFrameLevel(20) f:SetFrameLevel(24)
+  for i = 1, n do
+    local b = f.b[i]
+    if not b then
+      b = CreateFrame("Button", nil, f) f.b[i] = b b:SetHeight(17) b.text = T.Text(b, "GameFontHighlightSmall") b.text:SetPoint("LEFT", b, "LEFT", 6, 0)
+      local g = b:CreateTexture(nil, "HIGHLIGHT") g:SetTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight") g:SetBlendMode("ADD") g:SetAllPoints(b)
+    end
+    b:SetFrameLevel(26) b.text:SetText(names[i]) if steps[i] == 0 then b.text:SetTextColor(1, .82, 0) else b.text:SetTextColor(1, 1, 1) end
+    local step = steps[i] b:SetScript("OnClick", function() PlaySound("igMainMenuOptionCheckBoxOn") f:Hide() if step ~= 0 then T.Step(opt, step) end end)
+    w = math.max(w, b.text:GetStringWidth() + 16) b:Show()
+  end
+  for i = n + 1, table.getn(f.b) do f.b[i]:Hide() end
+  local cols = math.ceil(n / 15) local rows = math.ceil(n / cols)
+  for i = 1, n do local c = math.floor((i - 1) / rows) f.b[i]:SetWidth(w) f.b[i]:ClearAllPoints() f.b[i]:SetPoint("TOPLEFT", f, "TOPLEFT", 6 + c * w, -6 - (i - 1 - c * rows) * 17) end
+  local fw, fh = cols * w + 12, rows * 17 + 12 f:SetWidth(fw) f:SetHeight(fh)
+  -- under the line, or wherever on the screen there is room
+  local k, sw = anchor:GetEffectiveScale() / f:GetEffectiveScale(), UIParent:GetWidth() * UIParent:GetEffectiveScale() / f:GetEffectiveScale()
+  local x, y = (anchor:GetLeft() + anchor:GetRight()) / 2 * k - fw / 2, anchor:GetBottom() * k - 1
+  if y - fh < 4 then local up = anchor:GetTop() * k + 1 + fh y = up < UIParent:GetHeight() * UIParent:GetEffectiveScale() / f:GetEffectiveScale() - 4 and up or fh + 4 end
+  f:ClearAllPoints() f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", math.max(4, math.min(sw - fw - 4, x)), y)
+  f.opt = opt f.off:Show() f:Show()
 end
 function T.Random()
   local p = OwOTailsPresets[math.random(table.getn(OwOTailsPresets))]
@@ -911,33 +1010,69 @@ function T.Extras(p, w, h, kind)
   T.Tip(c, "Tail code", "Copy your tail as a short text, or paste one.")
   return m, c, s
 end
+-- Opacity. Less than full lets through what lies under a colour: the main colour under markings, plain leather under a collar's. So it is mixed here, and
+-- codes hold only the result. T.mixes remembers what it was mixed from, for as long as nothing else changed that colour: "h3" or "c2" -> {the pure colour, 0 to 1, the result}
+T.mixes = {}
+function T.Under(key, hues)
+  local h, c = T.form.hues, T.look.color
+  if hues then return ({7237746, h[1], h[1], h[1], h[1], h[1], 4863016, h[7], 4863016, h[9], 13144128, h[11], 15261904, 0, h[1], h[1], h[1], h[1], h[1], h[1], h[1], h[1], h[1], h[22]})[key] end      -- fur: grey; cloth: leather; glow: none
+  if key == 1 then local d = T.Default() return d and d ~= "0" and T.Decode(d).color[1] or 8421504 end      -- the tail: the character's own colour
+  return ({nil, c[1], c[1], 5914150, 12039091, 12039091, c[1], c[7], c[7]})[key]
+end
+function T.Blend(a, b, k)
+  local v = 0 for _, d in ipairs({65536, 256, 1}) do local x, y = math.mod(math.floor(a / d), 256), math.mod(math.floor(b / d), 256) v = v * 256 + math.floor(x + (y - x) * k + .5) end return v
+end
+function T.Remix()      -- something changed: what lies under a mixed colour may be another one now
+  for pass = 1, 3 do for id, m in pairs(T.mixes) do
+    local hues, key = string.sub(id, 1, 1) == "h", tonumber(string.sub(id, 2)) local list = hues and T.form.hues or T.look.color
+    if list[key] ~= m[3] then T.mixes[id] = nil else m[3] = T.Blend(T.Under(key, hues), m[1], m[2]) list[key] = m[3] end
+  end end
+end
+function T.SaveMixes()
+  local s = "" for id, m in pairs(T.mixes) do s = s .. string.format("%s:%06X:%d:%06X ", id, m[1], m[2] * 100 + .5, m[3]) end
+  if s ~= (OwOTailLoad(T.Key() .. ".mixes") or "") then OwOTailSave(T.Key() .. ".mixes", s) end
+end
+function T.LoadMixes()
+  T.mixes = {}
+  for id, pure, k, is in string.gfind(OwOTailLoad(T.Key() .. ".mixes") or "", "([hc]%d+):(%x+):(%d+):(%x+)") do
+    local key = tonumber(string.sub(id, 2)) local list = string.sub(id, 1, 1) == "h" and T.form.hues or T.look.color
+    local r1, g1, b1 = T.RGB(list[key] or 0) local r2, g2, b2 = T.RGB(tonumber(is, 16))      -- a fur's code rounds its colours
+    if list[key] and math.max(math.abs(r1 - r2), math.abs(g1 - g2), math.abs(b1 - b2)) < .02 then T.mixes[id] = {tonumber(pure, 16), math.min(tonumber(k), 100) / 100, list[key]} end
+  end
+end
 function T.PickColor(key, hues)      -- hues: of the skin, instead of the look's
   local done = hues and T.SkinChanged or T.Changed
   if not hues then key = T.Hue(key) end
   local function list() return hues and T.form.hues or T.look.color end
-  local r, g, b = T.RGB(list()[key])
+  local paint, id = hues and key > 14 and key < 22 and key - 14, (hues and "h" or "c") .. key      -- makeup is see-through by itself, in its code
+  local was, strong, mix = list()[key], paint and T.form.strong[paint], T.mixes[id]
+  local pure, k = mix and mix[3] == was and mix[1] or was, paint and strong / 63 or mix and mix[3] == was and mix[2] or 1
+  local before = {pure, k}
+  local function put()
+    if paint then list()[key] = pure T.form.strong[paint] = math.floor(k * 63 + .5)
+    elseif k > .995 then T.mixes[id] = nil list()[key] = pure
+    else T.mixes[id] = {pure, k, T.Blend(T.Under(key, hues), pure, k)} list()[key] = T.mixes[id][3] end
+    done()
+  end
+  local r, g, b = T.RGB(pure)
   local c = ColorPickerFrame
   c:Hide()
   c.func, c.cancelFunc, c.hasOpacity, c.opacityFunc = nil, nil, nil, nil
-  local paint, strong = hues and key > 14 and key - 14, T.form.strong      -- makeup can be see-through
-  local before = paint and strong[paint]
-  if paint then
-    c.hasOpacity, c.opacity = 1, 1 - before / 63      -- the game's slider goes the other way
-    c.opacityFunc = function()
-      local v = math.max(0, math.min(63, math.floor((1 - OpacitySliderFrame:GetValue()) * 63 + .5)))
-      if v ~= T.form.strong[paint] then T.form.strong[paint] = v done() end
-    end
-  end
   c:SetColorRGB(r, g, b)
-  c.previousValues = {list()[key]}
+  c.previousValues = {pure}
+  c.hasOpacity, c.opacity = 1, 1 - k      -- the game's slider goes the other way
   c.func = function()
     local x, y, z = ColorPickerFrame:GetColorRGB()
     local v = math.floor(x * 255 + .5) * 65536 + math.floor(y * 255 + .5) * 256 + math.floor(z * 255 + .5)
-    if v == list()[key] then return end
-    list()[key] = v
-    done()
+    if v == pure then return end
+    pure = v put()
   end
-  c.cancelFunc = function(v) list()[key] = v[1] if paint then T.form.strong[paint] = before end done() end
+  c.opacityFunc = function()
+    local v = math.max(0, math.min(1, 1 - OpacitySliderFrame:GetValue()))
+    if math.abs(v - k) < .004 then return end
+    k = v put()
+  end
+  c.cancelFunc = function() pure, k = before[1], before[2] put() end
   T.Front(c)
   local ours = not ColorPickerPlus and T.picker      -- colors.lua, or the addon it comes from; both show a window of their own instead, made on first use
   if ours then ours:HookBlizzard() ours.wanted = true end
@@ -965,15 +1100,15 @@ function T.Accept()
     if T.form.wild == 0 then T.force = nil end
     T.OldWorgen()
   end
-  T.SaveSkin() T.SaveForm()
+  T.SaveSkin() T.SaveEars() T.SaveHead() T.SaveForm() T.SaveMixes()
   if T.sync then T.sync.Share(0) T.sync.Changed() end
   T.Close()
   T.AskOver()
 end
 -- Escape, for every layout: first closes a box that is open on top, then the menu; asks when there is something to lose.
-function T.Stamp() local o = T.form return (T.off and "0" or T.look.own .. T.Encode(T.look)) .. "|" .. o.wolf .. o.coat .. ":" .. o.wolftail .. o.shift .. o.over .. o.wild .. T.PickCode() .. T.SkinCode() end
+function T.Stamp() local o = T.form return (T.off and "0" or T.look.own .. T.Encode(T.look)) .. "|" .. o.wolf .. o.coat .. ":" .. o.wolftail .. o.shift .. o.over .. o.wild .. T.PickCode() .. T.SkinCode() .. T.EarsCode() .. "h" .. T.HeadNow() end
 function T.Escape()
-  for _, b in ipairs({T.codebox or false, T.soundbox or false, T.creditsframe or false, T.catabox or false, ColorPickerFrame or false, T.shown.list or false, T.shown.pages or false}) do if b and b:IsVisible() then return b:Hide() end end
+  for _, b in ipairs({T.codebox or false, T.soundbox or false, T.creditsframe or false, T.catabox or false, T.dropbox or false, ColorPickerFrame or false, T.shown.list or false, T.shown.pages or false}) do if b and b:IsVisible() then return b:Hide() end end
   T.Leave()
 end
 -- page: the page of the game's options to go to from here
@@ -1021,6 +1156,7 @@ function T.Face(f, on)   -- each layout has its own character: turn it only when
 end
 function T.SetPart(i, key) T[key or "part"] = i T.Refresh() end      -- key: "fpart" on the Face tab
 function T.SetTab(i)   -- the ears are looked at from the front
+  if T.dropbox then T.dropbox:Hide() end
   local f = T.shown
   if i >= 6 and not T.cata then return T.GetCata() end
   T.Face(f, i == 2 or i == 3 or i >= 5)
@@ -1160,7 +1296,7 @@ function T.Row(p, opt, st, bkind)
     mid:SetScript("OnClick", function() T.PickColor(key, own) end)
     r.Refresh = function() sw:SetTexture(T.RGB(own and T.form.hues[key] or not own and T.look.color[T.Hue(key)])) if opt.paint then sw:SetAlpha(.15 + .85 * T.form.strong[key - 14] / 63) end if not st.side then value:SetText(opt[3]) end end
   elseif kind == "choice" then
-    mid:SetScript("OnClick", function() T.Step(opt, 1) end)
+    mid:SetScript("OnClick", function() T.Drop(opt, mid) end)
     r.Refresh = function() local n = T[key .. "s"][((opt.tab or 1) >= 5 and T.form or T.look)[key] + 1] value:SetText(st.side and n or opt[3] .. ": " .. n) end
   elseif kind == "text" then
     prev:Hide() next:Hide()
@@ -1181,15 +1317,13 @@ function T.Row(p, opt, st, bkind)
     mid:EnableMouse(false)
     s:SetScript("OnValueChanged", function()
       if r.busy then return end
-      T.look.slide[key] = this:GetValue()
-      if not opt.tab and T.look.when == 2 then T.look.when = 0 end
-      T.Changed()
+      T.Slid(opt, this:GetValue())
     end)
     T.Tip(s, opt[3], opt[4])
-    r.Refresh = function() r.busy = true s:SetValue(T.look.slide[key]) r.busy = nil value:SetText(opt[5](T.look.slide[key])) end
+    r.Refresh = function() r.busy = true s:SetValue(T.Slides(opt)[key]) r.busy = nil value:SetText(opt[5](T.Slides(opt)[key])) end
   else
-    mid:SetScript("OnClick", function() T.look.slide[key] = 128 if key < 3 then T.look.slide[key] = 116 end T.Changed() end)
-    r.Refresh = function() local n = opt[5](T.look.slide[key]) value:SetText(st.side and n or opt[3] .. ": " .. n) end
+    mid:SetScript("OnClick", function() T.Slides(opt)[key] = 128 if key < 3 and not opt.tab then T.look.slide[key] = 116 end if opt.tab == 6 then T.EarsChanged() else T.Changed() end end)
+    r.Refresh = function() local n = opt[5](T.Slides(opt)[key]) value:SetText(st.side and n or opt[3] .. ": " .. n) end
   end
   T.Tip(mid, opt[3], opt[4])
   if lock then local fill = r.Refresh r.Refresh = function() fill() lock.Refresh() end end
@@ -1723,7 +1857,7 @@ function T.Open(style)
     T.off, T.before = T.Off(), nil
     T.look.own = saved and 1 or 0
     T.PickLists()      -- the body may be another one than at login
-    T.stamp = T.Stamp()
+    T.LoadMixes() T.stamp = T.Stamp()
   end
   if T.codebox then T.codebox:Hide() end if T.soundbox then T.soundbox:Hide() end if T.creditsframe then T.creditsframe:Hide() end if T.catabox then T.catabox:Hide() end
   T.shown = nil          -- switching layouts keeps the edits
@@ -1749,10 +1883,21 @@ SlashCmdList["OWOPET"] = function() DoEmote("PAT") end
 SlashCmdList["OWOMEOW"] = function() SendChatMessage("meows.", "EMOTE") end
 SlashCmdList["OWOPANT"] = function() SendChatMessage("pants happily.", "EMOTE") end
 -- The secret word itself is not in here, only what it adds up to.
-function T.IsSecret(m)
+function T.Sum(m)
   local a, b = 7, 11
   for i = 1, string.len(m) do local c = string.byte(m, i) a, b = math.mod(a * 131 + c, 2147483647), math.mod(b * 137 + c, 2147483629) end
-  return a == 1495592536 and b == 690609824
+  return a, b
+end
+function T.IsSecret(m) local a, b = T.Sum(m) return a == 1495592536 and b == 690609824 end
+function T.UnlockWith(m)
+  local a, b = T.Sum(m)
+  for n, k in pairs(T.passes) do if a == k[1] and b == k[2] then
+    local had = T.opened[n] T.opened[n] = true
+    local s = "" for o in pairs(T.opened) do s = s .. o .. " " end OwOTailSave("unlocked", s)
+    if T.shown then T.Refresh() end
+    return DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: " .. (had and "the Chimera is unlocked already." or "you unlocked the Chimera!") .. " Its heads are on the Race tab of /tails, for the Cataclysm worgen. It isn't finished yet.", .82, .55, .9)
+  end end
+  DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: " .. (m == "" and "/tails unlock <passphrase>" or "that isn't a passphrase."), .82, .55, .9)
 end
 function T.Unlock()
   if not T.secret then
@@ -1775,6 +1920,7 @@ SlashCmdList["OWOTAILS"] = function(m)
   if T.Debug and (m == "debug" or string.sub(m, 1, 6) == "debug ") then return T.Debug(string.sub(m, 7)) end
   if m == "credits" then return T.Credits() end
   if T.IsSecret(m) then return T.Unlock() end
+  local _, _, key = string.find(m, "^unlock%s*(.-)%s*$") if key then return T.UnlockWith(key) end
   if T.shown and m == "" then T.Close() else T.Open(m) end
 end
 

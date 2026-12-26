@@ -43,6 +43,9 @@ namespace { void logf(const char* f, ...); }
 #include "pack.h"
 #include "skins.h"
 #include "tailsim.h"
+#include "wearears.h"
+#include "chimera.h"
+#include <thread>
 
 namespace {
 
@@ -181,6 +184,7 @@ bool isTail(uintptr_t model) { return isOurs(model, "Tail_"); }
 bool isEars(uintptr_t model) { return isOurs(model, "Ears_"); }
 bool isCollar(uintptr_t model) { return isOurs(model, "Neck_"); }
 bool isGlow(uintptr_t model) { return isOurs(model, "Eyes_"); }
+bool isHead(uintptr_t model) { return isOurs(model, "Head_"); }
 bool isWorgen(const char* p) {
   std::string s(p); for (char& c : s) c = (char)tolower((unsigned char)c);
 #ifdef OWO_DEV   // the test copies that wg_make.py puts in Data
@@ -701,13 +705,43 @@ void poseGlow(uintptr_t c) {
 }
 bool glowSafe(uintptr_t c, float* out) { __try { return glowMatrix(c, out); } __except (EXCEPTION_EXECUTE_HANDLER) { unlockAfterFault(); ++g_faults; return false; } }
 
+// The worgen's own ears (wearears.h): by body, how they are worn, and the ear's matrix as we left it, so that it isn't done twice when the client did not animate anew.
+struct WornEars { wearears::Set set; float left[16] = {}; }; std::unordered_map<uintptr_t, WornEars> g_wornEars;
+void bendEars(uintptr_t body, int) {
+  EnterCriticalSection(&g_cs); auto it = g_wornEars.find(body); const bool any = it != g_wornEars.end(); WornEars w; if (any) w = it->second; LeaveCriticalSection(&g_cs);
+  const int sex = any && rd<uint32_t>(body + MLoaded) ? cataSex(body) : -1; if (sex < 0) return;
+  float* mats = rd<float*>(body + MBones); uintptr_t h = rd<uintptr_t>(rd<uintptr_t>(body + MShared) + SHeader); if (!valid(reinterpret_cast<uintptr_t>(mats)) || !valid(h) || (int)rd<uint32_t>(h + 0x34) != wearears::kCount[sex]) return;
+  float* ear = mats + wearears::kBones[sex][0].ear * 16; if (!memcmp(ear, w.left, 64)) return;
+  const uintptr_t bones = rd<uintptr_t>(h + 0x38); wearears::bend(mats, sex, w.set, [&](int i) { return reinterpret_cast<const float*>(bones + i * 0x6C + 0x60); });
+  EnterCriticalSection(&g_cs); it = g_wornEars.find(body); if (it != g_wornEars.end()) memcpy(it->second.left, ear, 64); LeaveCriticalSection(&g_cs);
+}
+void setWornEars(uintptr_t body, const wearears::Set* want) {      // null: as they are
+  if (want && (*want == wearears::kUsual || cataSex(body) < 0)) want = nullptr;
+  EnterCriticalSection(&g_cs); if (!want) g_wornEars.erase(body); else { if (g_wornEars.size() > 400) g_wornEars.clear(); g_wornEars[body].set = *want; } LeaveCriticalSection(&g_cs);
+}
+
+// The Chimera's head (chimera.h): a model of its own on the body, its bones moved so that it sits on the body's head bone
+std::vector<chimera::Def> g_headDefs; std::map<uintptr_t, int> g_worn;      // g_worn: by head model, which one of them
+int headBone(uintptr_t body, uintptr_t* header = nullptr) { uintptr_t h = rd<uintptr_t>(rd<uintptr_t>(body + MShared) + SHeader); if (!valid(h)) return -1; if (header) *header = h; const uintptr_t b = rd<uintptr_t>(h + 0x38); for (uint32_t i = 0, n = rd<uint32_t>(h + 0x34); i < n && i < 1000; ++i) if (rd<int>(b + i * 0x6C) == 6) return (int)i; return -1; }
+bool seatMatrix(uintptr_t c, float* out) {
+  uintptr_t body = rd<uintptr_t>(c + MParent), mats = valid(body) && rd<uint32_t>(body + MLoaded) ? rd<uintptr_t>(body + MBones) : 0; if (!valid(mats) || cataSex(body) < 0) return false;
+  const int b = headBone(body); if (b < 0) return false; memcpy(out, reinterpret_cast<const float*>(mats + b * 0x40), 64); return true;
+}
+bool seatSafe(uintptr_t c, float* out) { __try { return seatMatrix(c, out); } __except (EXCEPTION_EXECUTE_HANDLER) { unlockAfterFault(); ++g_faults; return false; } }
+void poseHead(uintptr_t c) {
+  uintptr_t body = rd<uintptr_t>(c + MParent), h = rd<uintptr_t>(rd<uintptr_t>(c + MShared) + SHeader), bh = 0; const int sex = cataSex(body), b = headBone(body, &bh); float *mats = rd<float*>(c + MBones), *on = rd<float*>(body + MBones);
+  EnterCriticalSection(&g_cs); auto it = g_worn.find(c); const int which = it == g_worn.end() ? 0 : it->second; LeaveCriticalSection(&g_cs);
+  if (sex < 0 || b < 0 || !which || which > (int)g_headDefs.size() || !valid(h) || !valid(reinterpret_cast<uintptr_t>(mats)) || !valid(reinterpret_cast<uintptr_t>(on)) || (int)rd<uint32_t>(h + 0x34) <= g_headDefs[which - 1].bone) return;
+  chimera::seat(mats, rd<uint32_t>(h + 0x34), g_headDefs[which - 1], sex, on + b * 16, reinterpret_cast<const float*>(rd<uintptr_t>(bh + 0x38) + b * 0x6C + 0x60));
+}
+
 typedef void(__fastcall* AnimateFn)(uintptr_t, void*, const float*, void*, void*, float);
 AnimateFn oAnimate = nullptr;
 template <typename F> void eachChild(uintptr_t model, F f) {
   int n = 0;
   for (uintptr_t c = rd<uintptr_t>(model + MFirstChild); valid(c) && n < 64; c = rd<uintptr_t>(c + MNextSibling), ++n) f(c);
 }
-bool ours(uintptr_t c) { return rd<int>(c + MAttachId) == kAttachId && (isTail(c) || isEars(c) || isCollar(c) || isGlow(c)); }
+bool ours(uintptr_t c) { return rd<int>(c + MAttachId) == kAttachId && (isTail(c) || isEars(c) || isCollar(c) || isGlow(c) || isHead(c)); }
 
 void hideTails(uintptr_t model, int depth) {
   eachChild(model, [depth](uintptr_t c) {
@@ -726,14 +760,14 @@ uint32_t attachIndex(uintptr_t body) {
 // Animate itself skips a model it has already done this frame.
 void animateOurs(uintptr_t c, uintptr_t model) {
     float m[16];
-    bool ears = isEars(c), collar = !ears && isCollar(c), glow = !ears && !collar && isGlow(c); if (!(ears ? headSafe(c, m) : glow ? glowSafe(c, m) : collar ? collarSafe(c, m) : placementSafe(c, m))) return;
+    bool ears = isEars(c), collar = !ears && isCollar(c), glow = !ears && !collar && isGlow(c), head = !ears && !collar && !glow && isHead(c); if (!(ears ? headSafe(c, m) : head ? seatSafe(c, m) : glow ? glowSafe(c, m) : collar ? collarSafe(c, m) : placementSafe(c, m))) return;
     uint32_t stamp = rd<uint32_t>(c + MFrame);
     oAnimate(c, nullptr, m, reinterpret_cast<void*>(model + MScale), reinterpret_cast<void*>(model + MPos), rd<float>(model + MUniform));
     *reinterpret_cast<uint32_t*>(c + MAttachIndex) = attachIndex(model);
-    if (rd<uint32_t>(c + MLoaded) && rd<uint32_t>(c + MFrame) != stamp) { if (ears) poseEars(c, m); else if (collar) poseCollar(c); else if (glow) poseGlow(c); else simulate(c); }   // animated just now, not already done
+    if (rd<uint32_t>(c + MLoaded) && rd<uint32_t>(c + MFrame) != stamp) { if (ears) poseEars(c, m); else if (collar) poseCollar(c); else if (glow) poseGlow(c); else if (head) poseHead(c); else simulate(c); }   // animated just now, not already done
 }
 void animateTails(uintptr_t model, int depth) {
-  eachChild(model, [model, depth](uintptr_t c) { if (ours(c)) animateOurs(c, model); else if (depth < 4) animateTails(c, depth + 1); });
+  eachChild(model, [model, depth](uintptr_t c) { if (ours(c)) animateOurs(c, model); else if (depth < 4) { if (!g_wornEars.empty()) bendEars(c, 0); animateTails(c, depth + 1); } });
 }
 // The client can also ask for one of ours by itself (0x714000 sees to it that a model has its place this frame), and would put it on point 35: in the right hand.
 int g_strays = 0;
@@ -760,7 +794,8 @@ void __fastcall hkAnimate(uintptr_t self, void* edx, const float* parent, void* 
   }
   if (any) tailsSafe(&hideTails, self);
   oAnimate(self, edx, parent, scale, pos, uni);
-  if (any) tailsSafe(&animateTails, self);
+  const bool worn = valid(self) && !g_wornEars.empty(); if (worn) tailsSafe(&bendEars, self);
+  if (any || worn) tailsSafe(&animateTails, self);
 }
 
 // ------------------------------------------------------------------------------------------- attaching
@@ -799,6 +834,7 @@ void unpack(HMODULE m) {
   std::string c = resource(m, "COATS", "OWO_DATA"); g_masks.assign(c.begin(), c.end());
   skins::maker.maps.data = resource(m, "SKINS", "OWO_DATA"); skins::maker.from = gamePath(std::string(kDir) + "worgen\\"); skins::maker.to = gamePath(std::string(kDir) + "skins\\"); CreateDirectoryA(skins::maker.to.c_str(), nullptr); if (int n = skins::tidy(skins::maker.to)) logf("%d old furs removed", n);
   if (!skins::maker.maps.ok()) logf("skins.bin: unusable");
+  g_headDefs = chimera::parse(resource(m, "HEADS", "OWO_DATA")); if (g_headDefs.empty()) logf("heads.bin: unusable");
   if (g_masks.size() != (size_t)(look::kPatterns + 2) * look::kW * look::kH * 3) logf("coats.bin: %u bytes, unusable", (unsigned)g_masks.size()), g_masks.clear();
   logf("files: %d written, %d failed", g_unpacked, g_unpackFailed);
 }
@@ -1131,6 +1167,45 @@ void setGlow(uintptr_t body, const skins::Eyes* want) {
   hang(c, body); if (g_attached++ < 60) logf("attached %s to %s", pathOf(c), pathOf(body));
 }
 
+// ---- the Chimera's head
+std::string clientFile(const std::string& name) { void* d = nullptr; uint32_t n = 0; std::string s; if (pFileLoad(0, name.c_str(), &d, &n, 0, 1, 0) && d) { s.assign(static_cast<const char*>(d), n); pFileUnload(d); } return s; }
+// Its model file, cut out of the client's own once per start. False if the client has another one.
+bool headReady(int which) {
+  static std::map<int, bool> done; auto it = done.find(which); if (it != done.end()) return it->second; if (which < 1 || which > (int)g_headDefs.size()) return false;
+  const chimera::Def& e = g_headDefs[which - 1]; const std::string m = chimera::cut(clientFile(e.model), e), full = gamePath(std::string(kDir) + "models\\Head_" + e.name + ".m2"); const bool ok = !m.empty() && (readFile(full) == m || skins::write(full, m));
+  if (!ok) logf("no %s head: %s", e.name.c_str(), m.empty() ? "the client's model is another one" : "cannot write it"); return done[which] = ok;
+}
+// Its pictures: painted on a thread of their own, as it takes a moment; until then the game's
+std::string headPicture(int which, const skins::Skin* s, bool eye) {
+  const chimera::Def& e = g_headDefs[which - 1]; const std::string game = eye ? e.picture.substr(0, e.picture.size() - 4) + "_eye.blp" : e.picture; if (!s || (eye ? !s->eyes.own() : s->pattern < 0)) return game;
+  char b[96]; if (eye) snprintf(b, sizeof b, "head1_%s_eye_%06X.blp", e.name.c_str(), s->eyes.iris & 0xFFFFFF); else snprintf(b, sizeof b, "head1_%s%s_%06X_%06X_%06X.blp", e.name.c_str(), s->pattern == skins::kLeopard ? "_spots" : "", s->colour[skins::kFur] & 0xFFFFFF, s->colour[skins::kBelly] & 0xFFFFFF, s->pattern == skins::kLeopard ? s->colour[skins::kMark] & 0xFFFFFF : 0);
+  const std::string rel = std::string(kDir) + "fur\\" + b, full = gamePath(rel); if (GetFileAttributesA(full.c_str()) != INVALID_FILE_ATTRIBUTES) return rel;
+  static std::set<std::string> asked; if (asked.size() < 2000 && asked.insert(full).second) {
+    std::string from = clientFile(game), model = eye ? "" : readFile(gamePath(std::string(kDir) + "models\\Head_" + e.name + ".m2")); const skins::Skin own = *s;
+    std::thread([from, model, full, own, eye, which] { skins::Pic p; if (!chimera::readDxt(from, p)) return; const std::string o = eye ? chimera::eyes(p, own.eyes.iris) : model.empty() ? "" : chimera::paint(p, model, g_headDefs[which - 1], own); if (!o.empty()) skins::write(full, o); }).detach();
+  }
+  return game;
+}
+// Which pieces of the body go: face, hair on the head, mane, beard and ears. What the client had shown is put back afterwards.
+void hideHead(uintptr_t body, bool hide) {
+  struct Was { uintptr_t header; std::map<int, int> had; }; static std::map<uintptr_t, Was> hidden; auto w = hidden.find(body); if (!hide && w == hidden.end()) return;
+  uintptr_t sh = rd<uintptr_t>(body + MShared), h = rd<uintptr_t>(sh + SHeader), skin = rd<uintptr_t>(sh + SSkin); int* on = rd<int*>(body + 0x98); if (w != hidden.end() && w->second.header != h) { hidden.erase(w); if (!hide) return; w = hidden.end(); }
+  if (!valid(skin) || !valid(reinterpret_cast<uintptr_t>(on))) return; const uint32_t ns = rd<uint32_t>(skin + 0x18); const uintptr_t subs = rd<uintptr_t>(skin + 0x1C); if (!valid(subs) || ns > 512) return; bool changed = false;
+  if (!hide) { for (auto [i, v] : w->second.had) if ((uint32_t)i < ns && !on[i] && v) on[i] = v, changed = true; hidden.erase(w); if (changed) pGeosetsChanged(body); return; }
+  if (w == hidden.end()) { if (hidden.size() > 400) hidden.clear(); w = hidden.insert({body, {h, {}}}).first; }
+  std::set<int> gone; auto g = g_bigHeads.find(sh); if (g != g_bigHeads.end() && g->second.header == h) for (auto* v : {&g->second.head->usual, &g->second.head->sharp, &g->second.head->crown}) gone.insert(v->begin(), v->end());
+  for (uint32_t i = 0; i < ns; ++i) { const int id = rd<uint16_t>(subs + i * 0x20); if (((id > 0 && id < 300) || gone.count(i)) && on[i]) w->second.had[i] = on[i], on[i] = 0, changed = true; }
+  if (changed) pGeosetsChanged(body);
+}
+void setHead(uintptr_t body, int want, const skins::Skin* fur) {      // 0: the body's own
+  if (want && (cataSex(body) < 0 || !headReady(want))) want = 0;
+  uintptr_t c = findOurs(body, "Head_"); if (c) { EnterCriticalSection(&g_cs); const bool same = want && g_worn[c] == want; if (!same) g_worn.erase(c); LeaveCriticalSection(&g_cs); if (!same) pDetach(c), c = 0; }
+  static std::map<uintptr_t, std::string> shown; hideHead(body, want != 0); if (!want) return;
+  const bool fresh = !c; if (fresh) { c = pCreateModel(rd<uintptr_t>(body + MScene), ("OwOTails\\Head_" + g_headDefs[want - 1].name + ".m2").c_str(), 0); if (!c) return; if (!isHead(c)) { pRelease(c); return; } EnterCriticalSection(&g_cs); if (g_worn.size() > 400) g_worn.clear(); g_worn[c] = want; LeaveCriticalSection(&g_cs); }
+  const std::string a = headPicture(want, fur, false), b = g_headDefs[want - 1].name == "Cat" ? headPicture(want, fur, true) : ""; if (shown.size() > 400) shown.clear(); std::string& is = shown[c]; if (fresh || is != a + b) { is = a + b; wearTexture(c, chimera::kFurSlot, a); if (!b.empty()) wearTexture(c, chimera::kEyeSlot, b); }
+  if (!fresh) return; hang(c, body); if (g_attached++ < 60) logf("attached %s to %s", pathOf(c), pathOf(body));
+}
+
 // ---- wagging. Emotes come from the server's packet, so this works in every language and for everybody in sight.
 DWORD between(double a, double b) { return (DWORD)(1000 * (a + (b - a) * rand() / RAND_MAX)); }
 void act(uint64_t guid, Act what, double seconds, double zest) { if (guid && what) g_acting[guid] = {what, GetTickCount(), (DWORD)(seconds * 1000), zest}; }
@@ -1312,6 +1387,10 @@ const Look* lookOf(uint64_t g, uintptr_t u, uint64_t me) {
 bool nearby(uintptr_t a, uintptr_t b) { double d2 = 0; for (int k = 0; k < 3; ++k) { double d = rd<float>(a + UnitPos + k * 4) - rd<float>(b + UnitPos + k * 4); d2 += d * d; } return d2 < 60 * 60; }
 #include "cata.h"
 #include "worgen.h"
+void dressHead(uintptr_t body, uintptr_t unit, bool close, bool glow) {      // face, eyes and head together: with another head the worgen's own face and glow are gone
+  const int head = g_view.show ? worgen::headOf(unit) : 0; setHead(body, head, head ? worgen::furOf(unit) : nullptr); const bool other = head && findOurs(body, "Head_");
+  if (!other) setFace(body, close ? worgen::sharpOf(unit) : ""); setGlow(body, glow && !other ? worgen::eyesOf(unit) : nullptr);
+}
 #include "wild.h"
 
 void photoChecks(uint64_t me);
@@ -1333,7 +1412,7 @@ void update() {
     uintptr_t fields = rd<uintptr_t>(u + UnitFields);   // health: the dead don't curl up
     bool dead = valid(fields) && rd<int>(fields + 0x58) <= 0;
     bool out = !want || !want->when || g_combat > 0 || (g_combat < 0 && valid(fields) && rd<uint32_t>(fields + 0xB8) & 0x80000);   // unit flag: in combat
-    setFace(body, g == me || !valid(self) || nearby(u, self) ? worgen::sharpOf(u) : ""); setGlow(body, !dead && g_view.show && (g == me || !valid(self) || nearby(u, self)) ? worgen::eyesOf(u) : nullptr);
+    setWornEars(body, g_view.show ? worgen::earsOf(u) : nullptr); dressHead(body, u, g == me || !valid(self) || nearby(u, self), !dead && g_view.show && (g == me || !valid(self) || nearby(u, self)));
     if (want && want->wag < 2 && g_view.wag) idle(g, u, *want, dead, valid(fields) && rd<uint32_t>(fields + 0xB8) & 0x80000);
     if (g == me || !want) { setTail(body, g_view.show ? want : nullptr, 0, dead, out, want && want->when, actingOf(g), seatOf(u)); setEars(body, g_view.show ? want : nullptr, actingOf(g)); setCollar(body, g_view.show ? want : nullptr, pPlayerName(u, 0), g == me ? 1 : 2); continue; }
     double d2 = 0;
@@ -1375,7 +1454,7 @@ std::string lookKey(const Look* l, const char* name) {
     l->collar, l->bell, l->tag, l->neck[0], l->neck[1], l->neck[2], l->neck[3], l->neck[4], l->neckColour[0], l->neckColour[1], l->neckColour[2], l->font, l->ink);
   return b + (l->ear ? look::earKey(*l) : "") + (l->tag ? l->words.empty() ? name ? name : "" : l->words : "");
 }
-std::string photoKey(uintptr_t u, const Look* l, const char* name) { const skins::Eyes* e = g_portraits && g_view.show ? worgen::eyesOf(u) : nullptr; char b[24] = ""; if (e) snprintf(b, sizeof b, "|%d%06X", e->glow, e->light); return lookKey(l, name) + b; }
+std::string photoKey(uintptr_t u, const Look* l, const char* name) { const skins::Eyes* e = g_portraits && g_view.show ? worgen::eyesOf(u) : nullptr; char b[24] = ""; if (e) snprintf(b, sizeof b, "|%d%06X", e->glow, e->light); const wearears::Set* w = g_view.show ? worgen::earsOf(u) : nullptr; return lookKey(l, name) + b + (w ? "|" + wearears::name(*w) : "") + (g_view.show && worgen::headOf(u) ? "|h" + std::to_string(worgen::headOf(u)) : ""); }
 const Look* photoLook(uint64_t g, uintptr_t u, uint64_t me) {
   const Look* l = g_portraits && g_view.show && (g == me || g_view.others) ? lookOf(g, u, me) : nullptr;
   return l && worgen::isRow(rd<uintptr_t>(u + worgen::UnitRow)) ? worgen::dress(g, u, l) : l;
@@ -1383,7 +1462,7 @@ const Look* photoLook(uint64_t g, uintptr_t u, uint64_t me) {
 void dressPhoto(uintptr_t body) {
   const uintptr_t u = g_sitting.unit; const uint64_t g = rd<uint64_t>(rd<uintptr_t>(u + 8)); const char* name = pPlayerName(u, 0);
   if (g_photos.size() > 500) g_photos.clear();
-  const Look* l = photoLook(g, u, pActivePlayer()); g_photos[g] = photoKey(u, l, name); setFace(body, worgen::sharpOf(u)); if (g_portraits && g_view.show) if (const skins::Eyes* e = worgen::eyesOf(u)) setGlow(body, e), g_sitting.body = body;
+  const Look* l = photoLook(g, u, pActivePlayer()); g_photos[g] = photoKey(u, l, name); setWornEars(body, g_view.show ? worgen::earsOf(u) : nullptr); dressHead(body, u, true, g_portraits && g_view.show); if (g_portraits && g_view.show && (worgen::eyesOf(u) || worgen::headOf(u))) g_sitting.body = body;
   if (!l) return;
   setEars(body, l, nullptr); setCollar(body, l, name, 0); g_sitting.body = body; ++g_photoCount;
   Fit fit; if (portraitFit(body, fit)) g_photoFit = {body, fit}, g_photoPass = 0;
@@ -1439,7 +1518,7 @@ void updatePreviews(bool units) {
       const Look* l = g_view.show && (p.guid == me || g_view.others) && (g_previewsOn || g_windows.count(f)) ? lookOf(p.guid, u, me) : nullptr;
       if (g_view.show && l && worgen::isRow(rd<uintptr_t>(u + worgen::UnitRow))) l = worgen::dress(p.guid, u, l);
       if (l) { p.look = *l; const char* n = pPlayerName(u, 0); p.name = n ? n : ""; } else if (p.on) strip(body);
-      p.on = l != nullptr; setFace(body, worgen::sharpOf(u)); setGlow(body, g_view.show && (p.guid == me || g_view.others) && (g_previewsOn || g_windows.count(f)) ? worgen::eyesOf(u) : nullptr);
+      p.on = l != nullptr; setWornEars(body, g_view.show && (p.guid == me || g_view.others) ? worgen::earsOf(u) : nullptr); dressHead(body, u, true, g_view.show && (p.guid == me || g_view.others) && (g_previewsOn || g_windows.count(f)));
     }
     if (!p.on) continue;
     const Acting* a = actingOf(p.guid); setTail(body, p.tail ? &p.look : nullptr, 0, false, true, false, a, seatShown(body)); setEars(body, &p.look, a); setCollar(body, &p.look, p.name.c_str(), 0);
@@ -1449,7 +1528,7 @@ void updatePreviews(bool units) {
 void updateFrames() {
   for (auto& f : g_frames) {
     uintptr_t body = rd<uintptr_t>(f.first + FrameModel);
-    if (valid(body) && rd<uint32_t>(body + MLoaded)) { setTail(body, &f.second.look, f.second.wind, false, true, false, &f.second.acting, seatShown(body)); setEars(body, &f.second.look, &f.second.acting); setCollar(body, &f.second.look, f.second.name.c_str(), 0); uint64_t g = rd<uint64_t>(f.first + FrameGuid); uintptr_t u = g ? pObjectPtr(kPlayer, nullptr, g, 0) : 0; setFace(body, valid(u) ? worgen::sharpOf(u) : ""); setGlow(body, valid(u) && !(f.second.look.when == 2 && !f.second.look.collar && !f.second.look.ear && f.second.name.empty()) ? worgen::eyesOf(u) : nullptr); }
+    if (valid(body) && rd<uint32_t>(body + MLoaded)) { setTail(body, &f.second.look, f.second.wind, false, true, false, &f.second.acting, seatShown(body)); setEars(body, &f.second.look, &f.second.acting); setCollar(body, &f.second.look, f.second.name.c_str(), 0); uint64_t g = rd<uint64_t>(f.first + FrameGuid); uintptr_t u = g ? pObjectPtr(kPlayer, nullptr, g, 0) : 0; if (valid(u)) dressHead(body, u, true, !(f.second.look.when == 2 && !f.second.look.collar && !f.second.look.ear && f.second.name.empty())); else setHead(body, 0, nullptr), setFace(body, ""), setGlow(body, nullptr); }
   }
 }
 int updateSafe(bool units) { __try { if (units) update(); updateFrames();
@@ -1625,6 +1704,18 @@ int __fastcall luaForm(void* L) {
   uint64_t g = playerNamed(who.c_str()); uintptr_t u = g ? pObjectPtr(kPlayer, nullptr, g, 0) : 0; worgen::quiet = pIsNumber(L, 6) && pToNumber(L, 6) != 0; if (valid(u)) worgen::shift(u); worgen::quiet = false; auto it = worgen::forms.find(who);
   pPushNumber(L, it == worgen::forms.end() ? 0 : it->second.fur); pPushNumber(L, it == worgen::forms.end() ? 0 : it->second.tail);
   pPushNumber(L, valid(u) && worgen::isRow(rd<uintptr_t>(u + worgen::UnitRow))); pPushNumber(L, worgen::puffs); return 4;
+}
+// OwOTailWorgenEars(name [, "twelve hex digits" | ""]): how this player wears the newer worgen's own ears: size, height, position, spread, turn, tilt; returns it, or nil
+int __fastcall luaWorgenEars(void* L) {
+  std::string who = str(L, 1); if (who.empty()) return 0;
+  if (pIsString(L, 2)) { wearears::Set s; if (wearears::parse(pToString(L, 2), s) && s != wearears::kUsual) { if (worgen::ears.size() > 5000) worgen::ears.clear(); worgen::ears[who] = s; } else worgen::ears.erase(who); }
+  auto it = worgen::ears.find(who); if (it == worgen::ears.end()) return 0; pPushString(L, wearears::name(it->second).c_str()); return 1;
+}
+// OwOTailHead(name [, 0 | which]): the head this player's Chimera wears; returns it, how many there are, and whether this client has the files for it
+int __fastcall luaHead(void* L) {
+  std::string who = str(L, 1); if (who.empty()) return 0;
+  if (pIsNumber(L, 2)) { const int w = (int)pToNumber(L, 2); if (w > 0 && w <= (int)g_headDefs.size()) { if (worgen::heads.size() > 5000) worgen::heads.clear(); worgen::heads[who] = w; } else worgen::heads.erase(who); }
+  auto it = worgen::heads.find(who); const int w = it == worgen::heads.end() ? 0 : it->second; pPushNumber(L, w); pPushNumber(L, (double)g_headDefs.size()); if (w && headReady(w)) pPushNumber(L, 1); else pPushNil(L); return 3;
 }
 // OwOTailOver(name [, 1 | 0]): does this player stay a worgen in the forms of druids and shamans; and are they in one now
 int __fastcall luaOver(void* L) {
@@ -1825,7 +1916,7 @@ void __fastcall hkLoadScripts() {
   pRegister("OwOTailVersion", reinterpret_cast<uintptr_t>(&luaVersion));
   pRegister("OwOTailGuild", reinterpret_cast<uintptr_t>(&luaGuild)); pRegister("OwOTailPack", reinterpret_cast<uintptr_t>(&luaPack)); pRegister("OwOTailUnpack", reinterpret_cast<uintptr_t>(&luaUnpack));
   pRegister("OwOTailNear", reinterpret_cast<uintptr_t>(&luaNear)); pRegister("OwOTailIgnore", reinterpret_cast<uintptr_t>(&luaIgnore));
-  pRegister("OwOTailForm", reinterpret_cast<uintptr_t>(&luaForm)); pRegister("OwOTailOver", reinterpret_cast<uintptr_t>(&luaOver)); pRegister("OwOTailWorgen", reinterpret_cast<uintptr_t>(&luaWorgen)); pRegister("OwOTailWild", reinterpret_cast<uintptr_t>(&luaWild)); pRegister("OwOTailSkin", reinterpret_cast<uintptr_t>(&luaSkin));
+  pRegister("OwOTailForm", reinterpret_cast<uintptr_t>(&luaForm)); pRegister("OwOTailWorgenEars", reinterpret_cast<uintptr_t>(&luaWorgenEars)); pRegister("OwOTailHead", reinterpret_cast<uintptr_t>(&luaHead)); pRegister("OwOTailOver", reinterpret_cast<uintptr_t>(&luaOver)); pRegister("OwOTailWorgen", reinterpret_cast<uintptr_t>(&luaWorgen)); pRegister("OwOTailWild", reinterpret_cast<uintptr_t>(&luaWild)); pRegister("OwOTailSkin", reinterpret_cast<uintptr_t>(&luaSkin));
   pRegister("OwOTailWag", reinterpret_cast<uintptr_t>(&luaWag));
 #ifdef OWO_DEV
   pRegister("OwOTailPreview", reinterpret_cast<uintptr_t>(&luaPreview));

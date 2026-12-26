@@ -13,6 +13,7 @@ for /f %%i in ('powershell -NoProfile -Command "Get-Date -Format yyMMdd-HHmmss"'
 rem models, icons and patterns go into the DLL
 > assets.rc echo COATS OWO_DATA "..\\assets\\coats.bin"
 >> assets.rc echo SKINS OWO_DATA "..\\assets\\skins.bin"
+>> assets.rc echo HEADS OWO_DATA "..\\assets\\heads.bin"
 for %%f in (..\assets\Tail_*.m2 ..\assets\Ears_*.m2 ..\assets\Neck_*.m2 ..\assets\Eyes_*.m2) do >> assets.rc echo %%~nf OWO_MODEL "..\\assets\\%%~nxf"
 for %%f in (..\assets\icons\*.blp) do >> assets.rc echo %%~nf OWO_ICON "..\\assets\\icons\\%%~nxf"
 for %%f in (..\assets\sounds\*.wav) do >> assets.rc echo %%~nf OWO_SOUND "..\\assets\\sounds\\%%~nxf"

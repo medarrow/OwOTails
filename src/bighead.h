@@ -7,7 +7,7 @@
 namespace bighead {
 using body::at;
 constexpr int kTexture = 19, kPiece = 599;      // a kind of texture nothing else has: the client looks them up by number when one is set
-struct Head { ownears::Fix fix; std::vector<uint8_t> textures; std::vector<uint16_t> lookup; std::vector<int> usual, sharp; int view = 0, texture = -1, count = 0; };
+struct Head { ownears::Fix fix; std::vector<uint8_t> textures; std::vector<uint16_t> lookup; std::vector<int> usual, sharp, crown; int view = 0, texture = -1, count = 0; };
 
 // The list of pieces the client will take: the one for the most bones it can do, and of equals the last (0x71D718).
 inline int viewOf(uintptr_t h, uintptr_t base) { const uintptr_t v = base + at<uint32_t>(h + 0x50); int best = 0; uint32_t most = 0; for (uint32_t i = 0, n = at<uint32_t>(h + 0x4C); i < n && i < 8; ++i) if (uint32_t b = at<uint32_t>(v + i * 0x2C + 0x28); b <= 75 && b >= most) most = b, best = (int)i; return best; }
@@ -54,6 +54,20 @@ inline std::unique_ptr<Head> make(uintptr_t h, uintptr_t base) {
       u16(x, 4) = (uint16_t)s; u16(x, 6) = (uint16_t)s; if (sharp) u16(x, 0x10) = (uint16_t)(H->lookup.size() - 1); f.units.insert(f.units.end(), x.begin(), x.end());
       (sharp ? H->sharp : H->usual).push_back((int)s);
     }
+  }
+  // Hair and fur of the head that are always there: a piece of their own too, for when another head takes its place (chimera.h)
+  const uint32_t nb = at<uint32_t>(h + 0x34); const uintptr_t hb = base + at<uint32_t>(h + 0x38); std::vector<char> under(nb); for (uint32_t b = 0; b < nb && nb < 1000; ++b) { const int up = at<int16_t>(hb + b * 0x6C + 8); under[b] = at<int32_t>(hb + b * 0x6C) == 6 || (up >= 0 && up < (int)b && under[up]); }
+  for (size_t u = 0, n0 = nu * 0x18; u < n0; u += 0x18) {
+    const uint32_t s = u16(f.units, u + 4), k = u16(f.units, u + 0x10); if (u16(f.subs, s * 0x20) != 0 || *reinterpret_cast<uint32_t*>(&H->textures[H->lookup[k] * 16]) != 8) continue;
+    const int first = u16(f.subs, s * 0x20 + 8), n = u16(f.subs, s * 0x20 + 0xA); if (first + n > (int)nt || n % 3) continue; std::vector<uint16_t> top; int keep = first;
+    for (int k = first; k < first + n; k += 3) {
+      const uint16_t t[3] = {f.tris[k], f.tris[k + 1], f.tris[k + 2]}; bool mine = false; for (uint16_t i : t) { const uint8_t* v = &f.verts[f.list[i] * 0x30u]; int w = 0; for (int j = 0; j < 4; ++j) if (v[16 + j] < nb && under[v[16 + j]]) w += v[12 + j]; mine |= w >= 204; }
+      if (mine) top.insert(top.end(), t, t + 3); else for (uint16_t i : t) f.tris[keep++] = i;
+    }
+    if (top.empty() || keep == first) { if (!top.empty()) { memcpy(&f.tris[first], top.data(), top.size() * 2); H->crown.push_back((int)s); } continue; }      // all of it: the piece itself
+    if (f.tris.size() + top.size() > 65535) return nullptr; u16(f.subs, s * 0x20 + 0xA) = (uint16_t)(keep - first); const size_t t0 = f.tris.size(), at_ = f.subs.size() / 0x20; f.tris.insert(f.tris.end(), top.begin(), top.end());
+    std::vector<uint8_t> sub(f.subs.begin() + s * 0x20, f.subs.begin() + s * 0x20 + 0x20), x(f.units.begin() + u, f.units.begin() + u + 0x18); u16(sub, 8) = (uint16_t)t0; u16(sub, 0xA) = (uint16_t)top.size(); f.subs.insert(f.subs.end(), sub.begin(), sub.end());
+    u16(x, 4) = (uint16_t)at_; u16(x, 6) = (uint16_t)at_; f.units.insert(f.units.end(), x.begin(), x.end()); H->crown.push_back((int)at_);
   }
   if (H->count < 100) return nullptr;
   return H;

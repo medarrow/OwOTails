@@ -9,8 +9,10 @@ local PAGE = "https://github.com/medarrow/OwOTails/releases"
 T.news = {
   {"0.8.0", {"Furs of your own! The new Skin tab colours the Cataclysm worgen: fur, belly, markings, paws, mane, and patterns such as fox, tiger, snow leopard, husky, Hellhound or sparkle dog. Underwear too, with stripes, hearts or paw prints. Others with this version see it too. Options, General, Show custom skins: all, only the lore-friendly ones, or none.",
     "A Face tab for the Cataclysm worgen: its face, mane, ears and beard, and eyes of your own: iris, pupil and white in any colour, round, slit or wide pupils, and a glow. And makeup: nose colour, eyeshadow, eyeliner, brows, lips, blush, freckles, hearts, whisker dots and cheetah lines, each in your own colour and opacity. The Worgen tab is called Race now.",
+    "The Cataclysm worgen's own ears can be shaped with sliders: size, height, position, spread, turn and tilt. And they can have their own fur: plain, tips, edges, bars or spots, in your colours. Face tab, Ears.",
     "Sharp textures: worgen with a fur, eyes or makeup of their own can have a much sharper face. Off unless you want it: Options, Performance. You are asked once, if you have the Cataclysm worgen.",
-    "A better window for picking colours, Color Picker Plus: wheel, square, sliders, colour codes, favourites and the colours you used last.",
+    "A better window for picking colours, Color Picker Plus: wheel, square, sliders, colour codes, favourites, the colours you used last, and an opacity for every colour.",
+    "Click the middle of a line in the tail menu for a list of everything there is. The arrows still go one by one.",
     "Running Wild can start by itself whenever you move clearly faster than a normal run (above 110%), with Sprint, a potion and so on: Race tab, Running Wild: When I'm fast. Or type /worgen runwild fast."}},
   {"0.7.1", {"Fixed: on a flight path, worgen with Running Wild sit on the gryphon or wyvern again."}},
   {"0.7.0", {"Ears, tails and collars show in other addons' windows too, such as portraits and dressing rooms. Options, General: In other addons' windows.",
