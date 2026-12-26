@@ -1,5 +1,6 @@
 PRESETS_LUA RCDATA "presets.lua"
 MENU_LUA RCDATA "menu.lua"
+COLORS_LUA RCDATA "colors.lua"
 OPTIONS_LUA RCDATA "options.lua"
 SYNC_LUA RCDATA "sync.lua"
 NEWS_LUA RCDATA "news.lua"

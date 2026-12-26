@@ -13,8 +13,8 @@
 // Some offsets come from VanillaHelpers (https://github.com/isfir/VanillaHelpers) and WeirdUtils. MIT license.
 
 #define NOMINMAX
-#define VERSION "0.7.0"      // the first entry in src/ui/news.lua must be the same
-#define BETA ""             // "" for a release. A beta keeps quiet about its version, so nobody is told to update to it
+#define VERSION "0.8.0"      // the first entry in src/ui/news.lua must be the same
+#define BETA " beta 1"      // "" for a release. A beta keeps quiet about its version, so nobody is told to update to it
 #include <windows.h>
 #include <share.h>
 
@@ -40,6 +40,7 @@ namespace { void logf(const char* f, ...); }
 #include "neck.h"
 #include "look.h"
 #include "pack.h"
+#include "skins.h"
 #include "tailsim.h"
 
 namespace {
@@ -178,6 +179,7 @@ bool isOurs(uintptr_t model, const char* kind) {   // "Tail_" or "Ears_"
 bool isTail(uintptr_t model) { return isOurs(model, "Tail_"); }
 bool isEars(uintptr_t model) { return isOurs(model, "Ears_"); }
 bool isCollar(uintptr_t model) { return isOurs(model, "Neck_"); }
+bool isGlow(uintptr_t model) { return isOurs(model, "Eyes_"); }
 bool isWorgen(const char* p) {
   std::string s(p); for (char& c : s) c = (char)tolower((unsigned char)c);
 #ifdef OWO_DEV   // the test copies that wg_make.py puts in Data
@@ -674,13 +676,37 @@ void poseCollar(uintptr_t c) {
   LeaveCriticalSection(&g_cs);
 }
 
+// ------------------------------------------------------------------------------------------------- the light of a worgen's eyes
+// On the Cataclysm worgen: where the eye is, which way it looks, and the bone of the head that carries it.
+struct EyeAt { int bone, bones; tail::V3 at, out; }; const EyeAt kEyeAt[2] = {{51, 100, {.4285, .0705, 2.4185}, {.65, .66, -.35}}, {53, 100, {.2990, .0640, 2.1860}, {.80, .55, -.20}}};
+int cataSex(uintptr_t body) { const char* p = pathOf(body); return strstr(p, "Worgen_M") ? 0 : strstr(p, "Worgen_F") ? 1 : -1; }
+std::unordered_map<uintptr_t, std::pair<int, uint32_t>> g_glows;      // by glow model: how strong, and the colour
+bool glowMatrix(uintptr_t c, float* out) {
+  uintptr_t body = rd<uintptr_t>(c + MParent), mats = valid(body) && rd<uint32_t>(body + MLoaded) ? rd<uintptr_t>(body + MBones) : 0; int sex = valid(mats) ? cataSex(body) : -1; if (sex < 0) return false;
+  uintptr_t h = rd<uintptr_t>(rd<uintptr_t>(body + MShared) + SHeader); if (!valid(h) || (int)rd<uint32_t>(h + 0x34) <= kEyeAt[sex].bone) return false;
+  memcpy(out, reinterpret_cast<const float*>(mats + kEyeAt[sex].bone * 0x40), 64); tail::V3 m = kEyeAt[sex].at; m.y = 0; m = apply(m, out); out[12] = (float)m.x; out[13] = (float)m.y; out[14] = (float)m.z; return true;
+}
+// The bones are as the camera sees them: right, up, away from it. So a square stays turned to it by itself; it shrinks as the eye looks away.
+void poseGlow(uintptr_t c) {
+  using namespace tail; uintptr_t body = rd<uintptr_t>(c + MParent), h = rd<uintptr_t>(rd<uintptr_t>(c + MShared) + SHeader); float* mats = rd<float*>(c + MBones); int sex = cataSex(body);
+  if (!valid(reinterpret_cast<uintptr_t>(mats)) || !valid(h) || rd<uint32_t>(h + 0x34) != 3 || sex < 0) return;
+  EnterCriticalSection(&g_cs); auto it = g_glows.find(c); int strong = it == g_glows.end() ? 0 : it->second.first; LeaveCriticalSection(&g_cs);
+  const EyeAt& e = kEyeAt[sex]; const float* m = rd<const float*>(body + MBones) + e.bone * 16; static const double sizes[skins::kGlows] = {0, .045, .075, .120}; const double unitLen = len(turn({0, 0, 1}, m)), t = GetTickCount() * .001, breath = 1 + .05 * std::sin(t * 2.1) + .02 * std::sin(t * 7.3);
+  for (int s = 0; s < 2; ++s) {
+    V3 p = e.at, n = e.out; if (s) p.y = -p.y, n.y = -n.y;
+    V3 at = apply(p + n * .012, m), to = unit(at * -1., {0, 0, -1}); double seen = std::clamp((dot(unit(turn(n, m), to), to) + .30) / .60, 0., 1.), size = sizes[std::clamp(strong, 0, skins::kGlows - 1)] * unitLen * breath * seen; at = at + to * (.030 * unitLen);
+    float* out = mats + (s + 1) * 16; for (int i = 0; i < 16; ++i) out[i] = 0; out[0] = out[5] = out[10] = (float)size; out[12] = (float)at.x; out[13] = (float)at.y; out[14] = (float)at.z; out[15] = 1;
+  }
+}
+bool glowSafe(uintptr_t c, float* out) { __try { return glowMatrix(c, out); } __except (EXCEPTION_EXECUTE_HANDLER) { unlockAfterFault(); ++g_faults; return false; } }
+
 typedef void(__fastcall* AnimateFn)(uintptr_t, void*, const float*, void*, void*, float);
 AnimateFn oAnimate = nullptr;
 template <typename F> void eachChild(uintptr_t model, F f) {
   int n = 0;
   for (uintptr_t c = rd<uintptr_t>(model + MFirstChild); valid(c) && n < 64; c = rd<uintptr_t>(c + MNextSibling), ++n) f(c);
 }
-bool ours(uintptr_t c) { return rd<int>(c + MAttachId) == kAttachId && (isTail(c) || isEars(c) || isCollar(c)); }
+bool ours(uintptr_t c) { return rd<int>(c + MAttachId) == kAttachId && (isTail(c) || isEars(c) || isCollar(c) || isGlow(c)); }
 
 void hideTails(uintptr_t model, int depth) {
   eachChild(model, [depth](uintptr_t c) {
@@ -699,11 +725,11 @@ uint32_t attachIndex(uintptr_t body) {
 // Animate itself skips a model it has already done this frame.
 void animateOurs(uintptr_t c, uintptr_t model) {
     float m[16];
-    bool ears = isEars(c), collar = !ears && isCollar(c); if (!(ears ? headSafe(c, m) : collar ? collarSafe(c, m) : placementSafe(c, m))) return;
+    bool ears = isEars(c), collar = !ears && isCollar(c), glow = !ears && !collar && isGlow(c); if (!(ears ? headSafe(c, m) : glow ? glowSafe(c, m) : collar ? collarSafe(c, m) : placementSafe(c, m))) return;
     uint32_t stamp = rd<uint32_t>(c + MFrame);
     oAnimate(c, nullptr, m, reinterpret_cast<void*>(model + MScale), reinterpret_cast<void*>(model + MPos), rd<float>(model + MUniform));
     *reinterpret_cast<uint32_t*>(c + MAttachIndex) = attachIndex(model);
-    if (rd<uint32_t>(c + MLoaded) && rd<uint32_t>(c + MFrame) != stamp) { if (ears) poseEars(c, m); else if (collar) poseCollar(c); else simulate(c); }   // animated just now, not already done
+    if (rd<uint32_t>(c + MLoaded) && rd<uint32_t>(c + MFrame) != stamp) { if (ears) poseEars(c, m); else if (collar) poseCollar(c); else if (glow) poseGlow(c); else simulate(c); }   // animated just now, not already done
 }
 void animateTails(uintptr_t model, int depth) {
   eachChild(model, [model, depth](uintptr_t c) { if (ours(c)) animateOurs(c, model); else if (depth < 4) animateTails(c, depth + 1); });
@@ -770,6 +796,8 @@ void unpack(HMODULE m) {
   for (const char* d : {"\\models", "\\icons", "\\sounds", "\\fur"}) CreateDirectoryA(gamePath(dir + d).c_str(), nullptr);
   EnumResourceNamesA(m, "OWO_MODEL", &unpackOne, 0); EnumResourceNamesA(m, "OWO_ICON", &unpackOne, 0); EnumResourceNamesA(m, "OWO_SOUND", &unpackOne, 0);
   std::string c = resource(m, "COATS", "OWO_DATA"); g_masks.assign(c.begin(), c.end());
+  skins::maker.maps.data = resource(m, "SKINS", "OWO_DATA"); skins::maker.from = gamePath(std::string(kDir) + "worgen\\"); skins::maker.to = gamePath(std::string(kDir) + "skins\\"); CreateDirectoryA(skins::maker.to.c_str(), nullptr); if (int n = skins::tidy(skins::maker.to)) logf("%d old furs removed", n);
+  if (!skins::maker.maps.ok()) logf("skins.bin: unusable");
   if (g_masks.size() != (size_t)(look::kPatterns + 2) * look::kW * look::kH * 3) logf("coats.bin: %u bytes, unusable", (unsigned)g_masks.size()), g_masks.clear();
   logf("files: %d written, %d failed", g_unpacked, g_unpackFailed);
 }
@@ -1064,6 +1092,21 @@ void setCollar(uintptr_t body, const Look* want, const char* name, int who) {
   hang(c, body); if (g_attached++ < 60) logf("attached %s to %s", pathOf(c), pathOf(body));
 }
 
+// And for the light of the eyes; null takes it off.
+void setGlow(uintptr_t body, const skins::Eyes* want) {
+  if (want && (!want->glow || cataSex(body) < 0)) want = nullptr;
+  uintptr_t c = findOurs(body, "Eyes_"); if (!want) { if (c) { pDetach(c); EnterCriticalSection(&g_cs); g_glows.erase(c); LeaveCriticalSection(&g_cs); } return; }
+  bool fresh = !c; if (fresh) { c = pCreateModel(rd<uintptr_t>(body + MScene), "OwOTails\\Eyes_Glow.m2", 0); if (!c) return; if (!isGlow(c)) { pRelease(c); return; } }
+  EnterCriticalSection(&g_cs); if (g_glows.size() > 400) g_glows.clear(); auto it = g_glows.find(c); const bool same = !fresh && it != g_glows.end() && it->second.second == want->light; g_glows[c] = {want->glow, want->light}; LeaveCriticalSection(&g_cs);
+  if (!same) {
+    char n[40]; snprintf(n, sizeof n, "fur\\glow1_%06X.blp", want->light & 0xFFFFFF); std::string rel = std::string(kDir) + n, full = gamePath(rel);
+    if (GetFileAttributesA(full.c_str()) == INVALID_FILE_ATTRIBUTES && !skins::write(full, skins::glowBlp(want->light))) logf("cannot write %s", full.c_str());
+    wearTexture(c, 2, rel);
+  }
+  if (!fresh) return;
+  hang(c, body); if (g_attached++ < 60) logf("attached %s to %s", pathOf(c), pathOf(body));
+}
+
 // ---- wagging. Emotes come from the server's packet, so this works in every language and for everybody in sight.
 DWORD between(double a, double b) { return (DWORD)(1000 * (a + (b - a) * rand() / RAND_MAX)); }
 void act(uint64_t guid, Act what, double seconds, double zest) { if (guid && what) g_acting[guid] = {what, GetTickCount(), (DWORD)(seconds * 1000), zest}; }
@@ -1266,6 +1309,7 @@ void update() {
     uintptr_t fields = rd<uintptr_t>(u + UnitFields);   // health: the dead don't curl up
     bool dead = valid(fields) && rd<int>(fields + 0x58) <= 0;
     bool out = !want || !want->when || g_combat > 0 || (g_combat < 0 && valid(fields) && rd<uint32_t>(fields + 0xB8) & 0x80000);   // unit flag: in combat
+    setGlow(body, !dead && g_view.show && (g == me || !valid(self) || nearby(u, self)) ? worgen::eyesOf(u) : nullptr);
     if (want && want->wag < 2 && g_view.wag) idle(g, u, *want, dead, valid(fields) && rd<uint32_t>(fields + 0xB8) & 0x80000);
     if (g == me || !want) { setTail(body, g_view.show ? want : nullptr, 0, dead, out, want && want->when, actingOf(g), seatOf(u)); setEars(body, g_view.show ? want : nullptr, actingOf(g)); setCollar(body, g_view.show ? want : nullptr, pPlayerName(u, 0), g == me ? 1 : 2); continue; }
     double d2 = 0;
@@ -1301,12 +1345,13 @@ typedef void(__fastcall* StripFn)(uintptr_t body); StripFn oStrip = nullptr;
 std::map<uint64_t, std::string> g_photos;        // whose picture was taken, and what they wore on it
 bool g_portraits = true; int g_photoCount = 0;
 struct Sitting { uintptr_t unit = 0, body = 0; } g_sitting;
-std::string photoKey(const Look* l, const char* name) {
+std::string lookKey(const Look* l, const char* name) {
   if (!l || (!l->ear && !l->collar)) return "-";
   char b[256]; snprintf(b, sizeof b, "%d %d %d %d.%d.%d.%d %d|%d %d %d %d.%d.%d.%d.%d %06X %06X %06X %d %d|", l->ear, l->earSize, l->earSpread, l->earMove[0], l->earMove[1], l->earMove[2], l->earMove[3], l->bare,
     l->collar, l->bell, l->tag, l->neck[0], l->neck[1], l->neck[2], l->neck[3], l->neck[4], l->neckColour[0], l->neckColour[1], l->neckColour[2], l->font, l->ink);
   return b + (l->ear ? look::earKey(*l) : "") + (l->tag ? l->words.empty() ? name ? name : "" : l->words : "");
 }
+std::string photoKey(uintptr_t u, const Look* l, const char* name) { const skins::Eyes* e = g_portraits && g_view.show ? worgen::eyesOf(u) : nullptr; char b[24] = ""; if (e) snprintf(b, sizeof b, "|%d%06X", e->glow, e->light); return lookKey(l, name) + b; }
 const Look* photoLook(uint64_t g, uintptr_t u, uint64_t me) {
   const Look* l = g_portraits && g_view.show && (g == me || g_view.others) ? lookOf(g, u, me) : nullptr;
   return l && worgen::isRow(rd<uintptr_t>(u + worgen::UnitRow)) ? worgen::dress(g, u, l) : l;
@@ -1314,7 +1359,8 @@ const Look* photoLook(uint64_t g, uintptr_t u, uint64_t me) {
 void dressPhoto(uintptr_t body) {
   const uintptr_t u = g_sitting.unit; const uint64_t g = rd<uint64_t>(rd<uintptr_t>(u + 8)); const char* name = pPlayerName(u, 0);
   if (g_photos.size() > 500) g_photos.clear();
-  const Look* l = photoLook(g, u, pActivePlayer()); g_photos[g] = photoKey(l, name); if (!l) return;
+  const Look* l = photoLook(g, u, pActivePlayer()); g_photos[g] = photoKey(u, l, name); if (g_portraits && g_view.show) if (const skins::Eyes* e = worgen::eyesOf(u)) setGlow(body, e), g_sitting.body = body;
+  if (!l) return;
   setEars(body, l, nullptr); setCollar(body, l, name, 0); g_sitting.body = body; ++g_photoCount;
   Fit fit; if (portraitFit(body, fit)) g_photoFit = {body, fit}, g_photoPass = 0;
 }
@@ -1328,7 +1374,7 @@ void __fastcall hkPortrait(uintptr_t texture, uintptr_t unit) {
 // Somebody whose picture exists wears something else now?
 void photoCheck(uint64_t g, uintptr_t u, uint64_t me) {
   auto p = g_photos.find(g); if (p == g_photos.end()) return;
-  std::string now = photoKey(photoLook(g, u, me), pPlayerName(u, 0)); if (now != p->second) p->second = now, pPortraitOld(&g);
+  std::string now = photoKey(u, photoLook(g, u, me), pPlayerName(u, 0)); if (now != p->second) p->second = now, pPortraitOld(&g);
 }
 void photoChecks(uint64_t me) {
   std::vector<uint64_t> who; for (auto& p : g_photos) who.push_back(p.first);
@@ -1336,7 +1382,7 @@ void photoChecks(uint64_t me) {
 }
 // Takes everything of ours off the body in a frame.
 void strip(uintptr_t b) {
-  if (valid(b) && rd<uint32_t>(b + MLoaded)) setTail(b, nullptr, 0), setEars(b, nullptr, nullptr), setCollar(b, nullptr, nullptr, 0), isPlayerBody(b) ? hideOwnTail(b, false, true) : void();
+  if (valid(b) && rd<uint32_t>(b + MLoaded)) setTail(b, nullptr, 0), setEars(b, nullptr, nullptr), setCollar(b, nullptr, nullptr, 0), setGlow(b, nullptr), isPlayerBody(b) ? hideOwnTail(b, false, true) : void();
 }
 // The client's one way to put a unit's body into a frame (SetUnit, RefreshUnit, Dress, and when a frame is shown again). The frame keeps the unit's guid at +0x3E0.
 constexpr uintptr_t kPreviewBuild = 0x5059A0, FrameGuid = 0x3E0;
@@ -1369,7 +1415,7 @@ void updatePreviews(bool units) {
       const Look* l = g_view.show && (p.guid == me || g_view.others) && (g_previewsOn || g_windows.count(f)) ? lookOf(p.guid, u, me) : nullptr;
       if (g_view.show && l && worgen::isRow(rd<uintptr_t>(u + worgen::UnitRow))) l = worgen::dress(p.guid, u, l);
       if (l) { p.look = *l; const char* n = pPlayerName(u, 0); p.name = n ? n : ""; } else if (p.on) strip(body);
-      p.on = l != nullptr;
+      p.on = l != nullptr; setGlow(body, g_view.show && (p.guid == me || g_view.others) && (g_previewsOn || g_windows.count(f)) ? worgen::eyesOf(u) : nullptr);
     }
     if (!p.on) continue;
     const Acting* a = actingOf(p.guid); setTail(body, p.tail ? &p.look : nullptr, 0, false, true, false, a, seatShown(body)); setEars(body, &p.look, a); setCollar(body, &p.look, p.name.c_str(), 0);
@@ -1379,7 +1425,7 @@ void updatePreviews(bool units) {
 void updateFrames() {
   for (auto& f : g_frames) {
     uintptr_t body = rd<uintptr_t>(f.first + FrameModel);
-    if (valid(body) && rd<uint32_t>(body + MLoaded)) { setTail(body, &f.second.look, f.second.wind, false, true, false, &f.second.acting, seatShown(body)); setEars(body, &f.second.look, &f.second.acting); setCollar(body, &f.second.look, f.second.name.c_str(), 0); }
+    if (valid(body) && rd<uint32_t>(body + MLoaded)) { setTail(body, &f.second.look, f.second.wind, false, true, false, &f.second.acting, seatShown(body)); setEars(body, &f.second.look, &f.second.acting); setCollar(body, &f.second.look, f.second.name.c_str(), 0); uint64_t g = rd<uint64_t>(f.first + FrameGuid); uintptr_t u = g ? pObjectPtr(kPlayer, nullptr, g, 0) : 0; setGlow(body, valid(u) && !(f.second.look.when == 2 && !f.second.look.collar && !f.second.look.ear && f.second.name.empty()) ? worgen::eyesOf(u) : nullptr); }
   }
 }
 int updateSafe(bool units) { __try { if (units) update(); updateFrames();
@@ -1410,7 +1456,7 @@ void runUi() {
   g_uiRun = true;
   HMODULE self = nullptr;
   GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(&runUi), &self);
-  for (const char* name : {"PRESETS_LUA", "MENU_LUA", "OPTIONS_LUA", "SYNC_LUA", "NEWS_LUA", "PORTRAITS_LUA", "TESTER_LUA"})
+  for (const char* name : {"PRESETS_LUA", "MENU_LUA", "COLORS_LUA", "OPTIONS_LUA", "SYNC_LUA", "NEWS_LUA", "PORTRAITS_LUA", "TESTER_LUA"})
     if (HRSRC res = FindResourceA(self, name, MAKEINTRESOURCEA(10))) {
       std::string code(static_cast<const char*>(LockResource(LoadResource(self, res))), SizeofResource(self, res));
       logf("%s: %u bytes, %s", name, (unsigned)code.size(), pExecute(code.c_str(), name) ? "run" : "FAILED");
@@ -1492,7 +1538,7 @@ int __fastcall luaFrame(void* L) {
 // OwOTailWears(modelFrame): for tests: tail, ears, collar on the character in it (1 or 0), how many previews there are, and the milliseconds per frame they take
 int __fastcall luaWears(void* L) {
   uintptr_t f = frameArg(L), b = f ? rd<uintptr_t>(f + FrameModel) : 0; const bool up = valid(b) && rd<uint32_t>(b + MLoaded);
-  for (const char* k : {"Tail_", "Ears_", "Neck_"}) pPushNumber(L, up && findOurs(b, k) ? 1 : 0); pPushNumber(L, (double)g_previews.size()); pPushNumber(L, g_previewMs); pPushNumber(L, g_photoCount); return 6;
+  for (const char* k : {"Tail_", "Ears_", "Neck_"}) pPushNumber(L, up && findOurs(b, k) ? 1 : 0); pPushNumber(L, (double)g_previews.size()); pPushNumber(L, g_previewMs); pPushNumber(L, g_photoCount); pPushNumber(L, up && findOurs(b, "Eyes_") ? 1 : 0); return 7;
 }
 #endif
 // OwOTailFeet(modelFrame [, "neck" or "head"]): where the character's feet are as its camera sees them: to the right, up, and how far away. For standing it on a backdrop.
@@ -1502,7 +1548,7 @@ int __fastcall luaFeet(void* L) {
   if (pIsString(L, 2)) {
     using namespace tail; const float* mats = rd<const float*>(b + MBones); if (!valid(reinterpret_cast<uintptr_t>(mats))) return 0; V3 at; double r = 0;
     if (*pToString(L, 2) == 'n') { const neck::Ring* n = neckOf(b, 128); if (!n) return 0; float m[16]; neckMatrix(*n, 0, mats, m); at = apply(n->mid, m); r = len(turn(n->up * n->r, m)); }
-    else { EarSet e; placeEars(e, b); if (e.head.bone < 0) return 0; const float* m = mats + e.head.bone * 16; at = apply({e.head.middle.x, e.head.middle.y, e.head.middle.z}, m); r = len(turn({0, 0, e.head.r}, m)); }
+    else { static EarSet e; placeEars(e, b); if (e.head.bone < 0) return 0; const float* m = mats + e.head.bone * 16; at = apply({e.head.middle.x, e.head.middle.y, e.head.middle.z}, m); r = len(turn({0, 0, e.head.r}, m)); }
     if (!(r > 0)) return 0;
     for (double x : {at.x, at.y, at.z, r}) pPushNumber(L, x); return 4;
   }
@@ -1574,12 +1620,12 @@ int __fastcall luaPretend(void* L) {
   reinterpret_cast<void(__fastcall*)(uintptr_t, void*)>(worgen::kUpdate)(u, nullptr); return 0;
 }
 #endif
-// OwOTailWild(name [, 0 | 1 | 2]): does this player run on all fours instead of mounting (1), or always (2); is there a worgen for them who can (0: their files are too old); do they now
+// OwOTailWild(name [, 0 | 1 | 2 | 3]): does this player run on all fours instead of mounting (1), always (2), or also when faster than 110% (3); is there a worgen for them who can (0: their files are too old); do they now
 int __fastcall luaWild(void* L) {
   std::string name = str(L, 1); if (name.empty()) return 0;
-  if (pIsNumber(L, 2)) { double v = pToNumber(L, 2); if (v) wild::who.insert(name); else wild::who.erase(name); if (v == 2) wild::always.insert(name); else wild::always.erase(name); }
+  if (pIsNumber(L, 2)) { double v = pToNumber(L, 2); if (v) wild::who.insert(name); else wild::who.erase(name); if (v == 2) wild::always.insert(name); else wild::always.erase(name); if (v == 3) wild::hasty.insert(name); else wild::hasty.erase(name); }
   uint64_t g = playerNamed(name.c_str()); uintptr_t u = g ? pObjectPtr(kPlayer, nullptr, g, 0) : 0, f = valid(u) ? rd<uintptr_t>(u + UnitFields) : 0;
-  pPushNumber(L, wild::who.count(name) + wild::always.count(name)); pPushNumber(L, !valid(f) || !cata::have || wild::able[wild::sexOf(f)]); pPushNumber(L, valid(f) && wild::wanted(u) && !rd<uintptr_t>(u + wild::UnitMount)); return 3;
+  pPushNumber(L, wild::who.count(name) + wild::always.count(name) + 2 * wild::hasty.count(name)); pPushNumber(L, !valid(f) || !cata::have || wild::able[wild::sexOf(f)]); pPushNumber(L, valid(f) && wild::wanted(u) && !rd<uintptr_t>(u + wild::UnitMount)); return 3;
 }
 // OwOTailWorgen(fur): can the newer worgen body be shown (nil: its files aren't there), how many furs, faces on that fur, faces without glowing eyes among them, manes, ears and beards it has for the player's sex. fur: 0 automatic, or from 1
 int __fastcall luaWorgen(void* L) {
@@ -1587,6 +1633,16 @@ int __fastcall luaWorgen(void* L) {
   int sex = rd<uint32_t>(f + FBytes0) >> 16 & 255 ? 1 : 0; cata::Pick p; p.fur = pIsNumber(L, 1) ? (int)pToNumber(L, 1) : 0; p = cata::resolve(p, sex, rd<uint32_t>(f + FBytes), rd<uint32_t>(f + FBytes + 4));
   int calm = 0; for (int v : cata::faces[sex][p.fur]) calm += v < cata::kCalm[sex] && p.fur < cata::kPlain[sex];
   for (int n : {1, cata::kFurs[sex], (int)cata::faces[sex][p.fur].size(), calm, cata::kManes[sex], cata::kEars, cata::kBeards[sex]}) pPushNumber(L, n); return 7;
+}
+// OwOTailSkin(name [, code | "" [, 1: being tried in the menu]]): this player's own colours and pattern as the newer worgen (skins.h). Returns 1 if they have some, whether it is seen on them now (nil: it is being made), and whether it counts as lore-friendly
+int __fastcall luaSkin(void* L) {
+  std::string who = str(L, 1); if (who.empty()) return 0;
+  if (pIsString(L, 2)) { skins::Skin s; if (skins::parse(str(L, 2), s)) { if (worgen::furs.size() > 5000) worgen::furs.clear(); worgen::furs[who] = s; } else worgen::furs.erase(who); }
+  if (pIsNumber(L, 3)) worgen::trying = pToNumber(L, 3) != 0;
+  auto it = worgen::furs.find(who); if (it == worgen::furs.end()) return 0;
+  uint64_t g = playerNamed(who.c_str()); uintptr_t u = g ? pObjectPtr(kPlayer, nullptr, g, 0) : 0; const worgen::Form* f = valid(u) ? worgen::formOf(u) : nullptr; int seen = 0;
+  if (f && f->fur == worgen::kCata && worgen::furOf(u)) { worgen::shift(u); uintptr_t p = rd<uintptr_t>(u + UnitFields); int sex = rd<uint32_t>(p + FBytes0) >> 16 & 255 ? 1 : 0; cata::Pick k = cata::resolve(f->pick, sex, rd<uint32_t>(p + FBytes), rd<uint32_t>(p + FBytes + 4)); int slot = cata::slotOf(it->second, sex, k); auto is = cata::looks.find(rd<uintptr_t>(u + worgen::UnitRow)); seen = slot > 0 && is != cata::looks.end() && is->second.slot == slot ? 1 : slot < 0 ? -1 : 0; }
+  pPushNumber(L, 1); if (seen > 0) pPushNumber(L, 1); else if (seen) pPushNumber(L, 0); else pPushNil(L); if (skins::lore(it->second)) pPushNumber(L, 1); else pPushNil(L); return 3;
 }
 // OwOTailWag(modelFrame | unit | name, "wag" | "flick" | "puff" | "droop" | "none", seconds, strength 0-1), or (unit | name, "purr" | "meow" | "bark" | "pant" | "howl" [, "say" | "yell"])
 int __fastcall luaWag(void* L) {
@@ -1646,12 +1702,12 @@ int __fastcall luaPlay(void* L) {
   }
   pPushNil(L); return 1;
 }
-// OwOTailView(show, others, most, range, move, hd, wag, autos, my bell, other bells, voices, worgen, previews of other addons, ears on flat portraits): viewing limits, and the smooth models instead of the low-poly ones; range is from you, move (physics) from the camera
+// OwOTailView(show, others, most, range, move, hd, wag, autos, my bell, other bells, voices, worgen, previews of other addons, ears on flat portraits, furs of their own 0 none | 1 lore-friendly | 2 all): viewing limits, and the smooth models instead of the low-poly ones; range is from you, move (physics) from the camera
 int __fastcall luaView(void* L) {
   for (int i = 1; i <= 5; ++i) if (!pIsNumber(L, i)) return 0;
   g_view = {pToNumber(L, 1) != 0, pToNumber(L, 2) != 0, (int)pToNumber(L, 3), pToNumber(L, 4), pToNumber(L, 5), pIsNumber(L, 6) && pToNumber(L, 6) != 0, !pIsNumber(L, 7) || pToNumber(L, 7) != 0, !pIsNumber(L, 8) || pToNumber(L, 8) != 0};
   g_rings = {!pIsNumber(L, 9) || pToNumber(L, 9) != 0, pIsNumber(L, 10) && pToNumber(L, 10) != 0, !pIsNumber(L, 11) || pToNumber(L, 11) != 0};
-  worgen::shown = !pIsNumber(L, 12) || pToNumber(L, 12) != 0; g_previewsOn = !pIsNumber(L, 13) || pToNumber(L, 13) != 0; g_portraits = !pIsNumber(L, 14) || pToNumber(L, 14) != 0;
+  worgen::shown = !pIsNumber(L, 12) || pToNumber(L, 12) != 0; g_previewsOn = !pIsNumber(L, 13) || pToNumber(L, 13) != 0; g_portraits = !pIsNumber(L, 14) || pToNumber(L, 14) != 0; worgen::furMode = pIsNumber(L, 15) ? std::clamp((int)pToNumber(L, 15), 0, 2) : 2;
   return 0;
 }
 // OwOTailLoudness(my bell, other bells, voices, bell distance, voice distance, falloff [, 0 voice | 1 my bell | 2 other bell, yards]): volumes and the voices' distance in percent, the bells' in yards,
@@ -1719,7 +1775,7 @@ typedef void(__fastcall* LoadScriptsFn)();
 LoadScriptsFn oLoadScripts = nullptr;
 void __fastcall hkLoadScripts() {
   keepHooks();      // after a logout, before the world is there
-  wild::bodies.clear(); wild::without.clear(); wild::look();
+  wild::bodies.clear(); wild::without.clear(); wild::dashed.clear(); wild::look();
   worgen::looked = false;
   g_frames.clear(); g_previews.clear(); g_windows.clear(); g_rounds.clear(); g_fits.clear(); g_uiRun = false;   // a new Lua state: the old frames are gone
   oLoadScripts();
@@ -1745,7 +1801,7 @@ void __fastcall hkLoadScripts() {
   pRegister("OwOTailVersion", reinterpret_cast<uintptr_t>(&luaVersion));
   pRegister("OwOTailGuild", reinterpret_cast<uintptr_t>(&luaGuild)); pRegister("OwOTailPack", reinterpret_cast<uintptr_t>(&luaPack)); pRegister("OwOTailUnpack", reinterpret_cast<uintptr_t>(&luaUnpack));
   pRegister("OwOTailNear", reinterpret_cast<uintptr_t>(&luaNear)); pRegister("OwOTailIgnore", reinterpret_cast<uintptr_t>(&luaIgnore));
-  pRegister("OwOTailForm", reinterpret_cast<uintptr_t>(&luaForm)); pRegister("OwOTailOver", reinterpret_cast<uintptr_t>(&luaOver)); pRegister("OwOTailWorgen", reinterpret_cast<uintptr_t>(&luaWorgen)); pRegister("OwOTailWild", reinterpret_cast<uintptr_t>(&luaWild));
+  pRegister("OwOTailForm", reinterpret_cast<uintptr_t>(&luaForm)); pRegister("OwOTailOver", reinterpret_cast<uintptr_t>(&luaOver)); pRegister("OwOTailWorgen", reinterpret_cast<uintptr_t>(&luaWorgen)); pRegister("OwOTailWild", reinterpret_cast<uintptr_t>(&luaWild)); pRegister("OwOTailSkin", reinterpret_cast<uintptr_t>(&luaSkin));
   pRegister("OwOTailWag", reinterpret_cast<uintptr_t>(&luaWag));
 #ifdef OWO_DEV
   pRegister("OwOTailPreview", reinterpret_cast<uintptr_t>(&luaPreview));

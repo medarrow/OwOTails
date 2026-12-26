@@ -7,6 +7,11 @@ local PAGE = "https://github.com/medarrow/OwOTails/releases"
 
 -- newest first; the first one is this version
 T.news = {
+  {"0.8.0", {"Furs of your own! The new Skin tab colours the Cataclysm worgen: fur, belly, markings, paws, mane, and patterns such as fox, tiger, snow leopard, husky, Hellhound or sparkle dog. Underwear too, with stripes, hearts or paw prints. Others with this version see it too. Options, General, Show custom skins: all, only the lore-friendly ones, or none.",
+    "A Face tab for the Cataclysm worgen: its face, mane, ears and beard, and eyes of your own: iris, pupil and white in any colour, round, slit or wide pupils, and a glow. The Worgen tab is called Race now.",
+    "A better window for picking colours, Color Picker Plus: wheel, square, sliders, colour codes, favourites and the colours you used last.",
+    "Running Wild can start by itself whenever you move clearly faster than a normal run (above 110%), with Sprint, a potion and so on: Race tab, Running Wild: When I'm fast. Or type /worgen runwild fast."}},
+  {"0.7.1", {"Fixed: on a flight path, worgen with Running Wild sit on the gryphon or wyvern again."}},
   {"0.7.0", {"Ears, tails and collars show in other addons' windows too, such as portraits and dressing rooms. Options, General: In other addons' windows.",
     "Ears and collars on the small round portraits, or live round 3D portraits if you have ClassicAPI. Options, General: Round portraits.",
     "Running Wild! As a worgen, run on all fours instead of sitting on your mount: a tick box on the Worgen tab. Without a mount too: /worgen runwild force. For the Cataclysm worgen, install it once more with OwO Craft or OwOTails-Worgen.exe.",
@@ -248,7 +253,7 @@ function T.GetCata()
     say("GameFontNormal", "3.  Extract the zip into your Interface\\AddOns folder.", 0, 12)
     say("GameFontHighlight", "Interface is in your game folder, next to WoW.exe. Right-click the zip, choose Extract All and pick the AddOns folder. If Windows asks, replace the files.", 22, 4)
     say("GameFontHighlight", "It is right when you have Interface\\AddOns\\OwOTails\\worgen.", 22, 6)
-    say("GameFontNormal", "4.  Start the game and come back to the Worgen tab.", 0, 12)
+    say("GameFontNormal", "4.  Start the game and come back to the Race tab.", 0, 12)
     T.Button(w, "Close", 100, 24, "panel", function() w:Hide() end):SetPoint("BOTTOM", w, "BOTTOM", 0, 22)
     table.insert(UISpecialFrames, "OwOTailsGetCata")      -- Escape closes it
   end

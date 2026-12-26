@@ -4,7 +4,7 @@ local T = OwOTails
 
 -- ------------------------------------------------------------------------------------------------ settings
 -- key = {default, lowest, highest}; the last two only for sliders
-T.view = {previews = {1}, portraits = {1, 0, 2}, who = {1, 1, 3}, words = {1}, worgen = {1}, show = {1}, others = {1}, move = {1}, inraid = {1}, hd = {0}, wag = {1}, autos = {1}, bell = {1}, bells = {1}, bellvol = {100, 0, 200}, bellsvol = {100, 0, 200}, voicevol = {100, 0, 200}, bellsrange = {20, 5, 60}, voicerange = {100, 25, 200}, falloff = {2, 0, 3}, news = {1}, voices = {1}, paw = {1, 0, 2}, pawicon = {1, 1, 3}, most = {15, 1, 40}, range = {40, 10, 100}, moverange = {40, 10, 60}, minimap = {1}, sheet = {1}, angle = {232, 0, 360}}
+T.view = {skins = {0, 0, 2}, previews = {1}, portraits = {1, 0, 2}, who = {1, 1, 3}, words = {1}, worgen = {1}, show = {1}, others = {1}, move = {1}, inraid = {1}, hd = {0}, wag = {1}, autos = {1}, bell = {1}, bells = {1}, bellvol = {100, 0, 200}, bellsvol = {100, 0, 200}, voicevol = {100, 0, 200}, bellsrange = {20, 5, 60}, voicerange = {100, 25, 200}, falloff = {2, 0, 3}, news = {1}, voices = {1}, paw = {1, 0, 2}, pawicon = {1, 1, 3}, most = {15, 1, 40}, range = {40, 10, 100}, moverange = {40, 10, 60}, minimap = {1}, sheet = {1}, angle = {232, 0, 360}}
 function T.Get(key)
   local d, v = T.view[key], tonumber(OwOTailLoad("view." .. key) or "")
   if not v then return d[1] end
@@ -18,7 +18,7 @@ end
 function T.Apply()
   local others = T.Get("others")
   if T.Get("inraid") == 0 and GetNumRaidMembers() > 0 then others = 0 end
-  OwOTailView(T.Get("show"), others, T.Get("most"), T.Get("range"), T.Get("moverange"), T.Get("hd"), T.Get("wag"), T.Get("autos"), T.Get("bell"), T.Get("bells"), T.Get("voices"), T.Get("worgen"), T.Get("previews"), T.Get("portraits"))
+  OwOTailView(T.Get("show"), others, T.Get("most"), T.Get("range"), T.Get("moverange"), T.Get("hd"), T.Get("wag"), T.Get("autos"), T.Get("bell"), T.Get("bells"), T.Get("voices"), T.Get("worgen"), T.Get("previews"), T.Get("portraits"), 2 - T.Get("skins"))
   if T.portraits then T.portraits.All() end
   OwOTailLoudness(T.Get("bellvol"), T.Get("bellsvol"), T.Get("voicevol"), T.Get("bellsrange"), T.Get("voicerange"), T.Get("falloff"))
   OwOTailPhysics(T.Get("move"))
@@ -157,7 +157,8 @@ if GameOptions then
   add("checkbutton", "previews", "In other addons' windows", "Characters in the windows of other addons wear their ears, tail and collar too, such as in portraits and dressing rooms. Off leaves them to the character, dressing and inspect windows of the game.", "show")
   add("dropdown", "portraits", "Round portraits", "The small round pictures on the player, target and party frames. Round 3D makes those live characters, and needs ClassicAPI: without it they stay pictures with ears.", nil, nil, {"Without ears", "With ears", "Round 3D"})
   add("checkbutton", "autos", "Automatic tails", "Everybody in the OwO guild has a tail, also those who don't have OwO Tails, and so does anybody with OwO Tails who hasn't chosen one. Off shows only the tails people chose themselves.", "others")
-  add("checkbutton", "worgen", "Show worgen", "Players who turned into a worgen look like one to you. Off shows them as themselves. Your own form is on the Worgen tab, or type /worgen.", "others")
+  add("checkbutton", "worgen", "Show worgen", "Players who turned into a worgen look like one to you. Off shows them as themselves. Your own form is on the Race tab, or type /worgen.", "others")
+  add("dropdown", "skins", "Show custom skins", "Furs in colours and patterns that players chose themselves. Lore-friendly shows those that could be from the game or from nature: no neon, no sparkle dogs. Your own you still see. Off: everybody has one of the usual furs for you, you too.", nil, nil, {"All", "Lore-friendly", "Off"})
   add("checkbutton", "wag", "Tails wag", "Tails wag now and then, and react to emotes. Off keeps everybody's tail calm for you.", "show")
   add("dropdown", "paw", "Paw over OwO Tails users", "Shows a paw when your mouse is over somebody who has OwO Tails too: as the cursor, or on their tooltip. The cursors for attacking, casting and looting stay as they are.", nil, nil, {"Off", "Cursor", "Tooltip"})
   add("dropdown", "pawicon", "Paw", "Which paw that is.", nil, nil, {"Furry paw", "Paw print", "Gold paw"})

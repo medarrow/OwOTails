@@ -13,7 +13,8 @@ typedef void(__fastcall* PlayFn)(uintptr_t model, void*, int bone, int id, int v
 worgen::UnitFn oMount = nullptr; PlayFn oPlay = nullptr; MeasureFn oMeasure = nullptr;
 const auto pRemount = reinterpret_cast<void(__thiscall*)(uintptr_t unit, int fresh)>(0x5FFA50); const auto pPlaying = reinterpret_cast<int(__thiscall*)(uintptr_t model, int bone)>(0x712090); const auto pSpeed = reinterpret_cast<float(__thiscall*)(uintptr_t movement, int)>(0x7C4C90);
 
-std::set<std::string> who, always;                      // by player name: who wants it; and who does it without a mount too
+std::set<std::string> who, always, hasty;               // by player name: who wants it; who does it without a mount too; and who when clearly faster than an ordinary run
+std::map<uint64_t, DWORD> dashed;                       // when each of those was last that fast
 bool able[2] = {};                                      // does the Cataclysm worgen have the movements: files made before 0.7.0 don't
 struct Body { uintptr_t header; DWORD at; }; std::map<uintptr_t, Body> bodies;      // the models that gallop now
 std::set<uint64_t> without;                             // whose mount wasn't made
@@ -33,10 +34,19 @@ void look() {
 }
 bool newer(uintptr_t unit) { return cata::looks.count(rd<uintptr_t>(unit + worgen::UnitRow)) != 0; }
 int sexOf(uintptr_t f) { return rd<uint32_t>(f + 0x90) >> 16 & 255 ? 1 : 0; }
+bool flying(uintptr_t f) { return (rd<uint32_t>(f + 0xB8) & 0x100000) != 0; }      // on a flight path, which counts as a mount too: there they sit on it
+// Faster than 110% right now, whatever it comes from (less is spurs, boots or a night elf, which are always there): the client knows how fast everybody in sight moves, also in instances. Not in the water, where they swim.
+// A moment longer than that, so that a change of direction doesn't make them stand up.
+constexpr float kFast = 7 * 1.1f + .01f;      // yards per second; 7 is an ordinary run
+bool fast(uintptr_t unit, uint64_t g) {
+  const uintptr_t m = unit + 0x9A8; const uint32_t how = rd<uint32_t>(m + 0x40); const DWORD t = GetTickCount();
+  if ((how & 0xF) && !(how & 0x200000) && pSpeed(m, 0) > kFast) { if (dashed.size() > 400) dashed.clear(); dashed[g] = t; return true; }
+  auto d = dashed.find(g); return d != dashed.end() && !(how & 0x200000) && t - d->second < 300;
+}
 bool wanted(uintptr_t unit) {
   if (who.empty() || !worgen::isRow(rd<uintptr_t>(unit + worgen::UnitRow))) return false;
-  uintptr_t f = rd<uintptr_t>(unit + UnitFields); if (!valid(f) || !(rd<uint32_t>(f + 8) & 0x10)) return false;
-  const char* name = pPlayerName(unit, 0); return name && who.count(name) && (rd<int>(f + FMount) > 0 || always.count(name)) && (!newer(unit) || able[sexOf(f)]);
+  uintptr_t f = rd<uintptr_t>(unit + UnitFields); if (!valid(f) || !(rd<uint32_t>(f + 8) & 0x10) || flying(f)) return false;
+  const char* name = pPlayerName(unit, 0); return name && who.count(name) && (rd<int>(f + FMount) > 0 || always.count(name) || (hasty.count(name) && fast(unit, rd<uint64_t>(f)))) && (!newer(unit) || able[sexOf(f)]);
 }
 void __fastcall hkMount(uintptr_t unit, void*) {
   if (!rd<uintptr_t>(unit + UnitMount) && wanted(unit)) { if (without.size() > 400) without.clear(); without.insert(rd<uint64_t>(rd<uintptr_t>(unit + UnitFields))); return; }

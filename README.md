@@ -19,13 +19,16 @@ one, and everybody who has the mod sees them.
 - **Druid forms:** druids and shamans can keep their own tail in cat, bear, travel form, as a ghost wolf and so on, in place of the form's (Habits tab).
 - **Collars:** plain, with studs or with spikes, with a round bell or a cowbell and a name plate or a tag. Bell and tag swing as you
   move, the bell jingles, and you can write your own text on the plate, in eight fonts and finishes. They fit the neck of every race.
-- **Worgen:** `/worgen` or the Worgen tab turns you into one, with a matching tail, and by itself in combat if you like. Guild
+- **Worgen:** `/worgen` or the Race tab turns you into one, with a matching tail, and by itself in combat if you like. Guild
   members with the mod see it too. There are four plain furs from 2004 and five from Northrend in armour of their own, with models
   that Turtle WoW already has, and the **Cataclysm** worgen, which wears your own gear and has furs, faces, manes, ears and beards to
   choose from. It needs one [extra step](#the-cataclysm-worgen). It is only a look.
   Druids and shamans can choose to stay a worgen when they shapeshift.
-  With **Running Wild** you run on all fours instead of sitting on your mount: a tick box on the Worgen tab, or `/worgen runwild`.
-  `/worgen runwild force` does it without a mount too. If you installed the Cataclysm worgen before 0.7.0, install it once more for this.
+  With **Running Wild** you run on all fours instead of sitting on your mount: choose it on the Race tab, or type `/worgen runwild`.
+  It can also start whenever you move clearly faster than a normal run, as with Sprint (`/worgen runwild fast`), and `/worgen runwild force` does it all the time. If you installed the Cataclysm worgen before 0.7.0, install it once more for this.
+- **Furs and eyes of your own** for the Cataclysm worgen. The Skin tab has patterns such as fox, tiger, snow leopard, husky or
+  Hellhound in colours you mix yourself, and underwear with patterns; the Face tab has the eyes: iris, pupil, white and a glow.
+  Others with this version see them, and can choose to see all of them, only the lore-friendly ones, or none.
 - **Four screens** to pick from: 2004 character creation, modern, barbershop and a small window.
   The backdrop of the full screens can fade to show the game world.
   Drag to turn your character, right-drag (or Shift and drag) to move it, and use the wheel to zoom.
@@ -61,7 +64,7 @@ mod, delete its line in `dlls.txt`, `OwOTails.dll`, `OwOTails.ini` and `Interfac
 
 ### The Cataclysm worgen
 
-In [OwO Craft](https://medarrow.github.io/OwOCraft/), tick **Cataclysm worgen** on the Client page. Or, in the game, the grey **Cataclysm** button on the Worgen tab explains
+In [OwO Craft](https://medarrow.github.io/OwOCraft/), tick **Cataclysm worgen** on the Client page. Or, in the game, the grey **Worgen** button on the Race tab explains
 a short way to get it, with a link to copy. The steps for the small program in the zip are below.
 
 Its models, furs, helmets and voices are Blizzard's, so they are not part of OwO Tails. These programs fetch them

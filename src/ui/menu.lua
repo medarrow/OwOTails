@@ -21,15 +21,28 @@ T.poses = {{"Stand", 0, 0}, {"Walk", 4, 2.5}, {"Run", 5, 7}, {"Sneak", 119, 1.5}
   {"Wag tail", mood = "wag"}, {"Puff up", mood = "puff"}, {"Droop", mood = "droop"}}
 T.beasts = {"Its own tail", "My tail"}      -- in a druid form
 T.pose, T.tab = 1, 1
-T.tabs = {"Tail", "Ears", "Collar", "Habits", "Worgen"}
+T.tabs = {"Tail", "Ears", "Collar", "Habits", "Race", "Face", "Skin"}      -- Race: the bodies you can turn into; Face and Skin: of the Cataclysm worgen for now
 T.wolfs = {"Yourself", "Worgen"}
--- The buttons on the Worgen tab, each with its furs: numbers of T.coats, from 0. A later kind of model is one more line here.
-T.eras = {{"2004", {5, 6, 7, 8, 0, 1, 2, 3, 4}, "The worgen from 2004, plain, and the ones from Northrend in armour of their own."},
-  {"Cataclysm", {9}, "Wears your own gear, with furs, faces, manes and ears to choose from. If this button is grey, click it to see how to get it."}}
+-- The buttons on the Race tab, each with its furs: numbers of T.coats, from 0. A later kind of model is one more line here.
+T.eras = {{"Worgen 2004", {5, 6, 7, 8, 0, 1, 2, 3, 4}, "The worgen from 2004, plain, and the ones from Northrend in armour of their own."},
+  {"Worgen", {9}, "The Cataclysm worgen. Wears your own gear, with furs, faces, manes and ears to choose from. If this button is grey, click it to see how to get it."}}
 T.coats = {"Black (Northrend)", "Brown (Northrend)", "Grey (Northrend)", "Red (Northrend)", "White (Northrend)", "Brown (2004)", "Black (2004)", "White (2004)", "Grey (2004)", "Cataclysm"}      -- as in worgen.h; the last one only with its files
 T.furnames = {{"Grey", "Brown", "Black", "White", "Dark brown", "Ghostly grey", "Ghostly violet", "Ghostly blue"},
   {"Grey", "Light grey", "Cream", "Brown", "Dark brown", "Auburn", "Red", "Blue-black", "Black", "Ghostly white", "Ghostly moss", "Ghostly black"}}
 T.picks = {"wfur", "wface", "wmane", "wear", "wbeard"}      -- of the Cataclysm worgen; 0: like the character's own
+-- Furs in colours of your own (skins.h), for the Cataclysm worgen: name, category, the colours it uses (f fur, b belly, m markings, p paws, h mane, a accents), and what they
+-- start with, in that order. The place in the list is the pattern's number, so new ones only go at the end.
+T.skinkinds = {"Standard", "Lore-friendly", "Animal", "Fantasy"}
+T.skinall = {{"One colour", 1, "fh", "6A4A32E8D8BC2C2B302A1C183A2418F4F4F2"}, {"Pale belly", 1, "fbh", "8A6A48E8D8BC2C2B302A1C184A3424F4F4F2"}, {"Dark back", 2, "fbmh", "9A948CE4E0D82C2B302A1C182C2B30F4F4F2"},
+  {"War paint", 2, "fmh", "5A5048E8D8BCB02A202A1C182A221EF4F4F2"}, {"Hellhound", 2, "fmpha", "F2F3F8FFFFFF66666F24232BC6D0E22A2930"}, {"Fox", 3, "fbph", "D9662AF6EAD62C2B302A1C18B04A1EF4F4F2"},
+  {"Tiger", 3, "fbmh", "E58A2CF7ECD8231A162A1C183A241AF4F4F2"}, {"Snow leopard", 3, "fbmh", "CFD2D8F7F7F534353C2A1C18E6E8ECF4F4F2"}, {"Husky", 3, "fbmh", "F1F1EEFFFFFF4A50602A1C184A5060F4F4F2"},
+  {"Calico", 3, "fmph", "F3EEE6FFFFFFD57A342E2422D57A34F4F4F2"}, {"Sparkle dog", 4, "fbmpha", "2F8FFFD8F6FFFF3FAE7A35FFFF5CC0FFF06A"}}
+T.bottoms = {"Leather", "Plain", "Striped", "Dotted", "Checked", "Hearts", "Paw prints", "Edged"} T.tops = T.bottoms      -- cloths of skins.h
+T.pupils = {"Usual", "Round pupils", "Slit pupils", "Wide pupils", "One colour"} T.glows = {"None", "Faint", "Soft", "Bright"}      -- skins.h
+T.eyehues = {15245360, 1052692, 15789284, 16720932}      -- what iris, pupil, white and glow start with
+T.gifts = {[4] = {1, 2, 14688288, 1048576, 15261904, 16721944}}      -- eyes that come with a pattern: the Hellhound's are red
+T.parts, T.part = {{"Fur", "Patterns and colours of the fur and the mane. The preview takes the armour off, so that you see them."}, {"Underwear", "Bottoms, and a top for the ladies."}}, 1
+T.wilds = {"Off", "On my mount", "When I'm fast"}
 T.wolftails = {"Worgen tail", "My usual tail", "None"}
 T.shifts = {"No change", "Turn worgen"}
 T.collars = {"None", "Plain", "Studs", "Spikes"}
@@ -116,13 +129,34 @@ T.options = {
   {"choice", "wolftail", "Tail", "A worgen tail in the colour of the fur, the one from the Tail tab, or none. It is always there, also if your usual tail only shows in combat.", tab = 5},
   {"choice", "shift", "In combat", "Turn into a worgen when a fight starts, and back to the form above when it is over. The guild sees that too.", tab = 5},
   {"tick", "over", "Stay a worgen when shapeshifted", "Your bear, cat, travel form, ghost wolf and so on look like your worgen too. The guild sees that as well, so nobody can tell your forms apart by their looks.", tab = 5, shifter = 1},
-  {"tick", "wild", "Running Wild", "Run on all fours instead of sitting on your mount, just as fast. It is still your mount: only its looks are gone while you are a worgen. The guild sees it too, if they have this version of OwO Tails.", tab = 5},
+  {"choice", "wild", "Running Wild", "Run on all fours instead of sitting on your mount, just as fast. Or also whenever you move clearly faster than a normal run (above 110%), such as with Sprint or a potion. On a flight path you see your mount. The guild sees it too, if they have this version of OwO Tails.", tab = 5},
   {"choice", "coat", "Fur", "The ones from 2004 are plain, the Northrend ones come in armour of their own.", tab = 5, old = 1},
-  {"choice", "wfur", "Fur", "Like me: goes by your own skin colour. The ghostly ones are the death knights'.", tab = 5, cata = 1, same = 1},      -- same: in the line of the one before, only one of them shows
-  {"choice", "wface", "Face", "Like me: goes by your own face. Which faces there are depends on the fur.", tab = 5, cata = 1},
-  {"choice", "wmane", "Mane", "Like me: goes by your own hair style.", tab = 5, cata = 1},
-  {"choice", "wear", "Ears", "Like me: goes by your own hair colour, or earrings and the like.", tab = 5, cata = 1},
-  {"choice", "wbeard", "Beard", "Like me: goes by your own beard.", tab = 5, cata = 2},
+  {"choice", "wface", "Face", "Like me: goes by your own face. Which faces there are depends on the fur.", tab = 6, cata = 1},
+  {"choice", "wmane", "Mane", "Like me: goes by your own hair style.", tab = 6, cata = 1},
+  {"choice", "wear", "Ears", "Like me: goes by your own hair colour, or earrings and the like.", tab = 6, cata = 1},
+  {"choice", "wbeard", "Beard", "Like me: goes by your own beard.", tab = 6, cata = 2},
+  {"choice", "pupil", "Eyes", "Eyes in colours of your own, and the shape of the pupils. One colour: no pupils at all, like the worgen's glowing ones.", tab = 6},
+  {"skincolor", 11, "Iris", "The coloured ring, or the whole eye if it has one colour.", tab = 6, eyes = 1},
+  {"skincolor", 12, "Pupil", "The middle of the eye.", tab = 6, eyes = 2},
+  {"skincolor", 13, "White", "The white of the eye, in any colour you like.", tab = 6, eyes = 2},
+  {"choice", "glow", "Eye glow", "Light around the eyes that shows in the dark too. Goes with every kind of eyes. Others with this version see it.", tab = 6},
+  {"skincolor", 14, "Glow colour", "The light around the eyes.", tab = 6, eyes = 3},
+  {"parts", "part", "Part", "", tab = 7},
+  {"choice", "skinkind", "Category", "Which patterns are listed below. Others can choose to see only the lore-friendly furs, in natural colours: Options, General, Show custom skins.", tab = 7},
+  {"choice", "skin", "Pattern", "A fur in colours of your own, for the Cataclysm worgen. My own fur: one of those the worgen comes with. Each pattern starts with colours that suit it.", tab = 7},
+  {"choice", "wfur", "Colour", "The furs the worgen comes with. Like me: goes by your own skin colour. The ghostly ones are the death knights'.", tab = 7, cata = 1, usual = 1},
+  {"skincolor", 1, "Fur", "Most of the fur. Click the colour to mix your own.", tab = 7, part = "f", same = 1},      -- same: in the line of the one before, only one of them shows
+  {"skincolor", 5, "Mane", "The mane and the beard.", tab = 7, part = "h"},
+  {"skincolor", 2, "Belly", "The belly, the chest and around the mouth.", tab = 7, part = "b"},
+  {"skincolor", 3, "Markings", "Stripes, spots, patches or paint, depending on the pattern.", tab = 7, part = "m"},
+  {"skincolor", 4, "Paws", "Hands and feet, or the second kind of patches.", tab = 7, part = "p"},
+  {"skincolor", 6, "Accents", "The stars of the sparkle dog, or the ears of the Hellhound.", tab = 7, part = "a"},
+  {"choice", "bottom", "Bottoms", "What your worgen wears under the trousers: the leather it has by itself, or cloth in your colours. Others with this version see it too.", tab = 7, under = 0, line = 2},
+  {"skincolor", 7, "Colour", "The cloth.", tab = 7, under = 1, of = "bottom"},
+  {"skincolor", 8, "Second colour", "The pattern on it.", tab = 7, under = 2, of = "bottom"},
+  {"choice", "top", "Top", "What she wears under the shirt: the leather it has by itself, or cloth in your colours. Others with this version see it too.", tab = 7, under = 0, lady = 1},
+  {"skincolor", 9, "Top colour", "The cloth.", tab = 7, under = 1, of = "top"},
+  {"skincolor", 10, "Second colour", "The pattern on it.", tab = 7, under = 2, of = "top"},
 }
 
 -- ------------------------------------------------------------------------------------------------ the look
@@ -284,7 +318,82 @@ function T.SetEra(i)
   if o.shift == 1 and o.wolf == 0 then T.peek = true else o.wolf = 1 end
   T.SetPose(T.pose)
 end
-function T.Offered(opt) if opt.shifter and not T.shifter then return false end if opt.old then return T.form.coat ~= T.cata end return not opt.cata or T.cata and T.form.coat == T.cata and (opt.cata == 1 or T.hasbeard) end
+function T.Offered(opt)
+  if opt.eyes then local o = T.form if opt.eyes == 3 then return o.glow > 0 end return o.pupil > 0 and (opt.eyes == 1 or o.pupil < 4) end
+  if opt.usual and T.form.pattern then return false end
+  if opt.tab == 7 and opt[1] ~= "parts" then
+    if (opt.under and 2 or 1) ~= T.part then return false end
+    if (opt.lady or opt.of == "top") and T.hasbeard then return false end
+    if opt.of then return T.form[opt.of] >= opt.under end
+  end
+  if opt.part then local s = T.SkinOf() return s and string.find(s[3], opt.part) and true or false end if opt.shifter and not T.shifter then return false end if opt.old then return T.form.coat ~= T.cata end return not opt.cata or T.cata and T.form.coat == T.cata and (opt.cata == 1 or T.hasbeard) end
+-- Your own fur: T.form.pattern is its number, nil for none; T.form.hues its colours. skinkind and skin are places in the lists shown.
+function T.SkinOf() return T.form.pattern and T.skinall[T.form.pattern + 1] end
+function T.SkinList()
+  T.skins, T.skinids = {"My own fur"}, {}
+  for i, s in ipairs(T.skinall) do if s[2] == T.form.skinkind + 1 then table.insert(T.skins, s[1]) table.insert(T.skinids, i - 1) end end
+  T.form.skin = 0 for i, n in ipairs(T.skinids) do if n == T.form.pattern then T.form.skin = i end end
+end
+function T.SetSkin(n)      -- a pattern, in the colours it starts with
+  local o, had = T.form, T.gifts[T.form.pattern or -1]
+  if had and o.pupil == had[1] and o.glow == had[2] and o.hues[11] == had[3] and o.hues[14] == had[6] then o.pupil, o.glow = 0, 0 for i = 1, 4 do o.hues[10 + i] = T.eyehues[i] end end      -- its eyes go with it, unless they were changed
+  o.pattern = n
+  local s, gift = T.SkinOf(), T.gifts[n or -1]
+  if gift and o.pupil == 0 and o.glow == 0 then o.pupil, o.glow = gift[1], gift[2] for i = 1, 4 do o.hues[10 + i] = gift[2 + i] end end
+  if s then T.form.skinkind = s[2] - 1 for i = 1, 6 do T.form.hues[i] = tonumber(string.sub(s[4], i * 6 - 5, i * 6), 16) end end
+  T.SkinList()
+end
+T.letters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_"
+function T.Letter(n) return string.sub(T.letters, n + 1, n + 1) end
+function T.SkinCode()      -- as skins.h reads it; "" for none
+  local o = T.form
+  local eyes = o.pupil > 0 or o.glow > 0
+  if not o.pattern and o.bottom == 0 and o.top == 0 and not eyes then return "" end
+  local s, before = o.pattern and T.Letter(o.pattern) or "-", {[7] = o.bottom, [9] = o.top, [11] = o.pupil, [14] = o.glow}
+  for i = 1, eyes and 14 or 10 do local c = o.hues[i] if before[i] then s = s .. T.Letter(before[i]) end s = s .. T.Letter(math.floor(c / 262144)) .. T.Letter(math.floor(math.mod(c, 65536) / 1024)) .. T.Letter(math.floor(math.mod(c, 256) / 4)) end
+  return s
+end
+function T.LoadSkin()
+  local s, o = OwOTailLoad(T.Key() .. ".skin") or "", T.form
+  local function at(i) local a = string.find(T.letters, string.sub(s, i, i), 1, true) return a and a - 1 or 0 end
+  o.pattern, o.hues, o.skinkind, o.bottom, o.top = nil, {0, 0, 0, 0, 0, 0, 12073550, 16053490, 12073550, 16053490}, 2, 0, 0 o.pupil, o.glow = 0, 0 for i = 1, 4 do o.hues[10 + i] = T.eyehues[i] end
+  local function colour(i, from) local c = 0 for k = 0, 2 do local v = at(from + k) c = c * 256 + v * 4 + math.floor(v / 16) end o.hues[i] = c end
+  if string.len(s) >= 19 and T.skinall[at(1) + 1] then
+    o.pattern = at(1) o.skinkind = T.skinall[o.pattern + 1][2] - 1
+    for i = 1, 6 do colour(i, i * 3 - 1) end
+  end
+  if string.len(s) >= 33 then
+    o.bottom, o.top = math.mod(at(20), table.getn(T.bottoms)), math.mod(at(27), table.getn(T.tops))
+    if o.bottom > 0 then colour(7, 21) colour(8, 24) end if o.top > 0 then colour(9, 28) colour(10, 31) end
+  end
+  if string.len(s) >= 47 then
+    o.pupil, o.glow = math.mod(at(34), table.getn(T.pupils)), math.mod(at(44), table.getn(T.glows))
+    if o.pupil > 0 then for i = 11, 13 do colour(i, 35 + (i - 11) * 3) end end if o.glow > 0 then colour(14, 45) end
+  end
+  T.SkinList()
+end
+function T.SaveSkin()      -- "0": they had one, so the others have to hear that it is gone
+  local c, was = T.SkinCode(), OwOTailLoad(T.Key() .. ".skin") or ""
+  if c == "" and was ~= "" then c = "0" end
+  if c ~= was then OwOTailSave(T.Key() .. ".skin", c) if T.sync then T.sync.ShareForm() end end
+end
+function T.SkinChanged()      -- making its pictures takes a moment: when the colour has settled, and then the character is copied again once it wears them
+  local o = T.form
+  o.coat = T.cata or o.coat
+  if o.shift == 1 and o.wolf == 0 then T.peek = true else o.wolf = 1 end
+  T.skinat, T.skinend = GetTime() + .2, GetTime() + 6
+  T.Refresh()
+end
+function T.TickSkin()
+  local now = GetTime()
+  if now < T.skinat then return end
+  T.WearForm(true)
+  local has, seen = OwOTailSkin(UnitName("player"))
+  if has and not seen and now < T.skinend then T.skinat = now + .1 return end
+  T.skinat = nil
+  T.SetPose(T.pose)
+end
+function T.SavedWild() local w = OwOTailLoad(T.Key() .. ".wild") return w == "1" and 1 or w == "2" and 2 or 0 end      -- 1 on the mount, 2 also when fast
 function T.LoadForm()
   local _, _, wolf, coat, tail, shift, pick = string.find(OwOTailLoad(T.Key() .. ".worgen") or "", "^([01]):(%d):([012]):([01]):?([%d%.]*)$")
   local _, _, a, b, c, d, e = string.find(pick or "", "^(%d+)%.(%d+)%.(%d+)%.(%d+)%.(%d+)$")
@@ -292,7 +401,8 @@ function T.LoadForm()
   T.form = {wolf = tonumber(wolf or 0), coat = tonumber(coat or T.cata or 0), wolftail = tonumber(tail or 0), shift = tonumber(shift or 0),
     wfur = tonumber(a or 0), wface = tonumber(b or 0), wmane = tonumber(c or 0), wear = tonumber(d or 0), wbeard = tonumber(e or 0)}
   T.form.over = OwOTailLoad(T.Key() .. ".over") == "1" and 1 or 0
-  T.form.wild = OwOTailLoad(T.Key() .. ".wild") == "1" and 1 or 0
+  T.form.wild = T.SavedWild()
+  T.LoadSkin()
   if not T.HasCoat(T.form.coat) then T.form.coat = 0 end
   T.PickLists()
 end
@@ -306,7 +416,7 @@ function T.SetOver(on)
   OwOTailSave(T.Key() .. ".over", T.form.over)
   T.WearForm() if T.sync then T.sync.ShareForm() end
 end
-StaticPopupDialogs["OWOTAILS_OVER"] = {text = "Do you want to stay a worgen when you shapeshift?\n\nIt only changes how you look, for you and your guild. You can change this on the Worgen tab of /tails.", button1 = "Yes", button2 = "No", timeout = 0, whileDead = 1, hideOnEscape = 1,
+StaticPopupDialogs["OWOTAILS_OVER"] = {text = "Do you want to stay a worgen when you shapeshift?\n\nIt only changes how you look, for you and your guild. You can change this on the Race tab of /tails.", button1 = "Yes", button2 = "No", timeout = 0, whileDead = 1, hideOnEscape = 1,
   OnAccept = function() T.SetOver(true) end, OnCancel = function() T.SetOver(false) end}
 T.asker = CreateFrame("Frame")
 T.asker:SetScript("OnEvent", function() this:UnregisterEvent("PLAYER_REGEN_ENABLED") T.AskOver() end)
@@ -315,28 +425,34 @@ function T.AskOver()
   if UnitAffectingCombat("player") then return T.asker:RegisterEvent("PLAYER_REGEN_ENABLED") end
   StaticPopup_Show("OWOTAILS_OVER")
 end
--- Running Wild: 1 instead of a mount, 2 without one too ("/worgen runwild force"), which lasts until it is typed again or you log out.
-function T.Wild() return T.force and 2 or T.form.wild or 0 end
+-- Running Wild, as the DLL and the others hear it: 1 instead of a mount, 2 without one too ("/worgen runwild force"), which lasts until it is typed
+-- again or you log out, 3 also when faster than a normal run.
+function T.Wild() return T.force and 2 or T.form.wild == 2 and 3 or T.form.wild or 0 end
 function T.OldWorgen()
   local _, able = OwOTailWild(UnitName("player"))
   if T.Wild() > 0 and able == 0 and T.form.coat == T.cata then DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: for Running Wild the Cataclysm worgen has to be installed once more, with OwO Craft or OwOTails-Worgen.exe. Until then you see your mount.", .82, .55, .9) return true end
 end
-function T.RunWild(force)
-  if force then T.force = not T.force else T.form.wild, T.force = T.Wild() == 0 and 1 or 0, nil end
+function T.RunWild(how)
+  if how == "force" then T.force = not T.force
+  elseif how == "fast" then T.form.wild, T.force = T.Wild() == 3 and 0 or 2, nil
+  else T.form.wild, T.force = T.Wild() == 0 and 1 or 0, nil end
   OwOTailSave(T.Key() .. ".wild", T.form.wild)      -- also when it is the same: so the others hear at the next login that the forced one is over
   T.WearForm() if T.sync then T.sync.ShareForm() end
   if T.OldWorgen() then return end
   DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: " .. (T.force and "running wild all the time, also without a mount. /worgen runwild force again stops it."
+    or T.form.wild == 2 and "Running Wild is on: as a worgen you run on all fours on your mount, and whenever you are clearly faster than a normal run (above 110%)."
     or T.form.wild == 1 and "Running Wild is on: as a worgen you run on all fours instead of sitting on your mount." or "Running Wild is off.")
     .. (T.force and T.form.wolf == 0 and " You see it while you are a worgen: /worgen." or ""), .82, .55, .9)
 end
--- On the Worgen tab the character is one right away; on the others you see what you are changing, as yourself.
-function T.IsWolf() return T.tab == 5 and (T.form.wolf == 1 or T.peek) end      -- peek: a look at the one you only are in combat
+-- On the Race tab the character is one right away; on the others you see what you are changing, as yourself.
+function T.IsWolf() return T.tab >= 6 or T.tab == 5 and (T.form.wolf == 1 or T.peek) end      -- peek: a look at the one you only are in combat
 function T.WearForm(quiet)
   local o, me = T.form, UnitName("player")
-  OwOTailOver(me, (T.shown and T.tab == 5 or o.over == 1) and 1 or 0)
+  local coat = T.shown and T.tab >= 6 and T.cata or o.coat
+  OwOTailSkin(me, T.SkinCode(), T.shown and 1 or 0)
+  OwOTailOver(me, (T.shown and T.tab >= 5 or o.over == 1) and 1 or 0)
   OwOTailWild(me, T.Wild())
-  if T.shown then OwOTailForm(me, o.coat + 1, o.wolftail, T.IsWolf() and 1 or 0, 0, 1, T.PickCode()) else OwOTailForm(me, o.coat + 1, o.wolftail, o.wolf, o.shift, quiet and 1 or 0, T.PickCode()) end
+  if T.shown then OwOTailForm(me, coat + 1, o.wolftail, T.IsWolf() and 1 or 0, 0, 1, T.PickCode()) else OwOTailForm(me, o.coat + 1, o.wolftail, o.wolf, o.shift, quiet and 1 or 0, T.PickCode()) end
 end
 function T.SaveForm()
   local o = T.form
@@ -348,10 +464,10 @@ SlashCmdList["OWOWORGEN"] = function(m)
   m = string.lower(m or "")
   if T.shown then T.Close() end
   local _, _, wild = string.find(m, "^runwild%s*(.-)%s*$") if not wild then _, _, wild = string.find(m, "^running wild%s*(.-)%s*$") end
-  if wild == "" or wild == "force" then return T.RunWild(wild == "force") end
+  if wild == "" or wild == "force" or wild == "fast" then return T.RunWild(wild) end
   local coat
   for i, n in ipairs(T.coats) do if (m == string.lower(n) or m .. " (northrend)" == string.lower(n)) and T.HasCoat(i - 1) then coat = i - 1 end end
-  if m ~= "" and not coat then return DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: /worgen turns you into a worgen and back. /worgen black, brown, grey, red or white picks the fur. /worgen runwild lets you run on all fours instead of mounting, /worgen runwild force without a mount too. More on the Worgen tab of /tails.", .82, .55, .9) end
+  if m ~= "" and not coat then return DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: /worgen turns you into a worgen and back. /worgen black, brown, grey, red or white picks the fur. /worgen runwild lets you run on all fours instead of mounting, /worgen runwild fast also when you are fast, such as with Sprint, /worgen runwild force always. More on the Worgen tab of /tails.", .82, .55, .9) end
   T.form.wolf, T.form.coat = (coat or T.form.wolf == 0) and 1 or 0, coat or T.form.coat
   T.SaveForm() T.WearForm() T.AskOver()
 end
@@ -389,6 +505,11 @@ function T.Refresh()
   if not f then return end
   local p = T.look.when ~= 2 and T.PresetOf(T.Encode(T.look))
   for i = 1, table.getn(f.rows) do local r = f.rows[i] r.Refresh() if (T.options[i].tab or 1) == T.tab and T.Offered(T.options[i]) then r:Show() else r:Hide() end end
+  if T.tab >= 5 and f.put then      -- lines that aren't offered leave no gap
+    local up, n = {}, 0
+    for i = 1, table.getn(f.rows) do if (T.options[i].tab or 1) == T.tab and T.Offered(T.options[i]) then table.insert(up, f.rows[i]) end end
+    n = table.getn(up) for i = 1, n do f.put(up[i], i * math.min(1, 12 / n)) end
+  end
   for i = 1, table.getn(T.tabs) do if i == T.tab then f.tabs[i]:LockHighlight() else f.tabs[i]:UnlockHighlight() end end
   T.Label(f.none, T.look.when == 2 and "Show tail" or "No tail")
   T.Label(f.poseButton, "Pose: " .. T.poses[T.pose][1])
@@ -423,6 +544,21 @@ function T.Use(code)   -- a species
 end
 function T.Step(opt, d)
   local kind, key, l = opt[1], opt[2], T.look
+  if (opt.tab or 1) >= 6 then
+    local o = T.form
+    if kind == "skincolor" then
+      local at, n = d > 0 and 0 or 1, table.getn(T.palette)
+      for i = 1, n do if T.palette[i] == o.hues[key] then at = i end end
+      o.hues[key] = T.palette[math.mod(at - 1 + d + n, n) + 1]
+    elseif kind == "parts" then return T.SetPart(3 - T.part)
+    elseif key ~= "skinkind" and key ~= "skin" then
+      local n = table.getn(T[key .. "s"])
+      o[key] = math.mod(o[key] + d + n, n)
+      if key == "wfur" then T.PickLists() end
+    elseif key == "skinkind" then o.skinkind = math.mod(o.skinkind + d + table.getn(T.skinkinds), table.getn(T.skinkinds)) T.SkinList() T.SetSkin(T.skinids[1])
+    else T.SetSkin(T.skinids[math.mod(o.skin + d + table.getn(T.skins), table.getn(T.skins))]) end
+    return T.SkinChanged()
+  end
   if opt.tab == 5 then
     if kind == "eras" then return T.SetEra(math.mod(T.Era() - 1 + d + table.getn(T.eras), table.getn(T.eras)) + 1) end
     local list, o = T[key .. "s"], T.form
@@ -432,6 +568,7 @@ function T.Step(opt, d)
       for i = 1, n do if list[i] == o.coat then o.coat = list[math.mod(i - 1 + d + n, n) + 1] break end end
     else o[key] = math.mod(o[key] + d + n, n) end
     if key == "wfur" then T.PickLists() end
+    if key == "wild" then return T.Changed() end
     if key == "wolf" then T.peek = nil elseif key == "shift" then T.peek = o.shift == 1 elseif o.shift == 1 then T.peek = true else o.wolf = 1 end
     return T.SetPose(T.pose)
   end
@@ -747,23 +884,35 @@ function T.Extras(p, w, h, kind)
   T.Tip(c, "Tail code", "Copy your tail as a short text, or paste one.")
   return m, c, s
 end
-function T.PickColor(key)
-  key = T.Hue(key)
-  local r, g, b = T.RGB(T.look.color[key])
+function T.PickColor(key, hues)      -- hues: of the skin, instead of the look's
+  local done = hues and T.SkinChanged or T.Changed
+  if not hues then key = T.Hue(key) end
+  local function list() return hues and T.form.hues or T.look.color end
+  local r, g, b = T.RGB(list()[key])
   local c = ColorPickerFrame
   c:Hide()
   c.func, c.cancelFunc, c.hasOpacity, c.opacityFunc = nil, nil, nil, nil
   c:SetColorRGB(r, g, b)
-  c.previousValues = {T.look.color[key]}
+  c.previousValues = {list()[key]}
   c.func = function()
     local x, y, z = ColorPickerFrame:GetColorRGB()
-    T.look.color[key] = math.floor(x * 255 + .5) * 65536 + math.floor(y * 255 + .5) * 256 + math.floor(z * 255 + .5)
-    T.Changed()
+    local v = math.floor(x * 255 + .5) * 65536 + math.floor(y * 255 + .5) * 256 + math.floor(z * 255 + .5)
+    if v == list()[key] then return end
+    list()[key] = v
+    done()
   end
-  c.cancelFunc = function(v) T.look.color[key] = v[1] T.Changed() end
+  c.cancelFunc = function(v) list()[key] = v[1] done() end
   T.Front(c)
+  local ours = not ColorPickerPlus and T.picker      -- colors.lua, or the addon it comes from; both show a window of their own instead, made on first use
+  if ours then ours:HookBlizzard() ours.wanted = true end
   c:Show()
-  if ColorPickerPlusFrame then T.Front(ColorPickerPlusFrame) end   -- the addon shows its own window instead, made on first use
+  if ours then ours.wanted = nil end
+  local w = ColorPickerPlusFrame or ours and ours.frame
+  if w then T.Front(w) end
+  if ours and w and T.shown then      -- where the character can still be seen
+    w:ClearAllPoints()
+    if T.shown == T.frames.window then w:SetPoint("TOPLEFT", T.shown.model, "TOPRIGHT", 12, 0) else w:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, 60) end
+  end
 end
 -- Lifts another window over the full-screen layouts until the menu closes.
 T.lifted = {}
@@ -775,18 +924,18 @@ end
 function T.Accept()
   OwOTailSave(T.Key() .. ".tail", T.off and "0" or T.look.own == 0 and "" or T.Encode(T.look))
   if T.shifter and T.ticked then OwOTailSave(T.Key() .. ".over", T.form.over) if T.sync then T.sync.ShareForm() end end
-  if T.form.wild ~= (OwOTailLoad(T.Key() .. ".wild") == "1" and 1 or 0) then
+  if T.form.wild ~= T.SavedWild() then
     OwOTailSave(T.Key() .. ".wild", T.form.wild) if T.sync then T.sync.ShareForm() end
     if T.form.wild == 0 then T.force = nil end
     T.OldWorgen()
   end
-  T.SaveForm()
+  T.SaveSkin() T.SaveForm()
   if T.sync then T.sync.Share(0) T.sync.Changed() end
   T.Close()
   T.AskOver()
 end
 -- Escape, for every layout: first closes a box that is open on top, then the menu; asks when there is something to lose.
-function T.Stamp() local o = T.form return (T.off and "0" or T.look.own .. T.Encode(T.look)) .. "|" .. o.wolf .. o.coat .. ":" .. o.wolftail .. o.shift .. o.over .. o.wild .. T.PickCode() end
+function T.Stamp() local o = T.form return (T.off and "0" or T.look.own .. T.Encode(T.look)) .. "|" .. o.wolf .. o.coat .. ":" .. o.wolftail .. o.shift .. o.over .. o.wild .. T.PickCode() .. T.SkinCode() end
 function T.Escape()
   for _, b in ipairs({T.codebox or false, T.soundbox or false, T.creditsframe or false, T.catabox or false, ColorPickerFrame or false, T.shown.list or false, T.shown.pages or false}) do if b and b:IsVisible() then return b:Hide() end end
   T.Leave()
@@ -805,7 +954,7 @@ T.escape:SetScript("OnHide", function() if T.shown then T.escape:Show() T.Escape
 tinsert(UISpecialFrames, "OwOTailsEscape")
 function T.Close()
   local f = T.shown
-  T.shown, T.dirty, T.ticked = nil, false, nil
+  T.shown, T.dirty, T.ticked, T.skinat = nil, false, nil, nil
   T.escape:Hide() StaticPopup_Hide("OWOTAILS_UNSAVED")
   T.Veil()
   if T.codebox then T.codebox:Hide() end if T.soundbox then T.soundbox:Hide() end if T.creditsframe then T.creditsframe:Hide() end if T.catabox then T.catabox:Hide() end
@@ -822,7 +971,9 @@ function T.SetPose(i)
   T.pose = i
   if not f then return end
   T.posing = true T.WearForm() T.posing = nil      -- the picture is a copy of the character
+  f.model:SetPosition(0, 0, 0)      -- or the client puts its camera further back by as much as the model was moved, each time
   f.model:SetUnit("player")
+  if T.tab == 7 then f.model:Undress() end      -- armour hides most of the fur
   f.poseAt = GetTime()
   f.poseIn = .1       -- the model has to load before it can play anything
   T.Push()
@@ -832,13 +983,16 @@ end
 function T.Face(f, on)   -- each layout has its own character: turn it only when that changes
   if f and on ~= (f.front or false) then f.front = on f.facing = on and .45 or 2.4 end
 end
+function T.SetPart(i) T.part = i T.Refresh() end
 function T.SetTab(i)   -- the ears are looked at from the front
   local f = T.shown
-  T.Face(f, i == 2 or i == 3 or i == 5)
-  local was = T.tab
+  if i >= 6 and not T.cata then return T.GetCata() end
+  T.Face(f, i == 2 or i == 3 or i >= 5)
+  local function body() return T.IsWolf() and (T.tab >= 6 and T.cata or T.form.coat) end
+  local was = (body() or 0) + (T.tab == 7 and 100 or 0)
   T.tab = i
   if f and f.model then T.Place(f) end
-  if f and (T.form.wolf == 1 or T.peek) and (was == 5) ~= (i == 5) then return T.SetPose(T.pose) end
+  if f and was ~= (body() or 0) + (i == 7 and 100 or 0) then T.SetPose(T.pose) if T.IsWolf() and T.SkinCode() ~= "" then T.skinat, T.skinend = GetTime() + .1, GetTime() + 6 end return T.Refresh() end
   T.Refresh()
 end
 
@@ -926,6 +1080,16 @@ function T.Row(p, opt, st, bkind)
     r.Refresh = function() for i = 1, n do b[i]:SetAlpha(T.HasEra(i) and 1 or .45) if i == T.Era() then b[i]:LockHighlight() else b[i]:UnlockHighlight() end end end
     return r
   end
+  if opt[1] == "parts" then
+    local n, b = table.getn(T.parts), {}
+    for i, e in ipairs(T.parts) do
+      local j = i
+      b[i] = T.Button(r, e[1], st.w / n - 4, math.min(24, st.h), bkind, function() T.SetPart(j) end)
+      b[i]:SetPoint("LEFT", r, "LEFT", (i - 1) * st.w / n + 2, 0) T.Tip(b[i], e[1], e[2])
+    end
+    r.Refresh = function() for i = 1, n do if i == T.part then b[i]:LockHighlight() else b[i]:UnlockHighlight() end end end
+    return r
+  end
   if opt[1] == "tick" then
     local c = CreateFrame("CheckButton", nil, r, "UICheckButtonTemplate")
     c:SetWidth(24) c:SetHeight(24) c:SetPoint("LEFT", r, "LEFT", 0, 0)
@@ -950,16 +1114,17 @@ function T.Row(p, opt, st, bkind)
   if st.side then label:SetPoint("LEFT", r, "LEFT", 4 + x, 0) label:SetText(opt[3]) end
   local value = T.Text(mid, st.valuefont or st.font)
   value:SetPoint("CENTER", mid, "CENTER", 0, st.dy or 0)
-  if kind == "color" then
+  if kind == "color" or kind == "skincolor" then
+    local own = kind == "skincolor"
     local edge = T.Tex(mid, "ARTWORK", {0, 0, 0, 1})
     local sw = T.Tex(mid, "OVERLAY", {1, 1, 1, 1}, st.side and 60 or 14, 14)
     if st.side then sw:SetPoint("CENTER", mid, "CENTER", 0, 0) else sw:SetPoint("RIGHT", mid, "RIGHT", -(st.swatch or 10), st.dy or 0) end
     edge:SetPoint("TOPLEFT", sw, "TOPLEFT", -1, 1) edge:SetPoint("BOTTOMRIGHT", sw, "BOTTOMRIGHT", 1, -1)
-    mid:SetScript("OnClick", function() T.PickColor(key) end)
-    r.Refresh = function() sw:SetTexture(T.RGB(T.look.color[T.Hue(key)])) if not st.side then value:SetText(opt[3]) end end
+    mid:SetScript("OnClick", function() T.PickColor(key, own) end)
+    r.Refresh = function() sw:SetTexture(T.RGB(own and T.form.hues[key] or not own and T.look.color[T.Hue(key)])) if not st.side then value:SetText(opt[3]) end end
   elseif kind == "choice" then
     mid:SetScript("OnClick", function() T.Step(opt, 1) end)
-    r.Refresh = function() local n = T[key .. "s"][(opt.tab == 5 and T.form or T.look)[key] + 1] value:SetText(st.side and n or opt[3] .. ": " .. n) end
+    r.Refresh = function() local n = T[key .. "s"][((opt.tab or 1) >= 5 and T.form or T.look)[key] + 1] value:SetText(st.side and n or opt[3] .. ": " .. n) end
   elseif kind == "text" then
     prev:Hide() next:Hide()
     mid:SetScript("OnClick", function() T.Step(opt, 1) end)
@@ -996,8 +1161,9 @@ end
 
 -- The tabs and the options of all of them; place(frame, i) puts something in line i, 0 being the tabs.
 function T.Rows(f, p, st, kind, place)
-  local bar, n = CreateFrame("Frame", nil, p), {0, 0, 0, 0, 0}
+  local bar, n = CreateFrame("Frame", nil, p), {0, 0, 0, 0, 0, 0, 0}
   bar:SetWidth(st.w) bar:SetHeight(24) place(bar, 0)
+  f.put = function(r, i) r:ClearAllPoints() place(r, i) end
   f.tabs = {}
   local all, x = 0, 1      -- as wide as their words need, and the rest shared out
   for i = 1, table.getn(T.tabs) do
@@ -1012,11 +1178,11 @@ function T.Rows(f, p, st, kind, place)
     local w = b.need + (st.w - all) / table.getn(f.tabs)
     b:SetWidth(w - 2) b:SetPoint("LEFT", bar, "LEFT", x, 0) x = x + w
   end
-  local most = {0, 0, 0, 0, 0} for _, o in ipairs(T.options) do if not o.same then most[o.tab or 1] = most[o.tab or 1] + 1 end end
-  if T.cata then most[5] = 0 end      -- never all of them at once
+  local most = {0, 0, 0, 0, 0, 0, 0} for _, o in ipairs(T.options) do if not o.same then most[o.tab or 1] = most[o.tab or 1] + 1 end end
+  most[7] = 0      -- never all of them at once
   for i = 1, table.getn(T.options) do
     local r, t = T.Row(p, T.options[i], st, kind), T.options[i].tab or 1
-    if not T.options[i].same then n[t] = n[t] + 1 end
+    if not T.options[i].same then n[t] = T.options[i].line or n[t] + 1 end
     place(r, n[t] * math.min(1, 12 / math.max(1, most[t])))      -- twelve lines fit; more move closer together
     table.insert(f.rows, r)
   end
@@ -1085,20 +1251,30 @@ function T.Stand(f, pz)
   f.settle = math.abs(miss) > .003 and f.settle - 1 or 0
   T.Place(f)
 end
-T.near = {[2] = {"head", 9, 0}, [3] = {"neck", 11, 1.3}}      -- Ears and Collar: what to look at, how many times its half width fits the frame, and how far above it to look
+T.near = {[2] = {"head", 9, 0}, [6] = {"head", 6.5, -.6}, [3] = {"neck", 11, 1.3}}      -- Ears, Face and Collar: what to look at, how many times its half width fits the frame, and how far above it to look
+-- How wide and high it is: GetWidth and GetHeight of a model held by its edges are other numbers, 5576 for a worgen on a screen of 768.
+function T.Size(m)
+  local l, r, t, b = m:GetLeft(), m:GetRight(), m:GetTop(), m:GetBottom()
+  if l and r and t and b and r > l and t > b then return r - l, t - b end
+  return m:GetWidth(), m:GetHeight()
+end
 function T.Focus(f, dt, px, pz)      -- glides there and stays with it while the character moves
   local n, m = T.near[T.tab], f.model
   if not n then if f.at then f.at, f.px, f.pz = nil, 0, 0 T.Place(f) end return end
   local x, up, far, r = OwOTailFeet(m, n[1])
-  if not x or far < .02 then return end
+  if not x then return end
+  if far < .02 then      -- another body stands behind the camera, where the last one was in front of it: from the middle again
+    if f.at then f.at.x, f.at.y, f.at.z = 0, 0, 0 T.Place(f) end
+    return
+  end
   if not f.at or f.at.tab ~= T.tab then      -- glides from where it is, and what was moved is forgotten
     f.at = {x = f.at and f.at.x or f.zoom, y = (f.at and f.at.y or 0) + f.px, z = (f.at and f.at.z or f.modelz or 0) + f.pz, near = 1, tab = T.tab}
     f.px, f.pz, px, pz = 0, 0, 0, 0
   end
-  local aspect = m:GetWidth() / m:GetHeight()
+  local wd, ht = T.Size(m) local aspect = wd / ht
   local want = n[2] * f.at.near * r / math.min(1, aspect) / T.Tall(T.Cam(), aspect)
   local k, a = 1 - math.exp(-math.min(dt, .1) * 7), f.at
-  a.x = math.max(-3, math.min(8, a.x + (far - want) * k)) a.y = math.max(-3, math.min(3, a.y - (x - px) * k)) a.z = math.max(-5, math.min(3, a.z - (up - pz + n[3] * r) * k))
+  a.x = math.max(-3, math.min(12, a.x + (far - want) * k)) a.y = math.max(-3, math.min(3, a.y - (x - px) * k)) a.z = math.max(-5, math.min(3, a.z - (up - pz + n[3] * r) * k))
   T.Place(f)
 end
 -- Moves the character dx, dy across the frame. px, pz: how far it was moved in the picture on the screen now, which is the one that is measured.
@@ -1112,10 +1288,10 @@ function T.Pan(f, dx, dy, px, pz)
     local _, top = OwOTailFeet(m, "head")
     r = math.max(.2, math.abs((top or up + 2) - up) / 2) up, wide = up + r, r * .4
   end
-  local aspect = m:GetWidth() / m:GetHeight()
+  local wd, ht = T.Size(m) local aspect = wd / ht
   local tall = T.Tall(T.Cam(), aspect) * math.abs(far)
   local s = m:GetEffectiveScale()
-  local yard, w, h = tall / m:GetHeight(), tall * aspect * .4 + wide * .5, tall * .4 + r * .5
+  local yard, w, h = tall / ht, tall * aspect * .4 + wide * .5, tall * .4 + r * .5
   x, up = x - px * s, up - pz * s
   f.px = math.max(-w - x, math.min(w - x, f.px * s + dx * yard)) / s f.pz = math.max(-h - up, math.min(h - up, f.pz * s + dy * yard)) / s
   T.Place(f)
@@ -1157,6 +1333,7 @@ function T.Preview(f, drag)
     end
     T.wait = (T.wait or 0) + arg1
     if T.dirty and T.wait > .1 then T.wait = 0 T.Push() end
+    if T.skinat then T.TickSkin() end
   end)
   -- these frames only play what is set on every update; 0 is the idle they play by themselves
   m:SetScript("OnUpdateModel", function()
@@ -1187,7 +1364,7 @@ T.veiled = T.veiled or {}
 function T.Veil(on)
   if not on then for f, a in pairs(T.veiled) do f:SetAlpha(a) T.veiled[f] = nil end return end
   for _, f in ipairs({UIParent:GetChildren()}) do
-    if f:IsShown() and not T.veiled[f] and f ~= T.shown and not T.lifted[f] and f ~= GameTooltip and f ~= ColorPickerFrame and f ~= UIErrorsFrame then T.veiled[f] = f:GetAlpha() f:SetAlpha(0) end
+    if f:IsShown() and not T.veiled[f] and f ~= T.shown and not T.lifted[f] and f ~= GameTooltip and f ~= ColorPickerFrame and f ~= OwOColorsFrame and f ~= UIErrorsFrame then T.veiled[f] = f:GetAlpha() f:SetAlpha(0) end
   end
 end
 function T.Fade(f)
@@ -1520,8 +1697,10 @@ function T.Open(style)
   T.Veil()
   T.shown:Show() T.escape:Show()
   T.Fade(T.shown)
-  T.Face(T.shown, T.tab == 2 or T.tab == 3 or T.tab == 5)
+  T.Face(T.shown, T.tab == 2 or T.tab == 3 or T.tab >= 5)
+  if T.tab >= 6 and not T.cata then T.tab = 1 end
   T.SetPose(T.pose)
+  if T.tab >= 5 and T.SkinCode() ~= "" then T.skinat, T.skinend = GetTime() + .1, GetTime() + 6 end
 end
 
 SLASH_OWOWAG1 = "/wag"

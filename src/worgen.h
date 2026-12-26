@@ -14,6 +14,7 @@ constexpr const char* kTails[2][13] = {{"T1:B25054573D3E4035353674748080808010",
   {"T1:B254595C3D3E3F33333574748080808010", "T1:B26C6A693F404332323474748080808010", "T1:B27A6E5C4C454035343474748080808010", "T1:B24D44372F271B221C1274748080808010", "T1:B23831252821161B180E74748080808010", "T1:B25C4C453A322D29292674748080808010", "T1:B2593C29331F1728171274748080808010", "T1:B231333122201C1A181574748080808010", "T1:B22524211B191814131374748080808010", "T1:B2727161514C463C353474748080808010", "T1:B2514F3F3A352C30292374748080808010", "T1:B22B2A261F1B1A1B161574748080808010"}};
 constexpr int kInstead[2][13] = {{3, 2, 1, 5, 2, 3, 1, 1}, {3, 3, 5, 2, 2, 4, 4, 1, 1, 5, 2, 1}};      // the Northrend fur for those furs, without the files
 constexpr int kCount = sizeof kFurs / sizeof *kFurs, kCata = kCount - 1;
+std::map<std::string, skins::Skin> furs; int furMode = 2; bool trying = false;      // colours of their own, by player name; whose are shown: 2 all, 1 the lore-friendly ones, 0 none; trying: in the menu your own always
 struct Form { int fur = 0, tail = 0; bool on = false, fight = false; cata::Pick pick; };      // tail: 0 the worgen's, 1 their usual one, 2 none; fight: turns into one in combat, and back to `on` after it
 std::map<std::string, Form> forms;                      // by player name
 bool shown = true;                                      // others too
@@ -35,7 +36,7 @@ std::set<uintptr_t> ourRows;
 const uint32_t* row(int fur, uint32_t race, uint32_t sex, const cata::Pick& p, int percent) {
   static const float build[] = {1, 1, 1.02f, .74f, 1.08f, .95f, 1.14f, .56f, 1.05f, .6f, 1};      // human, orc, dwarf, night elf, undead, tauren, gnome, troll, goblin, high elf
   static std::map<uint64_t, std::array<uint32_t, 12>> made; if (race > 10) race = 0; sex = sex ? 1 : 0; const bool newer = fur == kCata && cata::have; if (fur == kCata && !newer) fur = kInstead[sex][p.fur];
-  uint64_t key = (uint64_t)percent << 50 | fur << 8 | race << 1 | sex; if (newer) key |= (uint64_t)(p.fur << 18 | p.face << 12 | p.mane << 8 | p.ears << 4 | p.beard) << 20;
+  uint64_t key = (uint64_t)percent << 50 | fur << 8 | race << 1 | sex; if (newer) key |= (uint64_t)(p.fur << 18 | p.face << 12 | p.mane << 8 | p.ears << 4 | p.beard) << 20 | (uint64_t)p.slot << 58;
 #ifdef OWO_DEV
   if (!preview.empty()) key |= 0x10000;
 #endif
@@ -53,7 +54,25 @@ const uint32_t* row(int fur, uint32_t race, uint32_t sex, const cata::Pick& p, i
   return made1;
 }
 bool isRow(uintptr_t p) { return ourRows.count(p) != 0; }
-cata::Pick pickOf(uintptr_t unit, const Form& w) { uintptr_t f = rd<uintptr_t>(unit + UnitFields); return cata::resolve(w.pick, rd<uint32_t>(f + 0x90) >> 16 & 255, rd<uint32_t>(f + FBytes), rd<uint32_t>(f + FBytes + 4)); }
+const skins::Skin* furOf(uintptr_t unit) {              // their own colours, if they have some and they are to be seen
+  if (furs.empty()) return nullptr;
+  const char* name = pPlayerName(unit, 0); auto it = name ? furs.find(name) : furs.end(); if (it == furs.end()) return nullptr;
+  const bool me = rd<uint64_t>(rd<uintptr_t>(unit + UnitFields)) == pActivePlayer(); return me ? furMode || trying ? &it->second : nullptr : furMode > 1 || (furMode && skins::lore(it->second)) ? &it->second : nullptr;
+}
+const Form* formOf(uintptr_t unit);
+const skins::Eyes* eyesOf(uintptr_t unit) {             // the light in their eyes, while they are the newer worgen
+  if (furs.empty() || !isRow(rd<uintptr_t>(unit + UnitRow))) return nullptr;
+  const Form* f = formOf(unit); const skins::Skin* s = f && f->fur == kCata ? furOf(unit) : nullptr; return s && s->eyes.glow ? &s->eyes : nullptr;
+}
+cata::Pick pickOf(uintptr_t unit, const Form& w) {
+  uintptr_t f = rd<uintptr_t>(unit + UnitFields); int sex = rd<uint32_t>(f + 0x90) >> 16 & 255 ? 1 : 0; cata::Pick p = cata::resolve(w.pick, sex, rd<uint32_t>(f + FBytes), rd<uint32_t>(f + FBytes + 4));
+  if (const skins::Skin* s = furOf(unit)) {
+    p.slot = cata::slotOf(*s, sex, p); if (p.slot > 0) return p;
+    if (!p.slot) { auto is = cata::looks.find(rd<uintptr_t>(unit + UnitRow)); if (is != cata::looks.end() && is->second.slot) { p.slot = is->second.slot; cata::slots[sex][p.slot - 1].used = GetTickCount(); return p; } }      // the last one until the new one is ready
+    p.slot = 0;
+  }
+  return p;
+}
 // The form a player is in, which the server tells everybody (third byte of field 0x228). Only those with a body of their own, by SpellShapeshiftForm.dbc:
 // cat, tree, travel, aquatic, bear, dire bear, tree of life, swift travel, the creatures' bear and cat, ghost wolf, moonkin. Not stances, stealth or shadowform.
 bool inForm(uintptr_t f) { uint32_t n = rd<uint32_t>(f + 0x228) >> 16 & 255; return n < 32 && (1u << n & (0x3Eu | 1u << 8 | 1u << 9 | 1u << 11 | 1u << 14 | 1u << 15 | 1u << 16 | 1u << 31)); }
@@ -203,6 +222,10 @@ const Look* dress(uint64_t g, uintptr_t unit, const Look* usual) {
   const Form* f = formOf(unit); if (!f || (f->tail == 1 && !usual)) return nullptr;
   Look l = usual ? *usual : Look(), t; l.when = f->tail == 1 && usual->when == 2 ? 2 : 0;      // a worgen has its tail always or never
   if (!f->tail && look::parse(f->fur == kCata ? kTails[rd<uint32_t>(rd<uintptr_t>(unit + UnitFields) + 0x90) >> 16 & 255 ? 1 : 0][pickOf(unit, *f).fur] : kFurs[f->fur].tail, t)) { l.shape = t.shape; l.pattern = t.pattern; l.rest = t.rest; l.bushy = t.bushy; for (int i = 0; i < 3; ++i) l.colour[i] = t.colour[i]; for (int i = 0; i < 6; ++i) l.v[i] = t.v[i]; }
+  if (!f->tail && f->fur == kCata) if (const skins::Skin* s = furOf(unit); s && s->pattern >= 0) {      // the worgen tail in the same colours
+    static const struct { int pattern, a, b, c; } as[skins::kPatterns] = {{0, 0, 0, 0}, {1, 0, 1, 0}, {6, 0, 2, 2}, {0, 0, 0, 0}, {2, 3, 0, 3}, {2, 0, 1, 3}, {3, 0, 2, 2}, {4, 0, 1, 2}, {2, 2, 1, 2}, {7, 0, 2, 3}, {3, 0, 2, 2}};      // Hellhound: dark, with a white tip
+    const auto& t2 = as[s->pattern]; l.pattern = t2.pattern; l.colour[0] = s->colour[t2.a]; l.colour[1] = s->colour[t2.b]; l.colour[2] = s->colour[t2.c];
+  }
   if (f->tail == 2) l.when = 2;
   l.ear = 0; l.bare = false; return &(made[g] = l);
 }
