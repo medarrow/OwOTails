@@ -9,6 +9,7 @@ local PAGE = "https://github.com/medarrow/OwOTails/releases"
 T.news = {
   {"0.7.0", {"Ears, tails and collars show in other addons' windows too, such as portraits and dressing rooms. Options, General: In other addons' windows.",
     "Ears and collars on the small round portraits, or live round 3D portraits if you have ClassicAPI. Options, General: Round portraits.",
+    "Fixed: tail, ears and collar no longer hang on the right hand after logging out and in again (with weirdperformance.dll).",
     "Ears can have colours of their own: Ears tab, Ear colours. They start as the tail's, and Match colours on that tab does just the ears.",
     "Tails outside the guild! You see the tail, ears, collar and worgen form of everybody who has OwO Tails, whatever their guild, and they see yours.",
     "The options choose whose tails you see: everyone, friends and guild, or guild only. Another one hides the collar text of strangers.",

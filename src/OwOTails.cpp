@@ -36,6 +36,7 @@ namespace { void logf(const char* f, ...); }
 #include "ownears.h"
 #include "beasts.h"
 #include "body.h"
+#include "keephook.h"
 #include "neck.h"
 #include "look.h"
 #include "pack.h"
@@ -696,17 +697,24 @@ uint32_t attachIndex(uintptr_t body) {
   return kNoIndex;
 }
 // Animate itself skips a model it has already done this frame.
-void animateTails(uintptr_t model, int depth) {
-  eachChild(model, [model, depth](uintptr_t c) {
+void animateOurs(uintptr_t c, uintptr_t model) {
     float m[16];
-    if (!ours(c)) { if (depth < 4) animateTails(c, depth + 1); return; }
     bool ears = isEars(c), collar = !ears && isCollar(c); if (!(ears ? headSafe(c, m) : collar ? collarSafe(c, m) : placementSafe(c, m))) return;
     uint32_t stamp = rd<uint32_t>(c + MFrame);
     oAnimate(c, nullptr, m, reinterpret_cast<void*>(model + MScale), reinterpret_cast<void*>(model + MPos), rd<float>(model + MUniform));
     *reinterpret_cast<uint32_t*>(c + MAttachIndex) = attachIndex(model);
     if (rd<uint32_t>(c + MLoaded) && rd<uint32_t>(c + MFrame) != stamp) { if (ears) poseEars(c, m); else if (collar) poseCollar(c); else simulate(c); }   // animated just now, not already done
-  });
 }
+void animateTails(uintptr_t model, int depth) {
+  eachChild(model, [model, depth](uintptr_t c) { if (ours(c)) animateOurs(c, model); else if (depth < 4) animateTails(c, depth + 1); });
+}
+// The client can also ask for one of ours by itself (0x714000 sees to it that a model has its place this frame), and would put it on point 35: in the right hand.
+int g_strays = 0;
+void animateStray(uintptr_t c, int) {
+  *reinterpret_cast<uint32_t*>(c + MAttachIndex) = kNoIndex; if (g_strays++ < 20) logf("stray %s", pathOf(c));
+  if (uintptr_t body = rd<uintptr_t>(c + MParent); rd<uint32_t>(body + MLoaded)) animateOurs(c, body);      // if there is no place for it yet, it isn't drawn
+}
+bool oursSafe(uintptr_t c) { __try { return valid(rd<uintptr_t>(c + MParent)) && ours(c); } __except (EXCEPTION_EXECUTE_HANDLER) { return false; } }
 void tailsSafe(void (*f)(uintptr_t, int), uintptr_t model) { __try { f(model, 0); } __except (EXCEPTION_EXECUTE_HANDLER) { unlockAfterFault(); ++g_faults; } }
 
 // A body in a portrait can be drawn smaller and elsewhere, see portraitFit. Done here, in the matrix it is drawn with. The model's own cameras go where the body
@@ -716,6 +724,7 @@ std::map<uintptr_t, Fit> g_fits; std::pair<uintptr_t, Fit> g_photoFit; int g_pho
 const Fit* fitOf(uintptr_t body) { if (g_photoFit.first == body) return g_photoPass++ ? &g_photoFit.second : nullptr; if (g_fits.empty()) return nullptr; auto f = g_fits.find(body); return f == g_fits.end() ? nullptr : &f->second; }
 void __fastcall hkAnimate(uintptr_t self, void* edx, const float* parent, void* scale, void* pos, float uni) {
   bool any = g_attached && valid(self); float fitted[16];
+  if (any && oursSafe(self)) { tailsSafe(&animateStray, self); return; }
   if (const Fit* f = any && parent ? fitOf(self) : nullptr) {
     const float* own = reinterpret_cast<const float*>(self + 0xBC); float at[3];      // the body's own matrix comes in between: a frame makes it smaller and may turn it
     for (int k = 0; k < 3; ++k) at[k] = f->at[0] * own[k] + f->at[1] * own[4 + k] + f->at[2] * own[8 + k] + own[12 + k] * (1 - f->size);
@@ -906,6 +915,10 @@ Seat seatOf(uintptr_t unit) { uintptr_t f = rd<uintptr_t>(unit + UnitFields); re
 Seat seatShown(uintptr_t model) { return {g_played.model == model && GetTickCount() - g_played.at < 500 && g_played.id >= 102 && g_played.id <= 104 ? g_played.id - 98 : -1, false, g_played.model == model && GetTickCount() - g_played.at < 500 && g_played.id >= 41 && g_played.id <= 45}; }
 
 bool bodyKnown(uintptr_t body) { EnterCriticalSection(&g_cs); bool ok = bodyInfo(body).ok; LeaveCriticalSection(&g_cs); return ok; }
+// Not drawn until our hook has given it its place: this often happens after the body was animated, and the client would draw it in the right hand once.
+void hang(uintptr_t model, uintptr_t body) {
+  pAttach(model, body, kAttachId); *reinterpret_cast<uint32_t*>(model + MAttachIndex) = kNoIndex; pRelease(model);      // the body holds the only reference now
+}
 // Makes the body's tail match: none (null), or this look. Main thread only.
 // out: false draws it back in, and takes it off once it is gone. Only the world uses that.
 void setTail(uintptr_t body, const Look* want, double wind, bool dead = false, bool out = true, bool grow = false, const Acting* acting = nullptr, Seat seat = {}) {
@@ -954,8 +967,7 @@ void setTail(uintptr_t body, const Look* want, double wind, bool dead = false, b
     if (changed) pGeosetsChanged(tail);
   }
   if (!fresh) return;
-  pAttach(tail, body, kAttachId);
-  pRelease(tail);   // the body holds the only reference now
+  hang(tail, body);
   if (g_attached++ < 60) logf("attached %s to %s (index %d)", pathOf(tail), pathOf(body), rd<int>(tail + MAttachIndex));
 }
 
@@ -989,7 +1001,7 @@ void setEars(uintptr_t body, const Look* want, const Acting* acting) {
     wearTexture(ears, 2, rel);
   }
   if (!fresh) return;
-  pAttach(ears, body, kAttachId); pRelease(ears);
+  hang(ears, body);
   if (g_attached++ < 60) logf("attached %s to %s", pathOf(ears), pathOf(body));
 }
 
@@ -1049,7 +1061,7 @@ void setCollar(uintptr_t body, const Look* want, const char* name, int who) {
     if (changed) pGeosetsChanged(c);
   }
   if (!fresh) return;
-  pAttach(c, body, kAttachId); pRelease(c); if (g_attached++ < 60) logf("attached %s to %s", pathOf(c), pathOf(body));
+  hang(c, body); if (g_attached++ < 60) logf("attached %s to %s", pathOf(c), pathOf(body));
 }
 
 // ---- wagging. Emotes come from the server's packet, so this works in every language and for everybody in sight.
@@ -1407,7 +1419,10 @@ void runUi() {
 // CCamera::OnFrame: once per frame on the main thread, before the world is animated.
 typedef uint32_t(__fastcall* OnFrameFn)(uint32_t, uint32_t);
 OnFrameFn oOnFrame = nullptr;
+KeepHook g_keepAnimate;
+void keepHooks() { if (g_keepAnimate.check(reinterpret_cast<void**>(&oAnimate))) logf("animation hook put back"); }
 uint32_t __fastcall hkOnFrame(uint32_t unused, uint32_t cam) {
+  keepHooks();
   uint32_t r = oOnFrame(unused, cam);
   static DWORD last = 0; DWORD now = GetTickCount();
   bool units = now - last >= 50; if (units) last = now;
@@ -1695,6 +1710,7 @@ void __fastcall hkCheck(uintptr_t function) { if (function < g_self || function 
 typedef void(__fastcall* LoadScriptsFn)();
 LoadScriptsFn oLoadScripts = nullptr;
 void __fastcall hkLoadScripts() {
+  keepHooks();      // after a logout, before the world is there
   worgen::looked = false;
   g_frames.clear(); g_previews.clear(); g_windows.clear(); g_rounds.clear(); g_fits.clear(); g_uiRun = false;   // a new Lua state: the old frames are gone
   oLoadScripts();
@@ -1753,8 +1769,10 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
   g_log = _fsopen(p, "w", _SH_DENYNO);
   unpack(module);
   g_self = reinterpret_cast<uintptr_t>(module); g_selfEnd = g_self + rd<uint32_t>(g_self + rd<uint32_t>(g_self + 0x3C) + 0x50);      // SizeOfImage
+  const uint8_t animate[] = {0x55, 0x8B, 0xEC, 0x81, 0xEC, 0x9C, 0x01, 0x00, 0x00};
   bool ok = MH_Initialize() == MH_OK && hook(0x42A320, &hkCheck, oCheck) && hook(0x714260, &hkAnimate, oAnimate) && hook(0x511BC0, &hkOnFrame, oOnFrame) && hook(0x490250, &hkLoadScripts, oLoadScripts) &&
             hook(0x647E60, &hkLocate, oLocate);
+  if (ok) g_keepAnimate.start(0x714260, animate, sizeof animate);
   if (ok && (rd<uint32_t>(kPreviewBuild) == 0x56EC8B55 || rd<uint8_t>(kPreviewBuild) == 0xE9) && !hook(kPreviewBuild, &hkPreview, oPreview)) logf("no previews");      // E9: another DLL was here first, ours goes in front of it
   auto free = [](uintptr_t at, uint32_t first) { return rd<uint32_t>(at) == first || rd<uint8_t>(at) == 0xE9; };
   if (ok && free(kPortrait, 0x83DC8B53) && free(kStrip, 0x83EC8B55) && !(hook(kStrip, &hkStrip, oStrip) && hook(kPortrait, &hkPortrait, oPortrait))) logf("no ears on portraits");
