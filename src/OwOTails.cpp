@@ -14,7 +14,7 @@
 
 #define NOMINMAX
 #define VERSION "0.7.0"      // the first entry in src/ui/news.lua must be the same
-#define BETA " beta 2"      // "" for a release. A beta keeps quiet about its version, so nobody is told to update to it
+#define BETA ""             // "" for a release. A beta keeps quiet about its version, so nobody is told to update to it
 #include <windows.h>
 #include <share.h>
 
