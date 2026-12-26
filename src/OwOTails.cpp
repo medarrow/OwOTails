@@ -120,6 +120,15 @@ std::map<uint64_t, Acting> g_acting;             // by player
 std::map<uint64_t, Idle> g_idle;                 // when each player's tail wags by itself
 struct FrameTail { Look look; std::string name; double wind = 0; Acting acting; };
 std::map<uintptr_t, FrameTail> g_frames;         // UI model frames whose character gets a tail
+// Every other frame that shows a player, whichever addon made it: whose character it is, and the body the client put together for it.
+struct Preview { uint64_t guid = 0; uintptr_t body = 0; bool on = false, tail = false; int drawn = 0; Look look; std::string name; };
+std::map<uintptr_t, Preview> g_previews;
+std::set<uintptr_t> g_rounds;                    // round 3D portraits: the head is fitted into the circle with its ears
+std::set<uintptr_t> g_windows;                   // the game's own windows: these wear it even when other previews are switched off
+bool g_previewsOn = true; constexpr int kPreviewTails = 12;      // of more frames than this at once, only the largest have tails too: those cost the most
+#ifdef OWO_DEV
+double g_previewMs = 0;                          // what the previews take per frame, smoothed
+#endif
 const char kDir[] = "Interface\\AddOns\\OwOTails\\";   // the client reads loose files here without an MPQ
 std::vector<uint8_t> g_masks;                    // coats.bin
 bool g_uiRun = false;                            // the embedded Lua has run in this Lua state
@@ -700,8 +709,19 @@ void animateTails(uintptr_t model, int depth) {
 }
 void tailsSafe(void (*f)(uintptr_t, int), uintptr_t model) { __try { f(model, 0); } __except (EXCEPTION_EXECUTE_HANDLER) { unlockAfterFault(); ++g_faults; } }
 
+// A body in a portrait can be drawn smaller and elsewhere, see portraitFit. Done here, in the matrix it is drawn with. The model's own cameras go where the body
+// goes, so only once the camera has been aimed: the client animates the copy for a flat portrait twice, first for the camera and then for the picture.
+using body::Fit;
+std::map<uintptr_t, Fit> g_fits; std::pair<uintptr_t, Fit> g_photoFit; int g_photoPass = 0;      // by body: in round 3D portraits; the one whose picture is taken right now
+const Fit* fitOf(uintptr_t body) { if (g_photoFit.first == body) return g_photoPass++ ? &g_photoFit.second : nullptr; if (g_fits.empty()) return nullptr; auto f = g_fits.find(body); return f == g_fits.end() ? nullptr : &f->second; }
 void __fastcall hkAnimate(uintptr_t self, void* edx, const float* parent, void* scale, void* pos, float uni) {
-  bool any = g_attached && valid(self);
+  bool any = g_attached && valid(self); float fitted[16];
+  if (const Fit* f = any && parent ? fitOf(self) : nullptr) {
+    const float* own = reinterpret_cast<const float*>(self + 0xBC); float at[3];      // the body's own matrix comes in between: a frame makes it smaller and may turn it
+    for (int k = 0; k < 3; ++k) at[k] = f->at[0] * own[k] + f->at[1] * own[4 + k] + f->at[2] * own[8 + k] + own[12 + k] * (1 - f->size);
+    for (int k = 0; k < 4; ++k) { for (int i = 0; i < 3; ++i) fitted[i * 4 + k] = parent[i * 4 + k] * f->size; fitted[12 + k] = parent[12 + k] + at[0] * parent[k] + at[1] * parent[4 + k] + at[2] * parent[8 + k]; }
+    parent = fitted;
+  }
   if (any) tailsSafe(&hideTails, self);
   oAnimate(self, edx, parent, scale, pos, uni);
   if (any) tailsSafe(&animateTails, self);
@@ -1214,6 +1234,7 @@ bool nearby(uintptr_t a, uintptr_t b) { double d2 = 0; for (int k = 0; k < 3; ++
 #include "cata.h"
 #include "worgen.h"
 
+void photoChecks(uint64_t me);
 void update() {
   if (!pActivePlayer()) return;
   uint64_t me = pActivePlayer(); uintptr_t self = pObjectPtr(kPlayer, nullptr, me, 0);
@@ -1248,6 +1269,99 @@ void update() {
     shown += on; setTail(o.body, on ? o.look : nullptr, 0, o.dead, o.out, o.look->when, o.acting, seatOf(o.unit)); setEars(o.body, on ? o.look : nullptr, o.acting); setCollar(o.body, on ? o.look : nullptr, pPlayerName(o.unit, 0), 2);
   }
   g_wanted = (int)others.size(); g_shown = shown;
+  static DWORD looked = 0; if (GetTickCount() - looked > 400) { looked = GetTickCount(); photoChecks(me); }
+}
+// What a portrait of this body needs so that its ears stay in it, see body::portraitFit. false: nothing.
+bool portraitFit(uintptr_t body, body::Fit& out) {
+  const uintptr_t ears = findTail(body, true); if (!ears) return false;
+  EnterCriticalSection(&g_cs); auto it = g_ears.find(ears); const bool known = it != g_ears.end() && it->second.head.bone >= 0; EarSet e; if (known) e = it->second; LeaveCriticalSection(&g_cs); if (!known) return false;
+  double top, side; look::earReach(e.look, e.head.r, std::max(e.out[0], e.out[1]), top, side);
+  return body::portraitFit(rd<uintptr_t>(rd<uintptr_t>(body + MShared) + SHeader), 0, e.head, top, side, out);
+}
+// The flat round portraits (SetPortraitTexture: unit frames, windows, any addon). The client copies the unit's body into a scene of its own, takes
+// everything in the hands and on point 35, so ours too, off the copy, waits until all models and textures are there, draws it once and keeps
+// the picture until something about the player changes. So the copy gets its ears and collar back right after that, and a new look asks for a new picture.
+constexpr uintptr_t kPortrait = 0x524F60, kStrip = 0x47A230;
+const auto pPortraitOld = reinterpret_cast<void(__fastcall*)(const uint64_t* guid)>(0x524E10);      // what the client does itself when somebody changes clothes
+typedef void(__fastcall* PortraitFn)(uintptr_t texture, uintptr_t unit); PortraitFn oPortrait = nullptr;
+typedef void(__fastcall* StripFn)(uintptr_t body); StripFn oStrip = nullptr;
+std::map<uint64_t, std::string> g_photos;        // whose picture was taken, and what they wore on it
+bool g_portraits = true; int g_photoCount = 0;
+struct Sitting { uintptr_t unit = 0, body = 0; } g_sitting;
+std::string photoKey(const Look* l, const char* name) {
+  if (!l || (!l->ear && !l->collar)) return "-";
+  char b[256]; snprintf(b, sizeof b, "%d %d %d %d.%d.%d.%d %d|%d %d %d %d.%d.%d.%d.%d %06X %06X %06X %d %d|", l->ear, l->earSize, l->earSpread, l->earMove[0], l->earMove[1], l->earMove[2], l->earMove[3], l->bare,
+    l->collar, l->bell, l->tag, l->neck[0], l->neck[1], l->neck[2], l->neck[3], l->neck[4], l->neckColour[0], l->neckColour[1], l->neckColour[2], l->font, l->ink);
+  return b + (l->ear ? look::earKey(*l) : "") + (l->tag ? l->words.empty() ? name ? name : "" : l->words : "");
+}
+const Look* photoLook(uint64_t g, uintptr_t u, uint64_t me) {
+  const Look* l = g_portraits && g_view.show && (g == me || g_view.others) ? lookOf(g, u, me) : nullptr;
+  return l && worgen::isRow(rd<uintptr_t>(u + worgen::UnitRow)) ? worgen::dress(g, u, l) : l;
+}
+void dressPhoto(uintptr_t body) {
+  const uintptr_t u = g_sitting.unit; const uint64_t g = rd<uint64_t>(rd<uintptr_t>(u + 8)); const char* name = pPlayerName(u, 0);
+  if (g_photos.size() > 500) g_photos.clear();
+  const Look* l = photoLook(g, u, pActivePlayer()); g_photos[g] = photoKey(l, name); if (!l) return;
+  setEars(body, l, nullptr); setCollar(body, l, name, 0); g_sitting.body = body; ++g_photoCount;
+  Fit fit; if (portraitFit(body, fit)) g_photoFit = {body, fit}, g_photoPass = 0;
+}
+void dressPhotoSafe(uintptr_t body) { __try { dressPhoto(body); } __except (EXCEPTION_EXECUTE_HANDLER) { unlockAfterFault(); ++g_faults; } }
+void __fastcall hkStrip(uintptr_t body) { oStrip(body); if (g_sitting.unit && !g_sitting.body) dressPhotoSafe(body); }
+void __fastcall hkPortrait(uintptr_t texture, uintptr_t unit) {
+  const uintptr_t ids = valid(unit) ? rd<uintptr_t>(unit + 8) : 0; const Sitting was = g_sitting;
+  g_sitting = {valid(ids) && pObjectPtr(kPlayer, nullptr, rd<uint64_t>(ids), 0) == unit ? unit : 0, 0};
+  oPortrait(texture, unit); g_sitting = was; g_photoFit.first = 0;      // the copy is gone now; what we know of its ears goes when those are cleaned up, as with every body that leaves
+}
+// Somebody whose picture exists wears something else now?
+void photoCheck(uint64_t g, uintptr_t u, uint64_t me) {
+  auto p = g_photos.find(g); if (p == g_photos.end()) return;
+  std::string now = photoKey(photoLook(g, u, me), pPlayerName(u, 0)); if (now != p->second) p->second = now, pPortraitOld(&g);
+}
+void photoChecks(uint64_t me) {
+  std::vector<uint64_t> who; for (auto& p : g_photos) who.push_back(p.first);
+  for (uint64_t g : who) if (uintptr_t u = pObjectPtr(kPlayer, nullptr, g, 0); valid(u)) photoCheck(g, u, me);
+}
+// Takes everything of ours off the body in a frame.
+void strip(uintptr_t b) {
+  if (valid(b) && rd<uint32_t>(b + MLoaded)) setTail(b, nullptr, 0), setEars(b, nullptr, nullptr), setCollar(b, nullptr, nullptr, 0), isPlayerBody(b) ? hideOwnTail(b, false, true) : void();
+}
+// The client's one way to put a unit's body into a frame (SetUnit, RefreshUnit, Dress, and when a frame is shown again). The frame keeps the unit's guid at +0x3E0.
+constexpr uintptr_t kPreviewBuild = 0x5059A0, FrameGuid = 0x3E0;
+typedef void(__fastcall* PreviewFn)(uintptr_t frame, void*, uintptr_t unit); PreviewFn oPreview = nullptr;
+void __fastcall hkPreview(uintptr_t frame, void*, uintptr_t unit) {
+  oPreview(frame, nullptr, unit);
+  uint64_t g = rd<uint64_t>(frame + FrameGuid); uintptr_t body = rd<uintptr_t>(frame + FrameModel);
+  if (!valid(body) || !g || !valid(pObjectPtr(kPlayer, nullptr, g, 0))) { g_previews.erase(frame); return; }
+  Preview& p = g_previews[frame]; if (p.guid != g) p = Preview(); p.guid = g; p.body = body; p.drawn = 0; g_fits.erase(body);
+}
+// Its size on the screen, 0 while it is hidden. The client's GetRight reads the same rectangle: bottom, left, top, right at +0x64, known if +0x60 has bit 0.
+double frameArea(uintptr_t f) {
+  if (!rd<uint32_t>(f + 0xD4) || !(rd<uint8_t>(f + 0x60) & 1)) return 0;
+  return ((double)rd<float>(f + 0x6C) - rd<float>(f + 0x64)) * ((double)rd<float>(f + 0x70) - rd<float>(f + 0x68));
+}
+void updatePreviews(bool units) {
+  const uint64_t me = pActivePlayer();
+  if (units) {
+    std::vector<std::pair<double, Preview*>> size; for (auto& [f, p] : g_previews) if (p.tail = false; p.on && p.look.when != 2 && !g_frames.count(f)) size.push_back({-frameArea(f), &p});      // only who has a tail takes a place
+    std::stable_sort(size.begin(), size.end(), [](auto& a, auto& b) { return a.first < b.first; });
+    for (size_t i = 0; i < size.size() && i < kPreviewTails; ++i) size[i].second->tail = true;
+    g_fits.clear();
+  }
+  for (auto i = g_previews.begin(); i != g_previews.end();) {
+    const uintptr_t f = i->first, body = rd<uintptr_t>(f + FrameModel); Preview& p = i->second;
+    if (g_frames.count(f) || !me) { ++i; continue; }                                     // a look of its own: our menu
+    if (body != p.body || rd<uint64_t>(f + FrameGuid) != p.guid) { i = g_previews.erase(i); continue; }      // hidden, emptied, or it shows something else now
+    ++i; if (!rd<uint32_t>(body + MLoaded)) continue;
+    if (units) if (uintptr_t u = pObjectPtr(kPlayer, nullptr, p.guid, 0); valid(u)) {        // somebody who left keeps what they wore
+      const Look* l = g_view.show && (p.guid == me || g_view.others) && (g_previewsOn || g_windows.count(f)) ? lookOf(p.guid, u, me) : nullptr;
+      if (g_view.show && l && worgen::isRow(rd<uintptr_t>(u + worgen::UnitRow))) l = worgen::dress(p.guid, u, l);
+      if (l) { p.look = *l; const char* n = pPlayerName(u, 0); p.name = n ? n : ""; } else if (p.on) strip(body);
+      p.on = l != nullptr;
+    }
+    if (!p.on) continue;
+    const Acting* a = actingOf(p.guid); setTail(body, p.tail ? &p.look : nullptr, 0, false, true, false, a, seatShown(body)); setEars(body, &p.look, a); setCollar(body, &p.look, p.name.c_str(), 0);
+    if (Fit fit; units && g_rounds.count(f) && ++p.drawn > 2 && portraitFit(body, fit)) g_fits[body] = fit;      // ClassicAPI aims its camera once, when the body has loaded
+  }
 }
 void updateFrames() {
   for (auto& f : g_frames) {
@@ -1255,7 +1369,13 @@ void updateFrames() {
     if (valid(body) && rd<uint32_t>(body + MLoaded)) { setTail(body, &f.second.look, f.second.wind, false, true, false, &f.second.acting, seatShown(body)); setEars(body, &f.second.look, &f.second.acting); setCollar(body, &f.second.look, f.second.name.c_str(), 0); }
   }
 }
-int updateSafe(bool units) { __try { if (units) update(); updateFrames(); return 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return 1; } }
+int updateSafe(bool units) { __try { if (units) update(); updateFrames();
+#ifdef OWO_DEV
+  LARGE_INTEGER a, b, hz; QueryPerformanceCounter(&a); updatePreviews(units); QueryPerformanceCounter(&b); QueryPerformanceFrequency(&hz); g_previewMs += ((b.QuadPart - a.QuadPart) * 1000. / hz.QuadPart - g_previewMs) * .02;
+#else
+  updatePreviews(units);
+#endif
+  return 0; } __except (EXCEPTION_EXECUTE_HANDLER) { return 1; } }
 
 // ---- the paw cursor over players who have the mod. The client keeps the pixels of its cursors in a table, 32 x 32 each, with one place at the
 // end for a picture of somebody's own. The paw goes there, and only ever stands in for the plain pointer (mode 1): attacking, casting and
@@ -1277,7 +1397,7 @@ void runUi() {
   g_uiRun = true;
   HMODULE self = nullptr;
   GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(&runUi), &self);
-  for (const char* name : {"PRESETS_LUA", "MENU_LUA", "OPTIONS_LUA", "SYNC_LUA", "NEWS_LUA", "TESTER_LUA"})
+  for (const char* name : {"PRESETS_LUA", "MENU_LUA", "OPTIONS_LUA", "SYNC_LUA", "NEWS_LUA", "PORTRAITS_LUA", "TESTER_LUA"})
     if (HRSRC res = FindResourceA(self, name, MAKEINTRESOURCEA(10))) {
       std::string code(static_cast<const char*>(LockResource(LoadResource(self, res))), SizeofResource(self, res));
       logf("%s: %u bytes, %s", name, (unsigned)code.size(), pExecute(code.c_str(), name) ? "run" : "FAILED");
@@ -1343,16 +1463,22 @@ int __fastcall luaIgnore(void* L) {
   std::string s = str(L, 1); EnterCriticalSection(&g_cs); g_ignored.clear(); for (size_t i = 0; i < s.size();) { size_t j = std::min(s.find(',', i), s.size()); if (j > i) g_ignored.insert(s.substr(i, j - i)); i = j + 1; } LeaveCriticalSection(&g_cs); return 0;
 }
 int __fastcall luaGuild(void* L) { if (pIsString(L, 1)) g_guild = pToString(L, 1), g_guilds.clear(); pPushString(L, g_guild.c_str()); return 1; }   // OwOTailGuild([name]): "*" is everybody
-// OwOTailFrame(modelFrame, code | 1 | 0 [, headwind [, name on the plate]]): the frame must be a Model (PlayerModel, DressUpModel...)
+// OwOTailFrame(modelFrame, "round"): a round portrait, see g_rounds. OwOTailFrame(modelFrame, "auto"): one of the game's own windows, see g_windows. OwOTailFrame(modelFrame, code | 1 | 0 [, headwind [, name on the plate]]): the frame must be a Model (PlayerModel, DressUpModel...)
 int __fastcall luaFrame(void* L) {
   uintptr_t f = frameArg(L); std::string c = str(L, 2); Look l;
+  if (f && (c == "auto" || c == "round")) { g_windows.insert(f); if (c == "round") g_rounds.insert(f); g_frames.erase(f); pPushNumber(L, 1); return 1; }
   if (!f || (c != "0" && c != "1" && !look::parse(c.c_str(), l))) return 0;
-  if (c == "0") {
-    g_frames.erase(f); uintptr_t b = rd<uintptr_t>(f + FrameModel);
-    if (valid(b) && rd<uint32_t>(b + MLoaded)) setTail(b, nullptr, 0), setEars(b, nullptr, nullptr), setCollar(b, nullptr, nullptr, 0), isPlayerBody(b) ? hideOwnTail(b, false, true) : void();
-  } else { FrameTail& t = g_frames[f]; t.look = l; t.wind = pIsNumber(L, 3) ? pToNumber(L, 3) : 0; t.name = str(L, 4); if (t.name.empty()) if (uintptr_t u = pObjectPtr(kPlayer, nullptr, pActivePlayer(), 0); valid(u)) if (const char* n = pPlayerName(u, 0)) t.name = n; }
+  if (c == "0") g_frames[f].look.when = 2, g_frames[f].look.ear = g_frames[f].look.collar = 0, strip(rd<uintptr_t>(f + FrameModel));      // bare, whoever it shows
+  else { FrameTail& t = g_frames[f]; t.look = l; t.wind = pIsNumber(L, 3) ? pToNumber(L, 3) : 0; t.name = str(L, 4); if (t.name.empty()) if (uintptr_t u = pObjectPtr(kPlayer, nullptr, pActivePlayer(), 0); valid(u)) if (const char* n = pPlayerName(u, 0)) t.name = n; }
   pPushNumber(L, 1); return 1;
 }
+#ifdef OWO_DEV
+// OwOTailWears(modelFrame): for tests: tail, ears, collar on the character in it (1 or 0), how many previews there are, and the milliseconds per frame they take
+int __fastcall luaWears(void* L) {
+  uintptr_t f = frameArg(L), b = f ? rd<uintptr_t>(f + FrameModel) : 0; const bool up = valid(b) && rd<uint32_t>(b + MLoaded);
+  for (const char* k : {"Tail_", "Ears_", "Neck_"}) pPushNumber(L, up && findOurs(b, k) ? 1 : 0); pPushNumber(L, (double)g_previews.size()); pPushNumber(L, g_previewMs); pPushNumber(L, g_photoCount); return 6;
+}
+#endif
 // OwOTailFeet(modelFrame [, "neck" or "head"]): where the character's feet are as its camera sees them: to the right, up, and how far away. For standing it on a backdrop.
 // With "neck" or "head": the middle of that, and half its width, to look at it closely.
 int __fastcall luaFeet(void* L) {
@@ -1497,12 +1623,12 @@ int __fastcall luaPlay(void* L) {
   }
   pPushNil(L); return 1;
 }
-// OwOTailView(show, others, most, range, move, hd, wag, autos, my bell, other bells): viewing limits, and the smooth models instead of the low-poly ones; range is from you, move (physics) from the camera
+// OwOTailView(show, others, most, range, move, hd, wag, autos, my bell, other bells, voices, worgen, previews of other addons, ears on flat portraits): viewing limits, and the smooth models instead of the low-poly ones; range is from you, move (physics) from the camera
 int __fastcall luaView(void* L) {
   for (int i = 1; i <= 5; ++i) if (!pIsNumber(L, i)) return 0;
   g_view = {pToNumber(L, 1) != 0, pToNumber(L, 2) != 0, (int)pToNumber(L, 3), pToNumber(L, 4), pToNumber(L, 5), pIsNumber(L, 6) && pToNumber(L, 6) != 0, !pIsNumber(L, 7) || pToNumber(L, 7) != 0, !pIsNumber(L, 8) || pToNumber(L, 8) != 0};
   g_rings = {!pIsNumber(L, 9) || pToNumber(L, 9) != 0, pIsNumber(L, 10) && pToNumber(L, 10) != 0, !pIsNumber(L, 11) || pToNumber(L, 11) != 0};
-  worgen::shown = !pIsNumber(L, 12) || pToNumber(L, 12) != 0;
+  worgen::shown = !pIsNumber(L, 12) || pToNumber(L, 12) != 0; g_previewsOn = !pIsNumber(L, 13) || pToNumber(L, 13) != 0; g_portraits = !pIsNumber(L, 14) || pToNumber(L, 14) != 0;
   return 0;
 }
 // OwOTailLoudness(my bell, other bells, voices, bell distance, voice distance, falloff [, 0 voice | 1 my bell | 2 other bell, yards]): volumes and the voices' distance in percent, the bells' in yards,
@@ -1570,7 +1696,7 @@ typedef void(__fastcall* LoadScriptsFn)();
 LoadScriptsFn oLoadScripts = nullptr;
 void __fastcall hkLoadScripts() {
   worgen::looked = false;
-  g_frames.clear(); g_uiRun = false;   // a new Lua state: the old frames are gone
+  g_frames.clear(); g_previews.clear(); g_windows.clear(); g_rounds.clear(); g_fits.clear(); g_uiRun = false;   // a new Lua state: the old frames are gone
   oLoadScripts();
   pRegister("OwOTail", reinterpret_cast<uintptr_t>(&luaTail));
   pRegister("OwOTailTune", reinterpret_cast<uintptr_t>(&luaTune));
@@ -1579,6 +1705,9 @@ void __fastcall hkLoadScripts() {
   pRegister("OwOTailDefault", reinterpret_cast<uintptr_t>(&luaDefault));
   pRegister("OwOTailFrame", reinterpret_cast<uintptr_t>(&luaFrame));
   pRegister("OwOTailFeet", reinterpret_cast<uintptr_t>(&luaFeet));
+#ifdef OWO_DEV
+  pRegister("OwOTailWears", reinterpret_cast<uintptr_t>(&luaWears));
+#endif
   pRegister("OwOTailSounds", reinterpret_cast<uintptr_t>(&luaSounds)); pRegister("OwOTailHeard", reinterpret_cast<uintptr_t>(&luaHeard));
   pRegister("OwOTailSound", reinterpret_cast<uintptr_t>(&luaSound));
   pRegister("OwOTailLook", reinterpret_cast<uintptr_t>(&luaLook));
@@ -1626,6 +1755,9 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
   g_self = reinterpret_cast<uintptr_t>(module); g_selfEnd = g_self + rd<uint32_t>(g_self + rd<uint32_t>(g_self + 0x3C) + 0x50);      // SizeOfImage
   bool ok = MH_Initialize() == MH_OK && hook(0x42A320, &hkCheck, oCheck) && hook(0x714260, &hkAnimate, oAnimate) && hook(0x511BC0, &hkOnFrame, oOnFrame) && hook(0x490250, &hkLoadScripts, oLoadScripts) &&
             hook(0x647E60, &hkLocate, oLocate);
+  if (ok && (rd<uint32_t>(kPreviewBuild) == 0x56EC8B55 || rd<uint8_t>(kPreviewBuild) == 0xE9) && !hook(kPreviewBuild, &hkPreview, oPreview)) logf("no previews");      // E9: another DLL was here first, ours goes in front of it
+  auto free = [](uintptr_t at, uint32_t first) { return rd<uint32_t>(at) == first || rd<uint8_t>(at) == 0xE9; };
+  if (ok && free(kPortrait, 0x83DC8B53) && free(kStrip, 0x83EC8B55) && !(hook(kStrip, &hkStrip, oStrip) && hook(kPortrait, &hkPortrait, oPortrait))) logf("no ears on portraits");
   findFmod();
   if (ok && rd<uint32_t>(0x71D6C0) == 0x83EC8B55 && !hook(0x71D6C0, &hkSkin, oSkin)) logf("own ears stay");
   if (ok && rd<uint32_t>(0x49DBE0) == 0x83EC8B55 && !hook(0x49DBE0, &hkEmote, oEmote)) logf("no emotes");

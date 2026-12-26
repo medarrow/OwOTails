@@ -270,4 +270,46 @@ inline Head readHead(uintptr_t h, uintptr_t skin, uintptr_t base) {
   return o;
 }
 
+// ---- portraits
+// A track's first key in the standing animation. n floats; false: it has none.
+inline bool standKey(uintptr_t track, uintptr_t base, int seq, int n, float* out) {
+  const uint32_t ranges = at<uint32_t>(track + 4), keys = std::min(at<uint32_t>(track + 12), at<uint32_t>(track + 20)); if (!keys) return false;
+  uint32_t first = at<int16_t>(track + 2) < 0 && (uint32_t)seq < ranges ? at<uint32_t>(base + at<uint32_t>(track + 8) + seq * 8) : 0; first = std::min(first, keys - 1);
+  const int size = n * (at<uint16_t>(track) > 1 ? 3 : 1);      // curved ones have two more values with each key
+  for (int i = 0; i < n; ++i) out[i] = at<float>(base + at<uint32_t>(track + 24) + (first * size + i) * 4); return true;
+}
+// Where a point of this bone is when the character stands: orcs, trolls and undead stoop, and their models don't.
+inline P3 standing(uintptr_t h, uintptr_t base, int bone, P3 p) {
+  int seq = 0; const uintptr_t anims = base + at<uint32_t>(h + 0x20), bones = base + at<uint32_t>(h + 0x38); const int nb = (int)at<uint32_t>(h + 0x34);
+  for (uint32_t i = 0, n = at<uint32_t>(h + 0x1C); i < n; ++i) if (at<uint32_t>(anims + i * 0x44) == 0) { seq = i; break; }      // Stand, its first variation
+  for (int deep = 0; bone >= 0 && bone < nb && deep < 64; ++deep) {
+    const uintptr_t b = bones + bone * 0x6C; const P3 o = at<P3>(b + 0x60); float t[3] = {}, q[4] = {0, 0, 0, 1}, s[3] = {1, 1, 1};
+    standKey(b + 0x0C, base, seq, 3, t); standKey(b + 0x28, base, seq, 4, q); standKey(b + 0x44, base, seq, 3, s);
+    const float x = (p.x - o.x) * s[0], y = (p.y - o.y) * s[1], z = (p.z - o.z) * s[2], cx = 2 * (q[1] * z - q[2] * y), cy = 2 * (q[2] * x - q[0] * z), cz = 2 * (q[0] * y - q[1] * x);
+    p = {x + q[3] * cx + q[1] * cz - q[2] * cy + o.x + t[0], y + q[3] * cy + q[2] * cx - q[0] * cz + o.y + t[1], z + q[3] * cz + q[0] * cy - q[1] * cx + o.z + t[2]};
+    const int up = at<int16_t>(b + 8); if (up >= bone) break; bone = up;
+  }
+  return p;
+}
+// Portrait cameras look at a bare head, and tall ears would end above the picture. This makes the head smaller and lower, as little as these ears need:
+// for the model's own portrait camera. top, side: how far the tips are from the head's middle. false: nothing to do.
+struct Fit { float size = 1, at[3] = {}; };
+inline bool portraitFit(uintptr_t h, uintptr_t base, const Head& d, double top, double side, Fit& out) {
+  if (d.bone < 0 || !at<uint32_t>(h + 0x12C)) return false; const uint16_t cam = at<uint16_t>(base + at<uint32_t>(h + 0x130)); if (cam >= at<uint32_t>(h + 0x124)) return false;
+  const uintptr_t c = base + at<uint32_t>(h + 0x128) + cam * 0x7C; const P3 eye = at<P3>(c + 0x2C), look = at<P3>(c + 0x54), mid = standing(h, base, d.bone, d.middle);
+  double f[3] = {look.x - eye.x, look.y - eye.y, look.z - eye.z}; const double len = std::sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]), flat = std::hypot(f[0], f[1]) / len; if (len < .01 || flat < .1) return false;
+  for (double& v : f) v /= len; const double right[3] = {f[1] / flat, -f[0] / flat, 0}, up[3] = {right[1] * f[2], -right[0] * f[2], right[0] * f[1] - right[1] * f[0]}, m[3] = {mid.x, mid.y, mid.z}, rel[3] = {mid.x - eye.x, mid.y - eye.y, mid.z - eye.z};
+  auto dot = [&](const double* v) { return rel[0] * v[0] + rel[1] * v[1] + rel[2] * v[2]; };
+  const double r = d.r, R = dot(f) * std::tan(at<float>(c + 4) / 2.8284), x = dot(right), y = dot(up); if (R < r) return false;      // R: from the middle of the picture to its edge
+  side *= std::abs(right[1]); double nx = x, ny = y, s = 1; bool ok = false;
+  for (; s > .5; s -= .02) {
+    const double low = 1.3 * r * s - .8 * R;      // the chin stays in it
+    nx = x * s; for (double down = 0; down < .22 && !ok; down += .04) if (ny = y - down * R; ny < low && down > 0) break; else ok = std::hypot(std::abs(nx) + side * s, ny + top * s) <= .93 * R;
+    if (ok) break;
+  }
+  if (!ok) ny = std::max(1.3 * r * s - .8 * R, std::min(y, .9 * R - top * s));      // the tallest ears may lose their tips: a head smaller than half says nothing any more
+  if (s > .999 && ny > y - .001) return false;
+  out.size = (float)s; for (int k = 0; k < 3; ++k) out.at[k] = (float)(m[k] * (1 - s) + right[k] * (nx - x) + up[k] * (ny - y)); return true;
+}
+
 }  // namespace body

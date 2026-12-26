@@ -7,7 +7,9 @@ local PAGE = "https://github.com/medarrow/OwOTails/releases"
 
 -- newest first; the first one is this version
 T.news = {
-  {"0.7.0", {"Ears can have colours of their own: Ears tab, Ear colours. They start as the tail's, and Match colours on that tab does just the ears.",
+  {"0.7.0", {"Ears, tails and collars show in other addons' windows too, such as portraits and dressing rooms. Options, General: In other addons' windows.",
+    "Ears and collars on the small round portraits, or live round 3D portraits if you have ClassicAPI. Options, General: Round portraits.",
+    "Ears can have colours of their own: Ears tab, Ear colours. They start as the tail's, and Match colours on that tab does just the ears.",
     "Tails outside the guild! You see the tail, ears, collar and worgen form of everybody who has OwO Tails, whatever their guild, and they see yours.",
     "The options choose whose tails you see: everyone, friends and guild, or guild only. Another one hides the collar text of strangers.",
     "Players you ignore are silent, and their collar says IGNORED.",

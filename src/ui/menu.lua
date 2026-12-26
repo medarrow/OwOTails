@@ -246,29 +246,13 @@ function T.Wear(code)
   if T.SetButtonIcon then T.SetButtonIcon(code) end
 end
 
--- The character, dressing and inspect windows show what their player wears; looked up again twice a second while they are open.
-function T.Watch(name, unit)
-  local m = getglobal(name)
-  if not m or not m.SetUnit then return end
-  local w = T.mirrors and T.mirrors[name] or CreateFrame("Frame", nil, m)
-  T.mirrors = T.mirrors or {} T.mirrors[name] = w
-  w.wait = 0
-  w:SetScript("OnShow", function() this.wait = 0 end)
-  w:SetScript("OnUpdate", function()
-    this.wait = this.wait - arg1
-    if this.wait > 0 then return end
-    this.wait = .5
-    local code = OwOTailLook(unit and unit() or "player")
-    if code ~= this.code then this.code = code OwOTailFrame(m, code, nil, UnitName(unit and unit() or "player")) end
-  end)
-end
-T.Watch("CharacterModelFrame") T.Watch("DressUpModel")
-function T.WatchInspect() T.Watch("InspectModelFrame", function() return InspectFrame and InspectFrame.unit or "target" end) end
-T.WatchInspect()      -- its window is an addon that loads when first used
+-- Every frame that shows a player wears what they wear: the DLL does that by itself, for all addons. These windows of the game keep it when the option is off.
+function T.Watch(name) local m = getglobal(name) if m and m.SetUnit then OwOTailFrame(m, "auto") end end
+T.Watch("CharacterModelFrame") T.Watch("DressUpModel") T.Watch("InspectModelFrame")      -- the last one is an addon that loads when first used
 T.loads = T.loads or CreateFrame("Frame")
 T.loads:RegisterEvent("ADDON_LOADED") T.loads:RegisterEvent("UNIT_MODEL_CHANGED")
 T.loads:SetScript("OnEvent", function()
-  if event == "ADDON_LOADED" then if arg1 == "Blizzard_InspectUI" then T.WatchInspect() end return end
+  if event == "ADDON_LOADED" then if arg1 == "Blizzard_InspectUI" then T.Watch("InspectModelFrame") end return end
   -- The client puts a new body together a moment after the change: only then there is something to copy
   if arg1 == "player" and T.shown and not T.posing then T.SetPose(T.pose) end
 end)

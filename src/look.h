@@ -293,6 +293,13 @@ inline std::string makeBlp(const uint8_t* mask, const uint8_t* coat, const Look&
   return packBlp(px, kW, kH, alpha);
 }
 // The ears' texture: left half the outside, right half the inside, from the base (top) to the tip.
+// How far the tips of the ears reach from the middle of a head of this radius: up, and to the side. foot: how far out they stand.
+constexpr float kEarTall[] = {0, .105f, .150f, .122f, .286f, .125f, .104f, .164f, .078f, .080f};      // the models, made for a head of .08
+static_assert(sizeof kEarTall / sizeof *kEarTall == sizeof kEars / sizeof *kEars);
+inline void earReach(const Look& l, double r, double foot, double& top, double& side) {
+  const Ear& k = kEars[l.ear]; const double spread = (l.earSpread - 128) / 127., place = std::clamp(k.place + spread * 16, 4., 85.) * .0174533, lean = (k.point + spread * 28) * .0174533, tall = kEarTall[l.ear] * r / .08 * (.4 + 1.2 * l.earSize / 255.);
+  top = foot * std::cos(place) + tall * std::cos(lean) + .5 * (l.earMove[0] - 128) / 127. * r; side = foot * std::sin(place) + tall * std::sin(lean);
+}
 inline std::string earKey(const Look& l) { char b[48]; snprintf(b, sizeof b, "ear2_%s%d_%06X_%06X_%06X", l.ear == kMishiEar ? "m" : "", l.mark, earColour(l, 0), earColour(l, 1), l.mark ? earColour(l, 2) : 0); return b; }
 inline std::string earBlp(const uint8_t* coat, const Look& l) {
   std::vector<uint8_t> px(kW * kH * 3); const uint32_t col[3] = {earColour(l, 0), earColour(l, 1), earColour(l, 2)}, inner = l.mark == 4 ? col[1] : mix(col[1], 0xF0A8A0, .42);      // skin shows through, unless there is fur inside
