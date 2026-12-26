@@ -33,9 +33,10 @@ void look() {
 }
 bool newer(uintptr_t unit) { return cata::looks.count(rd<uintptr_t>(unit + worgen::UnitRow)) != 0; }
 int sexOf(uintptr_t f) { return rd<uint32_t>(f + 0x90) >> 16 & 255 ? 1 : 0; }
+bool flying(uintptr_t f) { return (rd<uint32_t>(f + 0xB8) & 0x100000) != 0; }      // on a flight path, which counts as a mount too: there they sit on it
 bool wanted(uintptr_t unit) {
   if (who.empty() || !worgen::isRow(rd<uintptr_t>(unit + worgen::UnitRow))) return false;
-  uintptr_t f = rd<uintptr_t>(unit + UnitFields); if (!valid(f) || !(rd<uint32_t>(f + 8) & 0x10)) return false;
+  uintptr_t f = rd<uintptr_t>(unit + UnitFields); if (!valid(f) || !(rd<uint32_t>(f + 8) & 0x10) || flying(f)) return false;
   const char* name = pPlayerName(unit, 0); return name && who.count(name) && (rd<int>(f + FMount) > 0 || always.count(name)) && (!newer(unit) || able[sexOf(f)]);
 }
 void __fastcall hkMount(uintptr_t unit, void*) {

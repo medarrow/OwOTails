@@ -7,6 +7,7 @@ local PAGE = "https://github.com/medarrow/OwOTails/releases"
 
 -- newest first; the first one is this version
 T.news = {
+  {"0.7.1", {"Fixed: on a flight path, worgen with Running Wild sit on the gryphon or wyvern again."}},
   {"0.7.0", {"Ears, tails and collars show in other addons' windows too, such as portraits and dressing rooms. Options, General: In other addons' windows.",
     "Ears and collars on the small round portraits, or live round 3D portraits if you have ClassicAPI. Options, General: Round portraits.",
     "Running Wild! As a worgen, run on all fours instead of sitting on your mount: a tick box on the Worgen tab. Without a mount too: /worgen runwild force. For the Cataclysm worgen, install it once more with OwO Craft or OwOTails-Worgen.exe.",
