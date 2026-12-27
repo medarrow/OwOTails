@@ -52,6 +52,7 @@ end
 
 local b = CreateFrame("Button", "OwOTailsMinimapButton", Minimap)
 T.minimap = b
+b.ask = 0
 b:SetWidth(31) b:SetHeight(31) b:SetFrameStrata("MEDIUM") b:SetFrameLevel(8)
 b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight")
 b.icon = T.Tex(b, "BACKGROUND", OwOTailsPresets[1].icon, 20, 20, .06, .94, .06, .94) b.icon:SetPoint("TOPLEFT", b, "TOPLEFT", 7, -5)
@@ -61,7 +62,16 @@ b:RegisterForDrag("LeftButton")
 b:SetScript("OnClick", function() if arg1 == "RightButton" then T.ShowOptions() else toggle() end end)
 b:SetScript("OnDragStart", function() this.dragging = true end)
 b:SetScript("OnDragStop", function() this.dragging = nil if this.angle then T.Set("angle", this.angle) end end)
+-- pfUI's button panel looks for buttons while the game loads, before this one is made, and later only while it is open: ask it to look
+-- again, once. Five seconds later, so that a minimap button bag addon gets the button first if there is one.
+function T.AskPfui()
+  local p = pfUI and pfUI.addonbuttons
+  if p and p.ProcessButtons and b:IsVisible() and b:GetParent() == Minimap then pcall(p.ProcessButtons, p) end
+end
 b:SetScript("OnUpdate", function()
+  if this.ask then
+    if this.ask == 0 then this.ask = GetTime() + 5 elseif GetTime() >= this.ask and not this.dragging then this.ask = nil return T.AskPfui() end
+  end
   if not this.dragging or this:GetParent() ~= Minimap then return end
   local mx, my = Minimap:GetCenter()
   local x, y = GetCursorPosition()
@@ -71,7 +81,7 @@ b:SetScript("OnUpdate", function()
 end)
 T.Tip(b, "OwO Tails", "Click: customize your tail.\nRight-click: options.\nDrag: move this button.")
 function T.PlaceMinimap(angle)
-  if T.Get("minimap") == 0 then b:Hide() return end
+  if T.Get("minimap") == 0 then b:Hide() b.ask = 0 return end
   b:Show()
   if b:GetParent() ~= Minimap then return end   -- a minimap button bag addon has taken it: leave it there
   local a = math.rad(angle or T.Get("angle"))
