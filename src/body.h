@@ -59,7 +59,7 @@ inline Info read(uintptr_t h, uintptr_t skin, uintptr_t base, float place = .95f
     if (side[0] && side[1]) w = i;
   }
   if (w < 0 || pivot(w).z < .1f) return o;
-  const P3 wp = pivot(w); const float H = wp.z;
+  const P3 wp = pivot(w); const float H = wp.z, my = named ? wp.y : 0;   // the female gnome stands beside the middle of her model
 
   // Vertices of the bare body (geoset 0) and of the standard hair, boot, glove... pieces (x01).
   struct Vert { P3 p; int bone; bool bare; };
@@ -82,10 +82,10 @@ inline Info read(uintptr_t h, uintptr_t skin, uintptr_t base, float place = .95f
   // The tail starts on the back, a little below the waist.
   float z0 = H * (named ? place : place - .03f), back = 1e9f;
   for (auto& v : body)
-    if (v.bare && (named || v.bone <= w) && std::fabs(v.p.y) < .08f * H &&   // a creature's loincloth hangs on bones after the hip
+    if (v.bare && (named || v.bone <= w) && std::fabs(v.p.y - my) < .08f * H &&   // a creature's loincloth hangs on bones after the hip
         std::fabs(v.p.z - z0) < .08f * H) back = std::min(back, v.p.x);
   if (back > 1e8f) back = wp.x - .12f * H;
-  o.waist = w; o.anchor = {back + .035f * H, 0, z0}; o.size = .35f + .45f * H; o.ok = true;
+  o.waist = w; o.anchor = {back + .035f * H, my, z0}; o.size = .35f + .45f * H; o.ok = true;
 
   // Legs: from a low bone up to the last one that is still off to the side.
   Leg legs[2];
@@ -93,9 +93,9 @@ inline Info read(uintptr_t h, uintptr_t skin, uintptr_t base, float place = .95f
     float sg = side ? 1.f : -1.f, bestZ = -1;
     for (int i = 0; i < nb; ++i) {
       P3 p = pivot(i);
-      if (p.y * sg < .03f * H || p.z > .3f * H || p.z <= bestZ) continue;
+      if ((p.y - my) * sg < .03f * H || p.z > .3f * H || p.z <= bestZ) continue;
       int top = i, n = 0;
-      for (int k = parent(i); k >= 0 && k < nb && n < 32 && pivot(k).y * sg > .03f * H; k = parent(k), ++n) top = k;
+      for (int k = parent(i); k >= 0 && k < nb && n < 32 && (pivot(k).y - my) * sg > .03f * H; k = parent(k), ++n) top = k;
       float hz = pivot(top).z;
       if (hz < .6f * H || hz > 1.25f * H) continue;
       int knee = -1; float mid = (hz + p.z) / 2;
@@ -134,11 +134,11 @@ inline Info read(uintptr_t h, uintptr_t skin, uintptr_t base, float place = .95f
     top /= 2;
     float lo = H * 1.12f, hi = std::max(top - .02f * H, lo + .1f * H), bx[2] = {1e9f, 1e9f};
     for (auto& v : body)
-      if (v.bare && std::fabs(v.p.y) < .1f * H)
+      if (v.bare && std::fabs(v.p.y - my) < .1f * H)
         for (int e = 0; e < 2; ++e) if (std::fabs(v.p.z - (e ? hi : lo)) < .1f * H) bx[e] = std::min(bx[e], v.p.x);
     if (bx[0] < 1e8f && bx[1] < 1e8f) {
       float r = .17f * H; o.torso = o.limbs;
-      o.limb[o.limbs++] = {spine, {bx[0] + r, 0, lo + r * .5f}, {bx[1] + r, 0, hi - r * .5f}, r};
+      o.limb[o.limbs++] = {spine, {bx[0] + r, my, lo + r * .5f}, {bx[1] + r, my, hi - r * .5f}, r};
     }
   }
   return o;

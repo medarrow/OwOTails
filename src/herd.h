@@ -32,9 +32,14 @@ void addRace() {
   for (int x = 0; x < 2; ++x) firstSkin[x] = std::max({most[x][0], most[x][1], most[x][4]}) + 1, firstHair[x] = std::max(most[x][3], most[x][2]) + 1;
   std::vector<std::array<int, 4>> mine;                 // sex, slot, kind, which of S
   for (const R& r : old) if (!r[5] && (r[3] != 1 || !r[4])) for (int k = 0; k < kSlots; ++k) { R q = r; q[0] = ++id; q[1] = herd::kRace; q[5] = (r[3] == 2 || r[3] == 3 ? firstHair : firstSkin)[r[2]] + k; mine.push_back({(int)r[2], k, (int)r[3], (int)S.size()}); S.push_back(q); }
+  // The client counts them in one go: all of a sex, a kind and a variation have to be side by side, or it makes that list anew, too short, and writes past its end.
+  std::vector<int> order(S.size()), place(S.size()); for (size_t i = 0; i < S.size(); ++i) order[i] = (int)i;
+  std::stable_sort(order.begin(), order.end(), [&](int a, int b) { const R &p = S[a], &q = S[b]; return std::tie(p[2], p[3], p[4]) < std::tie(q[2], q[3], q[4]); });
+  { std::vector<R> sorted; for (size_t i = 0; i < order.size(); ++i) { place[order[i]] = (int)i; sorted.push_back(S[order[i]]); sorted.back()[0] = sec.most + 1 + (uint32_t)i; } S = sorted; } for (auto& m : mine) m[3] = place[m[3]];
   const uint32_t was = sec.rows, bytes = sec.count * 40, first = sec.most + 1; more(sec, S); longer(sec, id); const uint32_t base = sec.rows + (sec.count - (uint32_t)S.size()) * 40;
   for (uint32_t i = 0; i < S.size(); ++i) reinterpret_cast<uint32_t*>(uintptr_t(sec.index))[first + i] = base + i * 40;
   for (auto& s : cata::slots) for (auto& o : s) for (uint32_t** p : {&o.skin, &o.face, &o.cloth}) if (uint32_t at = (uint32_t)reinterpret_cast<uintptr_t>(*p); at >= was && at < was + bytes) *p = reinterpret_cast<uint32_t*>(uintptr_t(at - was + sec.rows));      // the worgen's rows moved along
+  for (uint32_t i = 0; i < first; ++i) if (uint32_t& at = reinterpret_cast<uint32_t*>(uintptr_t(sec.index))[i]; at >= was && at < was + bytes && rd<uint32_t>(at + 4) == cata::kRace) at = at - was + sec.rows;      // and the client has to find them there: it looks them up by number
   for (const auto& m : mine) slots[m[0]][m[1]].rows[m[2]].push_back(reinterpret_cast<uint32_t*>(uintptr_t(base + m[3] * 40)));
   std::vector<std::array<uint32_t, 6>> H; std::vector<R> B; const auto* h = reinterpret_cast<const std::array<uint32_t, 6>*>(uintptr_t(hairs.rows)); const R* b = reinterpret_cast<const R*>(uintptr_t(beards.rows));
   for (uint32_t i = 0; i < hairs.count; ++i) if (h[i][1] == kTauren) H.push_back(h[i]), H.back()[1] = herd::kRace;

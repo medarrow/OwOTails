@@ -57,7 +57,7 @@ inline Ring measure(uintptr_t h, uintptr_t skin, uintptr_t base, double shift = 
   uint32_t nv = at<uint32_t>(h + 0x44), nb = at<uint32_t>(h + 0x34); uintptr_t bones = base + at<uint32_t>(h + 0x38), verts = base + at<uint32_t>(h + 0x48), sub = base + at<uint32_t>(skin + 0x1C), list = base + at<uint32_t>(skin + 4), tri = base + at<uint32_t>(skin + 0xC);
   double r = hd.r; V3 p = v3(at<P3>(bones + hd.bone * 0x6C + 0x60)), q = p; int b = hd.bone;
   while (len(p - q) < .4 * r) { b = at<int16_t>(bones + b * 0x6C + 8); if (b < 0 || b >= (int)nb) return o; q = v3(at<P3>(bones + b * 0x6C + 0x60)); }
-  p.y = q.y = 0; V3 axis = unit(p - q, {0, 0, 1});
+  const double my = std::abs(p.y) > .02 ? p.y : 0; p.y = q.y = my; V3 axis = unit(p - q, {0, 0, 1});
   std::vector<Tri> tris, skinned; bool maned = false;      // skinned: without the mane
   for (uint32_t s = 0, ns = at<uint32_t>(skin + 0x18); s < ns && s < 512; ++s) {
     uintptr_t g = sub + s * 0x20; int id = at<uint16_t>(g); if (id != 0 && !(hd.faces && id == 102)) continue;
@@ -83,7 +83,7 @@ inline Ring measure(uintptr_t h, uintptr_t skin, uintptr_t base, double shift = 
     V3 front = g.mid + g.ahead * f.t, side = cross(g.up, g.ahead);
     for (double s = 3 * r; s > .8 * r; s -= .05 * r) {
       Hit a = cast(tris, front - g.ahead * s, side, 4.5 * r), b = cast(tris, front - g.ahead * s, side * -1., 4.5 * r); if (!a.tri || !b.tri || std::min(a.t, b.t) < s) continue;
-      g.mid = front - g.ahead * s; g.mid.y = 0; if (g.mid.x > p.x - .4 * r) return 0.;      // around the jaw
+      g.mid = front - g.ahead * s; g.mid.y = my; if (g.mid.x > p.x - .4 * r) return 0.;      // around the jaw
       double sum = 0;
       for (int c = 0; c < kCols; ++c) { d[c] = s; if (std::abs((c + kCols / 2) % kCols - kCols / 2) <= kCols / 4) { Hit x = cast(tris, g.mid, g.dir(c), 4.5 * r); if (!x.tri) return 0.; d[c] = std::min(x.t, 1.25 * s); } sum += d[c]; }
       return sum;
@@ -105,7 +105,7 @@ inline Ring measure(uintptr_t h, uintptr_t skin, uintptr_t base, double shift = 
     Ring g; frame(g, p - axis * (down * .12 * r), tail::rotate(axis, {0, 1, 0}, turn * 10 * .0174533)); slice(g);
     double sum = maned ? throat(g, d) : around(g, d, 4.5 * r); if (sum <= 0) continue;
     if (!maned) {
-    V3 c{}; for (int k = 0; k < kCols; ++k) c = c + g.dir(k) * (d[k] / kCols); g.mid = g.mid + c; g.mid.y = 0;
+    V3 c{}; for (int k = 0; k < kCols; ++k) c = c + g.dir(k) * (d[k] / kCols); g.mid = g.mid + c; g.mid.y = my;
     sum = around(g, d, 4.5 * r); if (sum <= 0) continue;
     }
     sum *= (1 + .012 * std::abs(turn)) * (1 - .022 * down); if (maned && sum < best) sum *= 1 + .05 * touches(g, d, d[kCols / 2]);
@@ -116,7 +116,7 @@ inline Ring measure(uintptr_t h, uintptr_t skin, uintptr_t base, double shift = 
   double R = 0; for (double x : hard) R += x / kCols;
   for (int n = 0; n < 8 && shift != 0; ++n) {      // step by step, as far as there is a neck
     Ring g = o; g.mid = g.mid + g.up * (shift * R / 8); slice(g); if ((maned ? throat(g, d) : around(g, d, 4.5 * r)) <= 0) break;
-    if (!maned) { V3 c{}; for (int k = 0; k < kCols; ++k) c = c + g.dir(k) * (d[k] / kCols); g.mid = g.mid + c * .5; g.mid.y = 0; if (around(g, d, 4.5 * r) <= 0) break; }
+    if (!maned) { V3 c{}; for (int k = 0; k < kCols; ++k) c = c + g.dir(k) * (d[k] / kCols); g.mid = g.mid + c * .5; g.mid.y = my; if (around(g, d, 4.5 * r) <= 0) break; }
     double w = 0; for (double x : d) w += x / kCols; if (w > 1.7 * R) break;
     o = g; std::copy(d, d + kCols, hard);
   }
