@@ -96,34 +96,35 @@ end
 -- The worgen form: right away when it changes, but at most every 3 seconds, and to whoever asks. Nothing for those who never were one.
 function S.Form() local o = T.form return "!w" .. o.wolf .. ":" .. o.coat + 1 .. ":" .. o.wolftail .. ":" .. o.shift .. (o.coat == T.cata and ":" .. T.PickCode() or "") end
 function S.Skin() return T.form.coat == T.cata and T.SkinCode() or "" end
+function S.Hide() return T.HideCode() end      -- a tauren's own fur, in a line of its own: "!c" in the guild, "OwO1 c" elsewhere
 function S.Head() return T.form.coat == T.cata and T.HeadNow() or 0 end
 function S.Ears() return T.form.coat == T.cata and T.EarsCode() or "" end
 function S.ShareForm() S.Changed() S.form = math.max(GetTime(), (S.formed or -100) + 3) end
 function S.Tick(now)
-  if S.form and now >= S.form and not T.shown then S.form = nil if IsInGuild() then S.formed = now T.Send(S.Form()) if (OwOTailLoad(T.Key() .. ".skin") or "") ~= "" then T.Send("!s" .. (S.Skin() ~= "" and S.Skin() or "0")) end if (OwOTailLoad(T.Key() .. ".wears") or "") ~= "" then T.Send("!e" .. (S.Ears() ~= "" and S.Ears() or "0")) end if (OwOTailLoad(T.Key() .. ".head") or "") ~= "" then T.Send("!h" .. S.Head()) end if T.shifter and (OwOTailLoad(T.Key() .. ".over") or "") ~= "" then T.Send("!b" .. T.form.over) end if (OwOTailLoad(T.Key() .. ".wild") or "") ~= "" then if T.Wild() == 3 then T.Send("!r1") end T.Send("!r" .. T.Wild()) end end end
+  if S.form and now >= S.form and not T.shown then S.form = nil if IsInGuild() then S.formed = now T.Send(S.Form()) if (OwOTailLoad(T.Key() .. ".hide") or "") ~= "" then T.Send("!c" .. (S.Hide() ~= "" and S.Hide() or "0")) end if (OwOTailLoad(T.Key() .. ".skin") or "") ~= "" then T.Send("!s" .. (S.Skin() ~= "" and S.Skin() or "0")) end if (OwOTailLoad(T.Key() .. ".wears") or "") ~= "" then T.Send("!e" .. (S.Ears() ~= "" and S.Ears() or "0")) end if (OwOTailLoad(T.Key() .. ".head") or "") ~= "" then T.Send("!h" .. S.Head()) end if T.shifter and (OwOTailLoad(T.Key() .. ".over") or "") ~= "" then T.Send("!b" .. T.form.over) end if (OwOTailLoad(T.Key() .. ".wild") or "") ~= "" then if T.Wild() == 3 then T.Send("!r1") end T.Send("!r" .. T.Wild()) end end end
   if S.queue[1] then S.Recall(5) end
   if S.TickVersion then S.TickVersion(now) end
   S.TickFar(now)
   if S.ask and now >= S.ask then S.ask = nil if IsInGuild() then T.Send("?") GuildRoster() end if not T.shown then T.Wear(T.Saved()) end end
   if S.share and now >= S.share then
     S.share = nil
-    if IsInGuild() then S.last = now T.Send(S.Mine()) if T.form.wolf == 1 or T.form.shift == 1 then S.form = math.max(now, (S.formed or -100) + 3) end end
+    if IsInGuild() then S.last = now T.Send(S.Mine()) if T.form.wolf == 1 or T.form.shift == 1 or S.Hide() ~= "" then S.form = math.max(now, (S.formed or -100) + 3) end end
   end
 end
 
 -- ------------------------------------------------------------------------------------------------ players outside the guild
 -- "OwO1" and words with a space between, each one's first letter says what it is: "t" and a packed look (pack.h), "a" the automatic tail, "n" none,
--- "w" the worgen form as in "!w", "s" the fur as in "!s", "e" how they wear the worgen's own ears as in "!e", "h1" the head of a Chimera as in "!h1" ("!h0": none), "b1" stays one when shapeshifted, "r1" runs on all fours instead of mounting, "r2" always, "r3" also when fast, "g" wags. Unknown ones are from a newer version and ignored, and so is what
+-- "w" the worgen form as in "!w", "s" the fur as in "!s", "e" how they wear the worgen's own ears as in "!e", "h1" the head of a Chimera as in "!h1" ("!h0": none), "b1" stays one when shapeshifted, "r1" runs on all fours instead of mounting, "r2" always, "r3" also when fast, "g" wags, "c" and a tauren's own fur in a line by itself ("c0": none). Unknown ones are from a newer version and ignored, and so is what
 -- comes after the last one: a drunk character adds " ...hic!".
 -- Said once on the LFT channel after logging in and after a change, so that everybody who is there knows. Whoever logs in later doesn't: when one of
 -- those comes into view they are told privately, with Turtle's hidden message to one player. The group is told when somebody joins.
 S.speak = true      -- also speak on LFT. The channel is hidden from chat by default, and other addons talk there too. nil: only listen
-S.LFT, S.out = "LFT", {}
+S.LFT, S.out, S.hides = "LFT", {}, {}
 -- The server lets new characters say nothing there ("You are unable to speak yet."), so a hello only counts once it comes back from the server.
 -- Until then S.saying holds it. Refused, or nothing back in 10 seconds: not said, and whoever comes into view is told privately. After a refusal
 -- not again before the next level, or half a day later for those who were silenced for another reason.
 function S.Said()
-  OwOTailSave(T.Key() .. ".hello", time() .. " " .. S.saying.text) OwOTailSave(T.Key() .. ".mute", "") S.saying = nil
+  OwOTailSave(T.Key() .. ".hello", time() .. " " .. S.saying.text) OwOTailSave(T.Key() .. ".mute", "") S.saying = nil S.SayHide("LFT")
   for _, o in pairs(S.far) do o.need = nil end
 end
 function S.Refused()
@@ -142,6 +143,7 @@ function S.Hello()
   if T.Wild() > 0 and (o.wolf == 1 or o.shift == 1) then s = s .. (T.Wild() == 3 and " r1 r3" or " r" .. T.Wild()) end
   return s
 end
+function S.SayHide(way, who) if (OwOTailLoad(T.Key() .. ".hide") or "") ~= "" then S.Say(way, "OwO1 c" .. (S.Hide() ~= "" and S.Hide() or "0"), who) end end
 function S.Channel() local id = GetChannelName(S.LFT) return id and id > 0 and id or nil end
 function S.Say(way, text, who)      -- one message at a time, so the server doesn't mind
   if table.getn(S.out) < 40 then table.insert(S.out, {way, text, who}) end
@@ -174,7 +176,7 @@ function S.Show(name)
   local known = S.InGroup(name) or S.IsFriend(name)
   local on = T.who == 1 or T.who == 2 and known
   local how = not known and T.Get("words") == 0 and 1 or 0
-  local key = (on and (o.look or "auto") or "0") .. how .. (on and o.form or "") .. (on and o.over or "") .. "r" .. (on and o.wild or "") .. "s" .. (on and o.skin or "") .. "e" .. (on and o.ears or "") .. "h" .. (on and o.head or "")
+  local key = (on and (o.look or "auto") or "0") .. how .. (on and o.form or "") .. (on and o.over or "") .. "r" .. (on and o.wild or "") .. "s" .. (on and o.skin or "") .. "e" .. (on and o.ears or "") .. "h" .. (on and o.head or "") .. "c" .. (on and S.hides[name] or "")
   if key == o.key then return end
   o.key = key
   if OwOTailsDefaults[name] and (not o.look or o.look == "auto") then OwOTailDefault(name, on and OwOTailsDefaults[name] or "0", 0)
@@ -183,7 +185,7 @@ function S.Show(name)
   if fur then OwOTailForm(name, tonumber(fur), tonumber(tail), tonumber(now), tonumber(fight), 0, pick) else OwOTailForm(name, 0) end
   OwOTailOver(name, on and o.over == "1" and 1 or 0)
   OwOTailSkin(name, on and o.skin or "")
-  OwOTailWorgenEars(name, on and o.ears or "")
+  OwOTailWorgenEars(name, on and o.ears or "") OwOTailHide(name, on and S.hides[name] or "")
   OwOTailHead(name, on and tonumber(o.head or 0) or 0)
   OwOTailWild(name, on and tonumber(o.wild or 0) or 0)
 end
@@ -205,13 +207,14 @@ function S.HearFar(text, sender, way)      -- strangers: nothing in here is take
     elseif kind == "h" and string.find(rest, "^%d%d?$") then head = rest
     elseif kind == "b" and (rest == "1" or rest == "0") then over = rest
     elseif kind == "r" and string.find(rest, "^[0-3]$") then wild = rest
+    elseif kind == "c" and (rest == "0" or string.len(rest) == 19 and string.find(rest, "^[%w_%-]+$")) then S.many = (S.many or 0) + (S.hides[sender] and 0 or 1) S.hides[sender] = rest S.Show(sender)
     elseif kind == "g" and rest == "" then wag = true end
   end
   if wag then OwOTailWag(sender, "wag", 5, 1) end
   if not look or S.InGuild(sender) then return end      -- guild members say it there
   if not S.far[sender] then
     S.many = (S.many or 0) + 1
-    if S.many > 3000 then S.many, S.far = 1, {} end      -- somebody is making them up, or it is a very long evening
+    if S.many > 3000 then S.many, S.far, S.hides = 1, {}, {} end      -- somebody is making them up, or it is a very long evening
     S.far[sender] = o
   end
   if way == "LFT" then o.need = true end      -- they came after I said mine
@@ -237,10 +240,10 @@ function S.TickFar(now)
     if S.speak and S.Channel() and not S.Muted() and not (said == s and math.abs(time() - at) < 600) then      -- not again after every /reload
       S.saying = {text = s, at = now} S.Say("LFT", s)
     end
-    S.greet = nil S.Say("group", s)
+    S.greet = nil S.Say("group", s) S.SayHide("group")
   end
   if S.saying and now - S.saying.at > 10 then S.saying = nil end
-  if S.greet and now >= S.greet and not S.hello and not T.shown then S.greet = nil S.Say("group", S.Hello()) end
+  if S.greet and now >= S.greet and not S.hello and not T.shown then S.greet = nil S.Say("group", S.Hello()) S.SayHide("group") end
   if now >= (S.looked or 0) then
     S.looked, S.near = now + 2, {}
     if next(S.far) then
@@ -248,7 +251,7 @@ function S.TickFar(now)
       for name in string.gfind(OwOTailNear(), "[^,]+") do
         S.near[name] = true
         local o = S.far[name]
-        if o and o.need and not S.hello and not S.saying and n < 5 then n = n + 1 o.need = nil s = s or S.Hello() S.Say("private", s, name) end
+        if o and o.need and not S.hello and not S.saying and n < 5 then n = n + 1 o.need = nil s = s or S.Hello() S.Say("private", s, name) S.SayHide("private", name) end
       end
     end
   end
@@ -278,6 +281,7 @@ function S.Hear(prefix, text, channel, sender)
   local _, _, over = string.find(text, "^!b([01])$")      -- apart from the form: 0.6.2 and older would not take a longer one
   if over then return OwOTailOver(sender, tonumber(over)) end
   if string.sub(text, 1, 2) == "!s" then return OwOTailSkin(sender, string.len(text) <= 162 and string.sub(text, 3) or "") end
+  if string.sub(text, 1, 2) == "!c" then return OwOTailHide(sender, string.len(text) == 21 and string.sub(text, 3) or "") end
   local _, _, head = string.find(text, "^!h(%d%d?)$")
   if head then return OwOTailHead(sender, tonumber(head)) end
   if string.sub(text, 1, 2) == "!e" then local c = string.sub(text, 3) return OwOTailWorgenEars(sender, S.IsEars(c) and c or "") end
