@@ -103,7 +103,8 @@ int slotOf(const skins::Skin& skin, int sex, const Pick& p) {
   return old + 1;
 }
 void(__fastcall* oTables)() = nullptr;
-void __fastcall hkTables() { addRace(); oTables(); }      // the client is about to build its tables of looks
+void (*moreRaces)() = nullptr; int (*dressing)(uintptr_t unit) = nullptr; void (*asOurs)(uint32_t* data, int slot) = nullptr; int hide = 0;      // herd.h: the tauren
+void __fastcall hkTables() { addRace(); if (moreRaces) moreRaces(); oTables(); }      // the client is about to build its tables of looks
 
 // Many places in the client only dress a player whose display is the native one. A worgen is one, also over a druid's form: so for as long
 // as this lives, the two are the same.
@@ -120,8 +121,9 @@ const Pick* building = nullptr;                          // while a worgen is pu
 typedef void(__fastcall* BuildFn)(uintptr_t unit, void*); typedef bool(__fastcall* InitFn)(uintptr_t component, void*, const uint32_t* data);
 BuildFn oBuild = nullptr; InitFn oInit = nullptr;
 std::map<uintptr_t, Pick> looks;                         // by display row
-void __fastcall hkBuild(uintptr_t unit, void*) { auto it = looks.find(rd<uintptr_t>(unit + 0xB34)); building = it == looks.end() ? nullptr : &it->second; Native n(unit, building != nullptr); oBuild(unit, nullptr); building = nullptr; }
+void __fastcall hkBuild(uintptr_t unit, void*) { auto it = looks.find(rd<uintptr_t>(unit + 0xB34)); building = it == looks.end() ? nullptr : &it->second; hide = !building && dressing ? dressing(unit) : 0; Native n(unit, building != nullptr); oBuild(unit, nullptr); building = nullptr; hide = 0; }
 bool __fastcall hkInit(uintptr_t component, void*, const uint32_t* data) {      // data: race, sex, hair colour, skin, -, face, facial hair, hair style, ...
+  if (!building && hide && data && data[0] == 6) { uint32_t c[0x5B]; memcpy(c, data, sizeof c); asOurs(c, hide); return oInit(component, nullptr, c); }
   if (!building || !data) return oInit(component, nullptr, data);
   uint32_t c[0x5B]; memcpy(c, data, sizeof c); c[0] = kRace; c[1] = c[1] ? 1 : 0; c[2] = 0; c[3] = building->slot ? kFurs[c[1]] + building->slot - 1 : building->fur; c[5] = building->slot ? 0 : building->face; c[6] = building->beard * kEars + building->ears; c[7] = building->mane;
   return oInit(component, nullptr, c);

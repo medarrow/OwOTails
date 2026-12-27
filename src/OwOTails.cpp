@@ -44,6 +44,7 @@ namespace { void logf(const char* f, ...); }
 #include "skins.h"
 #include "tailsim.h"
 #include "wearears.h"
+#include "hides.h"
 #include "chimera.h"
 #include <thread>
 
@@ -1392,6 +1393,7 @@ const Look* lookOf(uint64_t g, uintptr_t u, uint64_t me) {
 bool nearby(uintptr_t a, uintptr_t b) { double d2 = 0; for (int k = 0; k < 3; ++k) { double d = rd<float>(a + UnitPos + k * 4) - rd<float>(b + UnitPos + k * 4); d2 += d * d; } return d2 < 60 * 60; }
 #include "cata.h"
 #include "worgen.h"
+#include "herd.h"
 void dressHead(uintptr_t body, uintptr_t unit, bool close, bool glow) {      // face, eyes and head together: with another head the worgen's own face and glow are gone
   const int head = g_view.show ? worgen::headOf(unit) : 0; setHead(body, head, head ? worgen::furOf(unit) : nullptr); const bool other = head && findOurs(body, "Head_");
   if (!other) setFace(body, close ? worgen::sharpOf(unit) : ""); setGlow(body, glow && !other ? worgen::eyesOf(unit) : nullptr);
@@ -1410,7 +1412,7 @@ void update() {
   for (uint64_t g : guids) {
     uintptr_t u = pObjectPtr(kPlayer, nullptr, g, 0);
     if (!valid(u)) continue;
-    const bool wolf = worgen::shift(u); wild::tick(u);
+    const bool wolf = worgen::shift(u); herd::tick(u); wild::tick(u);
     uintptr_t body = rd<uintptr_t>(u + UnitModel);
     if (!valid(body) || !rd<uint32_t>(body + MLoaded)) continue;
     const Look* want = lookOf(g, u, me); worgen::Seen& changed = worgen::seen[g]; if (changed.puff && g_view.show && (g == me || !valid(self) || nearby(u, self))) worgen::puff(g, u, changed.puff == 1, want); changed.puff = 0; if (wolf) want = worgen::dress(g, u, want);
@@ -1755,6 +1757,14 @@ int __fastcall luaWorgen(void* L) {
   for (int n : {1, cata::kFurs[sex], (int)cata::faces[sex][p.fur].size(), calm, cata::kManes[sex], cata::kEars, cata::kBeards[sex]}) pPushNumber(L, n); return 7;
 }
 // OwOTailSkin(name [, code | "" [, 1: being tried in the menu]]): this player's own colours and pattern as the newer worgen (skins.h). Returns 1 if they have some, whether it is seen on them now (nil: it is being made), and whether it counts as lore-friendly
+// OwOTailHide(name [, code | ""]): this player's own fur as a tauren (hides.h). Returns 1 if they have one, whether it is seen on them now (nil: it is being made; 0: can't be), and whether it counts as lore-friendly
+int __fastcall luaHide(void* L) {
+  std::string who = str(L, 1); if (who.empty()) return 0;
+  if (pIsString(L, 2)) { skins::Skin s; std::string c = str(L, 2); if (c.size() == 19 && skins::parse(c, s) && s.pattern >= 0 && s.pattern < hides::kPatterns) { if (herd::furs.size() > 5000) herd::furs.clear(); herd::furs[who] = s; } else herd::furs.erase(who); }
+  uint64_t g = playerNamed(who.c_str()); uintptr_t u = g ? pObjectPtr(kPlayer, nullptr, g, 0) : 0; const bool done = valid(u) && herd::tick(u);
+  auto it = herd::furs.find(who); if (it == herd::furs.end()) return 0;
+  pPushNumber(L, 1); if (done) pPushNumber(L, herd::worn.count(g) ? 1 : 0); else pPushNil(L); if (skins::lore(it->second)) pPushNumber(L, 1); else pPushNil(L); return 3;
+}
 int __fastcall luaSkin(void* L) {
   std::string who = str(L, 1); if (who.empty()) return 0;
   if (pIsString(L, 2)) { skins::Skin s; if (skins::parse(str(L, 2), s)) { if (worgen::furs.size() > 5000) worgen::furs.clear(); worgen::furs[who] = s; } else worgen::furs.erase(who); }
@@ -1921,7 +1931,7 @@ void __fastcall hkLoadScripts() {
   pRegister("OwOTailVersion", reinterpret_cast<uintptr_t>(&luaVersion));
   pRegister("OwOTailGuild", reinterpret_cast<uintptr_t>(&luaGuild)); pRegister("OwOTailPack", reinterpret_cast<uintptr_t>(&luaPack)); pRegister("OwOTailUnpack", reinterpret_cast<uintptr_t>(&luaUnpack));
   pRegister("OwOTailNear", reinterpret_cast<uintptr_t>(&luaNear)); pRegister("OwOTailIgnore", reinterpret_cast<uintptr_t>(&luaIgnore));
-  pRegister("OwOTailForm", reinterpret_cast<uintptr_t>(&luaForm)); pRegister("OwOTailWorgenEars", reinterpret_cast<uintptr_t>(&luaWorgenEars)); pRegister("OwOTailHead", reinterpret_cast<uintptr_t>(&luaHead)); pRegister("OwOTailOver", reinterpret_cast<uintptr_t>(&luaOver)); pRegister("OwOTailWorgen", reinterpret_cast<uintptr_t>(&luaWorgen)); pRegister("OwOTailWild", reinterpret_cast<uintptr_t>(&luaWild)); pRegister("OwOTailSkin", reinterpret_cast<uintptr_t>(&luaSkin));
+  pRegister("OwOTailHide", reinterpret_cast<uintptr_t>(&luaHide)); pRegister("OwOTailForm", reinterpret_cast<uintptr_t>(&luaForm)); pRegister("OwOTailWorgenEars", reinterpret_cast<uintptr_t>(&luaWorgenEars)); pRegister("OwOTailHead", reinterpret_cast<uintptr_t>(&luaHead)); pRegister("OwOTailOver", reinterpret_cast<uintptr_t>(&luaOver)); pRegister("OwOTailWorgen", reinterpret_cast<uintptr_t>(&luaWorgen)); pRegister("OwOTailWild", reinterpret_cast<uintptr_t>(&luaWild)); pRegister("OwOTailSkin", reinterpret_cast<uintptr_t>(&luaSkin));
   pRegister("OwOTailWag", reinterpret_cast<uintptr_t>(&luaWag));
 #ifdef OWO_DEV
   pRegister("OwOTailPreview", reinterpret_cast<uintptr_t>(&luaPreview));
@@ -1971,6 +1981,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
     && hook(worgen::kToggles[0], &worgen::hkToggle<0>, worgen::oToggle[0]) && hook(worgen::kToggles[1], &worgen::hkToggle<1>, worgen::oToggle[1]) && hook(worgen::kToggles[2], &worgen::hkToggle<2>, worgen::oToggle[2]) && hook(worgen::kToggles[3], &worgen::hkToggle<3>, worgen::oToggle[3]))) logf("gear changes in a form show when it ends");
   if (ok && !(worgen::oUpdate && mine(wild::kMount, 0x83EC8B55) && mine(wild::kPlay, 0x83EC8B55) && mine(wild::kMeasure, 0x83EC8B55) && hook(wild::kPlay, &wild::hkPlay, wild::oPlay) && hook(wild::kMeasure, &wild::hkMeasure, wild::oMeasure) && hook(wild::kMount, &wild::hkMount, wild::oMount))) logf("no running wild");
   if (ok && !(mine(0x623C80, 0x83DC8B53) && mine(0x459270, 0x3BEC8B55) && mine(0x458250, 0xF18B5653) && hook(0x459270, &worgen::hkSoundOf, worgen::oSoundOf) && hook(0x623C80, &worgen::hkEmoteSound, worgen::oEmoteSound) && hook(0x458250, &worgen::hkErrorSound, worgen::oErrorSound))) logf("no worgen voices");
+  cata::moreRaces = herd::addRace; cata::dressing = herd::dressing; cata::asOurs = herd::data;
   if (!ok || !mine(cata::kTables, 0x83EC8B55) || !mine(cata::kBuild, 0x83DC8B53) || !mine(cata::kInit, 0x53EC8B55) || !mine(cata::kHelmet, 0x81EC8B55) || !(hook(cata::kTables, &cata::hkTables, cata::oTables) && hook(cata::kBuild, &cata::hkBuild, cata::oBuild) && hook(cata::kInit, &cata::hkInit, cata::oInit) && hook(cata::kHelmet, &cata::hkHelmet, cata::oHelmet))) logf("no newer worgen");
   srand(GetTickCount());
   logf("OwOTails " VERSION BETA " build " BUILD_ID ": hooks %s", ok ? "ok" : "FAILED");

@@ -17,6 +17,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <functional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -84,14 +85,15 @@ inline std::string whole(const std::string& path) {
   char b[65536]; while (size_t n = fread(b, 1, sizeof b, f)) s.append(b, n);
   fclose(f); return s;
 }
-inline bool readBlp(const std::string& path, Pic& p) {      // with a palette, as worgen_models.py writes them
-  std::string d = whole(path); uint32_t h[37]; if (d.size() < 1172) return false;
+inline bool readPic(const std::string& d, Pic& p) {      // with a palette, as worgen_models.py writes them and as the game has its skins
+  uint32_t h[37]; if (d.size() < 1172) return false;
   memcpy(h, d.data(), sizeof h); if (memcmp(d.data(), "BLP2", 4) || h[1] != 1 || (h[2] & 255) != 1 || h[3] > 1024 || h[4] > 1024 || !h[3] || !h[4]) return false;
   size_t n = (size_t)h[3] * h[4], at = h[5]; if (at + n > d.size()) return false;
-  p.w = h[3]; p.h = h[4]; p.px.resize(n * 3); if ((h[2] >> 8 & 255) == 8 && at + 2 * n <= d.size()) p.alpha.assign(d.begin() + at + n, d.begin() + at + 2 * n); const uint8_t *pal = reinterpret_cast<const uint8_t*>(d.data()) + 148, *q = reinterpret_cast<const uint8_t*>(d.data()) + at;
+  p.w = h[3]; p.h = h[4]; p.px.resize(n * 3); if ((h[2] >> 8 & 255) == 8 && at + 2 * n <= d.size()) p.alpha.assign(d.begin() + at + n, d.begin() + at + 2 * n); else if ((h[2] >> 8 & 255) == 1 && at + n + (n + 7) / 8 <= d.size()) { p.alpha.resize(n); for (size_t i = 0; i < n; ++i) p.alpha[i] = (uint8_t)d[at + n + i / 8] >> i % 8 & 1 ? 255 : 0; } const uint8_t *pal = reinterpret_cast<const uint8_t*>(d.data()) + 148, *q = reinterpret_cast<const uint8_t*>(d.data()) + at;
   for (size_t i = 0; i < n; ++i) for (int c = 0; c < 3; ++c) p.px[i * 3 + c] = pal[q[i] * 4 + 2 - c];
   return true;
 }
+inline bool readBlp(const std::string& path, Pic& p) { return readPic(whole(path), p); }
 // 256 colours that suit the picture: boxes of colours are cut in two where they are widest
 inline std::string packPalette(const std::vector<uint8_t>& px, int w, int h, std::vector<uint8_t> alpha = {}) {
   struct Cell { uint32_t n = 0, s[3] = {}; }; std::vector<Cell> cell(1 << 18); auto key = [](const uint8_t* p) { return (p[0] >> 2) << 12 | (p[1] >> 2) << 6 | p[2] >> 2; };
@@ -241,7 +243,7 @@ inline void sew(Pic& p, const Cloth& c) {
 }
 
 // ---- making them
-struct Job { std::string code; Skin skin; int sex = 0, face = 0, fur = 0; bool big = false; };      // face, fur: numbers of the pictures
+struct Job { std::string code; Skin skin; int sex = 0, face = 0, fur = 0; bool big = false; std::function<bool()> work = nullptr; };      // face, fur: numbers of the pictures; work: something else to make (herd.h)
 inline std::string name(const Skin& s, int sex) { char b[64]; int n = snprintf(b, sizeof b, "s1%c%d", sex ? 'f' : 'm', s.pattern); for (uint32_t c : s.colour) n += snprintf(b + n, sizeof b - n, "_%06X", c & 0xFFFFFF); return b; }      // no letters that differ in case only: Windows doesn't tell them apart
 struct Files { std::string skin, extra, low, up, big; };
 inline std::string eyeName(const Eyes& e) { char b[40] = ""; if (e.own()) snprintf(b, sizeof b, "_e%d_%06X_%06X_%06X", e.kind, e.iris & 0xFFFFFF, e.pupil & 0xFFFFFF, e.white & 0xFFFFFF); return b; }
@@ -360,7 +362,7 @@ struct Maker {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); CreateDirectoryA(to.c_str(), nullptr);
     for (;;) {
       Job j; { std::unique_lock<std::mutex> g(lock); wake.wait(g, [this] { return !jobs.empty(); }); j = jobs.front(); jobs.pop_front(); }
-      bool ok = make(maps, from, to, j.skin, j.sex, j.face, j.fur, j.big) && makeCloth(from, to, j.skin, j.sex, j.fur); ++(ok ? made : failed);
+      bool ok = j.work ? j.work() : make(maps, from, to, j.skin, j.sex, j.face, j.fur, j.big) && makeCloth(from, to, j.skin, j.sex, j.fur); ++(ok ? made : failed);
       std::lock_guard<std::mutex> g(lock); state[j.code] = ok ? 1 : 2;
     }
   }
