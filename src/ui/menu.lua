@@ -36,7 +36,7 @@ T.skinkinds = {"Standard", "Lore-friendly", "Animal", "Fantasy"}
 T.skinall = {{"One colour", 1, "fh", "6A4A32E8D8BC2C2B302A1C183A2418F4F4F2"}, {"Pale belly", 1, "fbh", "8A6A48E8D8BC2C2B302A1C184A3424F4F4F2"}, {"Dark back", 2, "fbmh", "9A948CE4E0D82C2B302A1C182C2B30F4F4F2"},
   {"War paint", 2, "fmh", "5A5048E8D8BCB02A202A1C182A221EF4F4F2"}, {"Hellhound", 2, "fmpha", "F2F3F8FFFFFF66666F24232BC6D0E22A2930"}, {"Fox", 3, "fbph", "D9662AF6EAD62C2B302A1C18B04A1EF4F4F2"},
   {"Tiger", 3, "fbmh", "E58A2CF7ECD8231A162A1C183A241AF4F4F2"}, {"Snow leopard", 3, "fbmh", "CFD2D8F7F7F534353C2A1C18E6E8ECF4F4F2"}, {"Husky", 3, "fbmh", "F1F1EEFFFFFF4A50602A1C184A5060F4F4F2"},
-  {"Calico", 3, "fmph", "F3EEE6FFFFFFD57A342E2422D57A34F4F4F2"}, {"Sparkle dog", 4, "fbmpha", "2F8FFFD8F6FFFF3FAE7A35FFFF5CC0FFF06A"}}
+  {"Calico", 3, "fmph", "F3EEE6FFFFFFD57A342E2422D57A34F4F4F2"}, {"Sparkle dog", 4, "fbmpha", "2F8FFFD8F6FFFF3FAE7A35FFFF5CC0FFF06A"}, {"Born worgen", 2, "fbh", "5C5850DCD5BC2C2B302A1C18262428F4F4F2"}}
 T.bottoms = {"Leather", "Plain", "Striped", "Dotted", "Checked", "Hearts", "Paw prints", "Edged"} T.tops = T.bottoms      -- cloths of skins.h
 T.pupils = {"Usual", "Round pupils", "Slit pupils", "Wide pupils", "One colour"} T.glows = {"None", "Faint", "Soft", "Bright"}      -- skins.h
 T.eyehues = {15245360, 1052692, 15789284, 16720932}      -- what iris, pupil, white and glow start with
@@ -53,7 +53,7 @@ T.cheads = {"Worgen", "Cat", "Tiger", "Lion"}      -- the Chimera: heads of asse
 T.wilds = {"Off", "On my mount", "When I'm fast"}
 T.wolftails = {"Worgen tail", "My usual tail", "None"}
 T.shifts = {"No change", "Turn worgen"}
-T.collars = {"None", "Plain", "Studs", "Spikes"}
+T.collars = {"None", "Plain", "Studs", "Spikes", "Cone of shame"}
 T.bells = {"None", "Round bell", "Cowbell"}
 T.fonts = {"Playful", "Friz (game)", "Morpheus (game)", "Skurri (game)", "Classic", "Block", "Typewriter", "Handwritten"}
 T.fontfiles = {"Interface\\AddOns\\OwOTails\\fonts\\comicbd.ttf", "Fonts\\FRIZQT__.TTF", "Fonts\\MORPHEUS.TTF", "Fonts\\SKURRI.TTF", "Interface\\AddOns\\OwOTails\\fonts\\georgiab.ttf",
@@ -82,7 +82,7 @@ end
 T.Personal()
 -- Things that aren't finished, for those who know the passphrase: /tails unlock <passphrase>. It only opens the choice. Like the secret word it stands
 -- nowhere, only what it adds up to; .scratch/passphrase.py writes that. {0, 0}: nothing opens it.
-T.passes = {chimera = {0, 0}}
+T.passes = {chimera = {1261805496, 1334681257}}
 T.opened = {} for n in string.gfind(OwOTailLoad("unlocked") or "", "%a+") do T.opened[n] = true end
 -- kind, key, label, tooltip; tab: 1 unless said otherwise. Sliders are 0-255 in the code.
 T.options = {
@@ -123,7 +123,7 @@ T.options = {
   {"slide", 11, "Position", "Further back, or closer to the face.", function(v) return string.format("%+d", (v - 128) * 100 / 127) end, tab = 2},
   {"slide", 12, "Turn", "Facing inwards and forwards, or out to the sides.", function(v) return string.format("%+d", (v - 128) * 90 / 127) end, tab = 2},
   {"slide", 13, "Tilt", "Leaning back, or leaning forward.", function(v) return string.format("%+d", (v - 128) * 50 / 127) end, tab = 2},
-  {"choice", "collar", "Collar", "A collar around your neck.", tab = 3},
+  {"choice", "collar", "Collar", "A collar around your neck. The cone of shame is what dogs wear after the vet; players with an older version see a plain collar.", tab = 3},
   {"choice", "bell", "Bell", "A little round bell or a cowbell that swings and jingles as you move. The sound can be turned off in the options.", tab = 3},
   {"choice", "ring", "Bell sound", "What the bell sounds like when it swings, or Off to keep it quiet for everybody. The options have a switch for all bells.", tab = 3},
   {"choice", "tag", "Tag", "A plate on the band, or a tag that swings from it.", tab = 3},
@@ -180,7 +180,7 @@ T.options = {
   {"slide", 6, "Tilt", "Leaning back, or leaning forward.", function(v) return string.format("%+d", (v - 128) * 40 / 127) end, tab = 6, fp = 4, cata = 1},
   {"parts", "part", "Part", "", tab = 7},
   {"choice", "skinkind", "Category", "Which patterns are listed below. Others can choose to see only the lore-friendly furs, in natural colours: Options, General, Show custom skins.", tab = 7},
-  {"choice", "skin", "Pattern", "A fur in colours of your own, for the Cataclysm worgen. My own fur: one of those the worgen comes with. Each pattern starts with colours that suit it.", tab = 7},
+  {"choice", "skin", "Pattern", "A fur in colours of your own, for the Cataclysm worgen. My own fur: one of those the worgen comes with. Each pattern starts with colours that suit it. Born worgen has the markings of the usual furs in your colours, and each face brings its own.", tab = 7},
   {"choice", "wfur", "Colour", "The furs the worgen comes with. Like me: goes by your own skin colour. The ghostly ones are the death knights'.", tab = 7, cata = 1, usual = 1},
   {"choice", "chead", "Head", "The Chimera: another animal's head on the worgen's body, in the colours of your fur. Not finished yet: the neck shows a seam, and helmets don't fit.", tab = 5, cata = 1, lock = "chimera"},
   {"skincolor", 1, "Fur", "Most of the fur. Click the colour to mix your own.", tab = 7, part = "f", same = 1},      -- same: in the line of the one before, only one of them shows
@@ -241,13 +241,13 @@ function T.EarBits(l)
 end
 -- Which colour a line of the menu is about: those of the ears are the tail's until they have their own.
 function T.Hue(key) return key > 6 and T.look.eown ~= 1 and key - 6 or key end
-function T.SoundCode(sounds, size, weight, beast, ears)
-  local s, own = "S", (size or 128) ~= 128 or (weight or 128) ~= 128 or beast == 1 or ears ~= nil
-  for i, m in ipairs(T.standard) do own = own or sounds[i] ~= m s = s .. string.format("%06X", sounds[i] + (ears and ears[i] or 0) + (i == 7 and (size and math.mod(size + 128, 256) * 65536 or 0) + (beast == 1 and 32768 or 0) or i == 8 and weight and math.mod(weight + 128, 256) * 65536 or 0)) end
+function T.SoundCode(sounds, size, weight, beast, ears, cone)
+  local s, own = "S", (size or 128) ~= 128 or (weight or 128) ~= 128 or beast == 1 or ears ~= nil or cone
+  for i, m in ipairs(T.standard) do own = own or sounds[i] ~= m s = s .. string.format("%06X", sounds[i] + (ears and ears[i] or 0) + (i == 7 and (size and math.mod(size + 128, 256) * 65536 or 0) + (beast == 1 and 32768 or 0) or i == 8 and (weight and math.mod(weight + 128, 256) * 65536 or 0) + (cone and 32768 or 0) or 0)) end
   return own and s or ""
 end
 function T.Decode(code)
-  local sounds, size, weight, beast, ears = {}, 128, 128, 0, nil for i, m in ipairs(T.standard) do sounds[i] = m end
+  local sounds, size, weight, beast, ears, cone = {}, 128, 128, 0, nil, nil for i, m in ipairs(T.standard) do sounds[i] = m end
   local cut = 1 + 6 * table.getn(T.voicekinds)
   if type(code) == "string" and string.len(code) >= 36 + cut and string.sub(code, -cut, -cut) == "S" then
     local tail = string.sub(code, 1 - cut)
@@ -257,6 +257,7 @@ function T.Decode(code)
     local function top(i) return tonumber(string.sub(tail, i * 6 - 5, i * 6 - 4), 16) end
     local a, b, c = top(1) * 256 + top(2), top(3) * 256 + top(4), top(6) * 256 + math.mod(math.floor(tonumber(string.sub(tail, 37, 42), 16) / 128), 256)
     if a + b + c > 0 then ears = {T.Wide(a), T.Wide(b), T.Wide(c)} end
+    cone = tonumber(string.sub(tail, 45, 45), 16) >= 8
     code = string.sub(code, 1, -1 - cut)
   end
   if type(code) ~= "string" or (string.len(code) ~= 36 and string.len(code) ~= 37 and string.len(code) ~= 39 and string.len(code) ~= 40 and string.len(code) ~= 46 and string.len(code) ~= 54 and (string.len(code) < 83 or string.len(code) > 133 or math.mod(string.len(code), 2) == 0)) or string.sub(code, 1, 3) ~= "T1:" or string.find(code, "[^0-9A-Fa-f]", 4) then return end
@@ -269,7 +270,8 @@ function T.Decode(code)
     if string.len(code) >= 54 then for i = 10, 13 do l.slide[i] = h(27 + 2 * i, 2) end end
     if string.len(code) >= 83 then
       l.collar, l.bell, l.tag = h(55, 1), h(56, 1), h(57, 1)
-      if l.collar == 0 or not T.collars[l.collar + 1] or l.bell > 8 or not T.tags[l.tag + 1] then return end
+      if l.collar == 0 or l.collar > 3 or l.bell > 8 or not T.tags[l.tag + 1] then return end
+      if cone then l.collar = 4 end      -- see kConeBit in look.h
       if l.bell > 0 then l.ring, l.bell = math.mod(l.bell, 4), l.bell > 4 and 2 or 1 end
       for i = 4, 6 do l.color[i] = h(34 + 6 * i, 6) end
       for i = 14, 17 do l.slide[i] = h(48 + 2 * i, 2) end
@@ -293,7 +295,7 @@ function T.Encode(l)
   local moved, neck, more = "", "", l.ear > 0 or l.collar > 0
   for i = 10, 13 do moved = moved .. string.format("%02X", l.slide[i]) end
   if l.collar > 0 then
-    neck = string.format("%X%X%X%06X%06X%06X%02X%02X%02X%02X", l.collar, l.bell > 0 and (l.ring > 0 and l.ring or 4) + (l.bell - 1) * 4 or 0, l.tag, l.color[4], l.color[5], l.color[6], l.slide[14], l.slide[15], l.slide[16], l.slide[17])
+    neck = string.format("%X%X%X%06X%06X%06X%02X%02X%02X%02X", l.collar == 4 and 1 or l.collar, l.bell > 0 and (l.ring > 0 and l.ring or 4) + (l.bell - 1) * 4 or 0, l.tag, l.color[4], l.color[5], l.color[6], l.slide[14], l.slide[15], l.slide[16], l.slide[17])
     if l.font + l.ink > 0 then neck = neck .. string.format("%02X", 128 + l.font * 8 + l.ink) end
     for i = 1, string.len(l.words) do neck = neck .. string.format("%02X", string.byte(l.words, i)) end
   end
@@ -301,7 +303,7 @@ function T.Encode(l)
   for i = 1, 6 do s = s .. string.format("%02X", l.slide[i]) end
   return s .. l.rest .. l.when .. ((l.slide[7] ~= 128 or l.wag + l.voice > 0 or more) and string.format("%02X", l.slide[7]) or "") .. ((l.wag + l.voice > 0 or more) and string.format("%X", l.wag + l.voice * 4) or "")
     .. (more and string.format("%X%X%02X%02X", l.ear, (l.mark == 4 and 8 or l.mark) + l.bare * 4, l.slide[8], l.slide[9]) .. ((moved ~= "80808080" or l.collar > 0) and moved or "") .. neck or "")
-    .. T.SoundCode(l.sounds, l.collar > 0 and l.slide[18], l.slide[19], l.beast, T.EarBits(l))
+    .. T.SoundCode(l.sounds, l.collar > 0 and l.slide[18], l.slide[19], l.beast, T.EarBits(l), l.collar == 4)
 end
 function T.RGB(n) return math.floor(n / 65536) / 255, math.mod(math.floor(n / 256), 256) / 255, math.mod(n, 256) / 255 end
 function T.PresetOf(code)   -- resting, when, wagging and the ears are chosen apart from the species

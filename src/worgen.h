@@ -237,7 +237,7 @@ const Look* dress(uint64_t g, uintptr_t unit, const Look* usual) {
   Look l = usual ? *usual : Look(), t; l.when = f->tail == 1 && usual->when == 2 ? 2 : 0;      // a worgen has its tail always or never
   if (!f->tail && look::parse(f->fur == kCata ? kTails[rd<uint32_t>(rd<uintptr_t>(unit + UnitFields) + 0x90) >> 16 & 255 ? 1 : 0][pickOf(unit, *f).fur] : kFurs[f->fur].tail, t)) { l.shape = t.shape; l.pattern = t.pattern; l.rest = t.rest; l.bushy = t.bushy; for (int i = 0; i < 3; ++i) l.colour[i] = t.colour[i]; for (int i = 0; i < 6; ++i) l.v[i] = t.v[i]; }
   if (!f->tail && f->fur == kCata) if (const skins::Skin* s = furOf(unit); s && s->pattern >= 0) {      // the worgen tail in the same colours
-    static const struct { int pattern, a, b, c; } as[skins::kPatterns] = {{0, 0, 0, 0}, {1, 0, 1, 0}, {6, 0, 2, 2}, {0, 0, 0, 0}, {2, 3, 0, 3}, {2, 0, 1, 3}, {3, 0, 2, 2}, {4, 0, 1, 2}, {2, 2, 1, 2}, {7, 0, 2, 3}, {3, 0, 2, 2}};      // Hellhound: dark, with a white tip
+    static const struct { int pattern, a, b, c; } as[skins::kPatterns] = {{0, 0, 0, 0}, {1, 0, 1, 0}, {6, 0, 2, 2}, {0, 0, 0, 0}, {2, 3, 0, 3}, {2, 0, 1, 3}, {3, 0, 2, 2}, {4, 0, 1, 2}, {2, 2, 1, 2}, {7, 0, 2, 3}, {3, 0, 2, 2}, {1, 0, 1, 0}};      // Hellhound: dark, with a white tip
     const auto& t2 = as[s->pattern]; l.pattern = t2.pattern; l.colour[0] = s->colour[t2.a]; l.colour[1] = s->colour[t2.b]; l.colour[2] = s->colour[t2.c];
   }
   if (f->tail == 2) l.when = 2;

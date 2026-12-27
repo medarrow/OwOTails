@@ -25,10 +25,10 @@
 namespace skins {
 inline std::vector<float> blur(const std::vector<float>& a, int w, int h, double r);
 #include "makeup.h"
-constexpr int N = 256, kPatterns = 11, kColours = 6;      // the order of the patterns: dev/tools/make_skins.py and menu.lua. Only ever add at the end
+constexpr int N = 256, kMapped = 11, kPatterns = 12, kColours = 6;      // the order of the patterns: dev/tools/make_skins.py and menu.lua. Only ever add at the end
 enum Colour { kFur, kBelly, kMark, kPaw, kMane, kAccent };
-constexpr int kLeopard = 7;
-constexpr bool kLore[kPatterns] = {true, true, true, true, true, true, true, true, true, true, false};      // for "Lore-friendly": natural animals count for a worgen
+constexpr int kLeopard = 7, kBorn = 11;                 // kBorn: the markings of the game's own worgen furs, see born(); the ones before it (kMapped) are in skins.bin
+constexpr bool kLore[kPatterns] = {true, true, true, true, true, true, true, true, true, true, false, true};      // for "Lore-friendly": natural animals count for a worgen
 constexpr int kCloths = 8;                              // leather as it is, plain, striped, dotted, checked, hearts, paw prints, edged: T.bottoms in menu.lua
 struct Cloth { int kind = 0; uint32_t colour[2] = {}; };
 constexpr int kPupils = 5, kGlows = 4;                  // eyes: as they are, round, slit, wide, all one colour: T.pupils in menu.lua; glow: none, faint, soft, bright
@@ -67,9 +67,10 @@ inline bool lore(const Skin& s) { if (s.pattern < 0) return true; if (!kLore[s.p
 struct Maps {
   std::string data; std::map<int, std::vector<uint16_t>> open;
   uint32_t u32(size_t at) const { uint32_t v = 0; memcpy(&v, data.data() + at, 4); return v; }
-  bool ok() const { return data.size() > 12 + 4 * (2 * kPatterns + 1) && !memcmp(data.data(), "OWOS", 4) && u32(4) == kPatterns && u32(8) == N && u32(12 + 8 * kPatterns) == data.size(); }
+  bool ok() const { return data.size() > 12 + 4 * (2 * kMapped + 1) && !memcmp(data.data(), "OWOS", 4) && u32(4) == kMapped && u32(8) == N && u32(12 + 8 * kMapped) == data.size(); }
   const std::vector<uint16_t>& of(int sex, int pattern) {
-    int k = sex * kPatterns + pattern; auto& v = open[k]; if (!v.empty()) return v;
+    int k = sex * kMapped + pattern; auto& v = open[k]; if (!v.empty()) return v;
+    if (pattern < 0 || pattern >= kMapped) { v.resize(N * N); return v; }
     size_t a = u32(12 + k * 4), b = u32(16 + k * 4); v.reserve(N * N);
     for (; a + 3 <= b && b <= data.size(); a += 3) { uint16_t x; memcpy(&x, &data[a], 2); v.insert(v.end(), (uint8_t)data[a + 2], x); }
     v.resize(N * N); return v;
@@ -272,12 +273,34 @@ template <class F> std::vector<float> enlarge(F get) {
   for (int y = 0; y < kBig; ++y) { double u = (y + .5) / z.sy - .5, k[4]; int i = (int)std::floor(u); w(u - i, k); for (int x = 0; x < kBig; ++x) { double s = 0; for (int j = 0; j < 4; ++j) s += k[j] * t[std::clamp(i - 1 + j, 0, 95) * kBig + x]; o[y * kBig + x] = (float)s; } }
   return o;
 }
-struct Source { int sex = -1, face = -1, fur = -1; Pic skin, extra; Layers a, b; };
+struct Source { int sex = -1, face = -1, fur = -1; Pic skin, extra; Layers a, b; std::vector<uint16_t> own; };      // own: the map of kBorn
+// The skin of a usual fur with one of its faces on it, from the player's own files
+inline bool dressed(const std::string& d, int fur, int face, Pic& skin) {
+  char n[24]; Pic low, up; auto read = [&](const char* how, int a, int b, Pic& p, int w, int h) { snprintf(n, sizeof n, how, a, b); return readBlp(d + n, p) && p.w == w && p.h == h; };
+  if (!read("skin%02d.blp", fur, 0, skin, N, N) || !read("low%02d_%02d.blp", face, fur, low, 128, 64) || !read("up%02d_%02d.blp", face, fur, up, 128, 32)) return false;
+  for (int y = 0; y < 64; ++y) memcpy(&skin.px[((192 + y) * N) * 3], &low.px[y * 128 * 3], 128 * 3);
+  for (int y = 0; y < 32; ++y) memcpy(&skin.px[((160 + y) * N) * 3], &up.px[y * 128 * 3], 128 * 3);
+  return true;
+}
+// Where the game's own furs are pale, on the average of four of them: that takes the belly's colour. The markings on the face belong to the face that was chosen.
+// Made on the player's computer from their own files: nothing of the game's is in skins.bin.
+inline std::vector<uint16_t> born(const std::string& d, int sex, int face) {
+  static const int furs[2][4] = {{0, 1, 3, 4}, {0, 2, 3, 6}}; std::vector<float> sum(N * N); int seen = 0;
+  for (int fur : furs[sex]) {
+    Pic p; if (!dressed(d, fur, face, p)) continue; const auto keep = split(p).keep; std::vector<float> l(N * N); for (int i = 0; i < N * N; ++i) l[i] = p.px[i * 3] * .3f + p.px[i * 3 + 1] * .59f + p.px[i * 3 + 2] * .11f; l = blur(l, N, N, 1.1); for (float& v : l) v = std::log(v + 8);
+    for (int part = 0; part < 2; ++part) {      // face and body, each between its own dark and pale
+      auto in = [&](int i) { return (i % N < 128 && i / N >= 160) == (part == 1); }; std::vector<float> v; for (int i = 0; i < N * N; ++i) if (in(i) && keep[i] < .2f) v.push_back(l[i]); if (v.size() < 100) continue;
+      auto at = [&](double t) { auto k = v.begin() + (size_t)(t * (v.size() - 1)); std::nth_element(v.begin(), k, v.end()); return *k; }; const float a = at(.12), b = std::max(at(.92), a + .05f); for (int i = 0; i < N * N; ++i) if (in(i)) sum[i] += (l[i] - a) / (b - a);
+    }
+    ++seen;
+  }
+  std::vector<uint16_t> map(N * N); if (seen) for (int i = 0; i < N * N; ++i) { const double t = std::clamp((sum[i] / seen - .38) / .34, 0., 1.); map[i] = (uint16_t)std::lround(15 * t * t * (3 - 2 * t)); } return map;
+}
 inline Pic sharp(Maps& maps, const Source& src, const Skin& s, int sex) {
   Pic p; p.w = p.h = kBig; p.px.resize(kBig * kBig * 3); for (int c = 0; c < 3; ++c) { auto v = enlarge([&](int x, int y) { return (double)src.skin.px[(y * N + x) * 3 + c]; }); for (size_t i = 0; i < v.size(); ++i) p.px[i * 3 + c] = (uint8_t)std::clamp(v[i] + .5f, 0.f, 255.f); }
   auto keep = enlarge([&](int x, int y) { return (double)src.a.keep[y * N + x]; }); for (float& k : keep) k = std::clamp(k, 0.f, 1.f);
   if (s.pattern >= 0) {
-    auto hair = enlarge([&](int x, int y) { return (double)src.a.hair[y * N + x]; }); const auto& map = maps.of(sex, s.pattern); std::vector<float> m[4]; for (int a = 0; a < 4; ++a) m[a] = enlarge([&](int x, int y) { return (double)(map[y * N + x] >> 4 * a & 15); });
+    auto hair = enlarge([&](int x, int y) { return (double)src.a.hair[y * N + x]; }); const auto& map = s.pattern == kBorn ? src.own : maps.of(sex, s.pattern); std::vector<float> m[4]; for (int a = 0; a < 4; ++a) m[a] = enlarge([&](int x, int y) { return (double)(map[y * N + x] >> 4 * a & 15); });
     for (int i = 0; i < kBig * kBig; ++i) { const double v[4] = {m[0][i], m[1][i], m[2][i], m[3][i]}; tint(v, std::clamp(hair[i], -1.f, 1.f), keep[i], s, &p.px[i * 3]); }
   }
   if (s.ear.kind) earFur(p.px.data(), enlarge([&](int x, int y) { return (double)src.a.hair[y * N + x]; }).data(), bigCanvas(), sex, s.ear);
@@ -289,15 +312,13 @@ inline bool make(Maps& maps, const std::string& from, const std::string& to, con
   if (!usual) fur = 0;
   Files f = files(s, sex, face, fur); const bool body = usual || (exists(to + f.skin) && exists(to + f.extra)); if (body && exists(to + f.low) && exists(to + f.up) && (!big || exists(to + f.big))) return true;
   if (!usual && !maps.ok()) return false;
-  static thread_local Source src;
+  static thread_local Source src; const std::string d = from + (sex ? "female\\" : "male\\");
   if (src.sex != sex || src.face != face || src.fur != fur) {
-    src.sex = -1; const std::string d = from + (sex ? "female\\" : "male\\"); char n[24]; Pic low, up; auto read = [&](const char* how, int a, int b, Pic& p, int w, int h) { snprintf(n, sizeof n, how, a, b); return readBlp(d + n, p) && p.w == w && p.h == h; };
-    if (!read("skin%02d.blp", fur, 0, src.skin, N, N) || !read("extra%02d.blp", fur, 0, src.extra, N, N) || !read("low%02d_%02d.blp", face, fur, low, 128, 64) || !read("up%02d_%02d.blp", face, fur, up, 128, 32)) return false;
-    for (int y = 0; y < 64; ++y) memcpy(&src.skin.px[((192 + y) * N) * 3], &low.px[y * 128 * 3], 128 * 3);
-    for (int y = 0; y < 32; ++y) memcpy(&src.skin.px[((160 + y) * N) * 3], &up.px[y * 128 * 3], 128 * 3);
+    src.sex = -1; src.own.clear(); char n[24]; snprintf(n, sizeof n, "extra%02d.blp", fur); if (!dressed(d, fur, face, src.skin) || !readBlp(d + n, src.extra) || src.extra.w != N || src.extra.h != N) return false;
     src.a = split(src.skin); src.b = split(src.extra); tidyKeep(src.a.keep, sex); src.sex = sex; src.face = face; src.fur = fur;
   }
-  Pic a = src.skin; if (!usual) paint(a, src.a, maps.of(sex, s.pattern), s);
+  if (s.pattern == kBorn && src.own.empty()) src.own = born(d, sex, face);
+  Pic a = src.skin; if (!usual) paint(a, src.a, s.pattern == kBorn ? src.own : maps.of(sex, s.pattern), s);
   auto cut = [&](const Pic& a, int y0, int h) { std::vector<uint8_t> q(128 * h * 3); for (int y = 0; y < h; ++y) memcpy(&q[y * 128 * 3], &a.px[(y0 + y) * N * 3], 128 * 3); return packPalette(q, 128, h); };
   const Canvas small_{N, N, 1, 1, 0}; Pic seen = a; earFur(seen.px.data(), src.a.hair.data(), small_, sex, s.ear); makeup(seen.px.data(), small_, sex, s.paint); if (s.eyes.own()) look(seen, src.a.keep, small_, sex, s.eyes);
   if ((big && !write(to + f.big, ::look::packBlp(sharp(maps, src, s, sex).px, kBig, kBig, {}))) || !write(to + f.low, cut(seen, 192, 64)) || !write(to + f.up, cut(seen, 160, 32))) return false;

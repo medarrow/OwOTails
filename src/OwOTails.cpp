@@ -13,8 +13,8 @@
 // Some offsets come from VanillaHelpers (https://github.com/isfir/VanillaHelpers) and WeirdUtils. MIT license.
 
 #define NOMINMAX
-#define VERSION "0.8.0"      // the first entry in src/ui/news.lua must be the same
-#define BETA ""      // "" for a release. A beta keeps quiet about its version, so nobody is told to update to it
+#define VERSION "0.9.0"      // the first entry in src/ui/news.lua must be the same
+#define BETA " beta 1"      // "" for a release. A beta keeps quiet about its version, so nobody is told to update to it
 #include <windows.h>
 #include <share.h>
 
@@ -592,7 +592,7 @@ void poseEars(uintptr_t ears, const float* head) {
 bool headSafe(uintptr_t ears, float* out) { __try { return headMatrix(ears, out); } __except (EXCEPTION_EXECUTE_HANDLER) { unlockAfterFault(); ++g_faults; return false; } }
 
 // ------------------------------------------------------------------------------------------------- collars
-enum Part { kBand, kStuds, kSpikes, kFrontStuds, kFrontSpikes, kBell, kPlate, kPlateAside, kRound, kHeart, kBone, kCowbell, kParts };
+enum Part { kBand, kStuds, kSpikes, kFrontStuds, kFrontSpikes, kBell, kPlate, kPlateAside, kRound, kHeart, kBone, kCowbell, kConePart, kParts };
 struct Bob { tail::V3 d{0, 0, -1}, v{}, lag{}; };      // something hanging: which way, how fast that turns, and the same a moment ago
 struct Collar {
   Look look; std::string name, shown; const neck::Ring* ring = nullptr; int who = 0;     // who: 0 in a frame, 1 you, 2 somebody else
@@ -638,7 +638,7 @@ void jingle(int kind, uint32_t ticked, bool loud, tail::V3 at, int who) {
 // Bends the band around the neck, and lets the bell and the tag swing.
 void poseCollar(uintptr_t c) {
   using namespace tail; uintptr_t body = rd<uintptr_t>(c + MParent), h = rd<uintptr_t>(rd<uintptr_t>(c + MShared) + SHeader), scene = rd<uintptr_t>(c + MScene); float* mats = rd<float*>(c + MBones); const float* bones = rd<const float*>(body + MBones);
-  if (!valid(reinterpret_cast<uintptr_t>(mats)) || !valid(reinterpret_cast<uintptr_t>(bones)) || !valid(h) || rd<uint32_t>(h + 0x34) != neck::kCols + 3) return;
+  if (!valid(reinterpret_cast<uintptr_t>(mats)) || !valid(reinterpret_cast<uintptr_t>(bones)) || !valid(h) || rd<uint32_t>(h + 0x34) != 2 * neck::kCols + 3) return;
   const float *view = reinterpret_cast<const float*>(scene + SceneView), *inv = reinterpret_cast<const float*>(scene + SceneInvView);
   EnterCriticalSection(&g_cs);
   auto it = g_collars.find(c); if (it == g_collars.end() || !it->second.ring) { LeaveCriticalSection(&g_cs); return; }
@@ -646,7 +646,8 @@ void poseCollar(uintptr_t c) {
   auto put = [&](int bone, V3 x, V3 y, V3 z, V3 at) { float* m = mats + bone * 16; int i = 0; for (V3 v : {x, y, z, at}) { m[i] = (float)v.x; m[i + 1] = (float)v.y; m[i + 2] = (float)v.z; m[i + 3] = i == 12 ? 1.f : 0.f; i += 4; } };
   V3 s[neck::kCols]; float m[neck::kCols][16]; for (int k = 0; k < neck::kCols; ++k) s[k] = r.mid + r.dir(k) * (r.out[k] * around + .04 * R), neckMatrix(r, k, bones, m[k]);
   auto out = [&](int k) { return cross(unit(s[(k + 1) % neck::kCols] - s[(k + neck::kCols - 1) % neck::kCols], {0, 1, 0}), r.up); };
-  for (int k = 0; k < neck::kCols; ++k) { V3 x = out(k), y = cross(r.up, x); put(k + 1, turn(x * R, m[k]), turn(y * R, m[k]), turn(r.up * (R * wide), m[k]), apply(s[k], m[k])); }
+  for (int k = 0; k < neck::kCols; ++k) { V3 x = out(k), y = cross(r.up, x); put(k + 1, turn(x * R, m[k]), turn(y * R, m[k]), turn(r.up * (R * wide), m[k]), apply(s[k], m[k]));
+    if (l.collar == look::kCone) put(k + neck::kCols + 3, turn(x * (R * r.cone[0] * (.5 + .5 * wide)), m[k]), turn(y * R, m[k]), turn(r.up * (R * wide * r.cone[1]), m[k]), apply(s[k], m[k])); }
 
   uint32_t ms = rd<uint32_t>(scene + SceneTime); double dt = (int32_t)(ms - e.ms) * .001; DWORD now = GetTickCount(); bool fresh = now - e.seen > 500 || dt < 0 || dt > .5; e.ms = ms; e.seen = now;
   const bool plate = l.tag == 1, hangs = l.tag > 1; const double cols[2] = {plate ? 2.5 : hangs ? 1.5 : 0, l.bell ? -1.5 : 0}, reach[2] = {.36, .32}, rad[2] = {.26, .03};
@@ -1123,8 +1124,12 @@ std::vector<uint8_t> letters(std::string text, int w, int h, double fill, int fa
   }
   if (bm) DeleteObject(bm); if (dc) DeleteDC(dc); return out;
 }
+// The cone of shame, for those on the ignore list. Only this player sees it: nothing is sent.
+bool g_coneOn = true;
+bool shamed(const char* name) { return g_coneOn && g_view.show && name && !g_ignored.empty() && g_ignored.count(name); }
 // The same for the collar. name: whose it is, for a plate without words.
 void setCollar(uintptr_t body, const Look* want, const char* name, int who) {
+  static Look cone; if (who != 1 && isPlayerBody(body) && shamed(name)) { cone = want ? *want : Look(); if (!cone.collar) cone.tag = 1, cone.bell = 0, cone.neckColour[0] = 0x3E6FA8; cone.collar = look::kCone; want = &cone; }
   if (want && (!want->collar || !isPlayerBody(body))) want = nullptr;
   uintptr_t c = findOurs(body, "Neck_"); const neck::Ring* ring = want ? neckOf(body, want->neck[0]) : nullptr;
   if (!ring) { if (c) { pDetach(c); EnterCriticalSection(&g_cs); g_collars.erase(c); LeaveCriticalSection(&g_cs); } return; }
@@ -1132,8 +1137,8 @@ void setCollar(uintptr_t body, const Look* want, const char* name, int who) {
   EnterCriticalSection(&g_cs);
   if (g_collars.size() > 400) g_collars.clear();
   Collar& e = g_collars[c]; if (fresh) e = Collar(); e.look = *want; e.name = name ? name : ""; e.ring = ring; e.who = who;
-  std::string text = want->tag ? want->words.empty() ? e.name : g_ignored.count(e.name) ? "IGNORED" : want->words : "", key; uint32_t hash = 2166136261u; for (char x : text) hash = (hash ^ (uint8_t)x) * 16777619u;
-  char b[96]; snprintf(b, sizeof b, "neck2%s_%06X_%06X_%06X_%08X", want->bell > 4 ? "c" : "", want->neckColour[0], want->neckColour[1], want->neckColour[2], text.empty() ? 0 : hash ^ (want->font * 8 + want->ink) * 0x9E3779B1u); key = b; bool same = e.shown == key; e.shown = key;
+  std::string text = want->tag ? g_ignored.count(e.name) ? "IGNORED" : want->words.empty() ? e.name : want->words : "", key; uint32_t hash = 2166136261u; for (char x : text) hash = (hash ^ (uint8_t)x) * 16777619u;
+  char b[96]; snprintf(b, sizeof b, "neck2%s%s_%06X_%06X_%06X_%08X", want->bell > 4 ? "c" : "", want->collar == look::kCone ? "k" : "", want->neckColour[0], want->neckColour[1], want->neckColour[2], text.empty() ? 0 : hash ^ (want->font * 8 + want->ink) * 0x9E3779B1u); key = b; bool same = e.shown == key; e.shown = key;
   LeaveCriticalSection(&g_cs);
   if (!same) {
     std::string rel = std::string(kDir) + "fur\\" + key + ".blp", full = gamePath(rel);
@@ -1144,7 +1149,7 @@ void setCollar(uintptr_t body, const Look* want, const char* name, int who) {
     wearTexture(c, 2, rel);
   }
   if (rd<uint32_t>(c + MLoaded)) {
-    const int s = want->collar, t = want->tag; const bool on[kParts] = {true, s == 2, s == 3, s == 2 && t != 1, s == 3 && t != 1, want->bell > 0 && want->bell < 5, t == 1 && !want->bell, t == 1 && want->bell, t == 2, t == 3, t == 4, want->bell > 4}; bool changed = false;
+    const int s = want->collar, t = want->tag; const bool on[kParts] = {true, s == 2, s == 3, s == 2 && t != 1, s == 3 && t != 1, want->bell > 0 && want->bell < 5, t == 1 && !want->bell, t == 1 && want->bell, t == 2, t == 3, t == 4, want->bell > 4, s == look::kCone}; bool changed = false;
     for (int k = 0; k < 2; ++k) { int* sw = rd<int*>(c + 0x98 + k * 4); if (valid(reinterpret_cast<uintptr_t>(sw))) for (int i = 0; i < kParts; ++i) if ((sw[i] != 0) != on[i]) sw[i] = on[i], changed = true; }
     if (changed) pGeosetsChanged(c);
   }
@@ -1454,7 +1459,7 @@ std::string lookKey(const Look* l, const char* name) {
     l->collar, l->bell, l->tag, l->neck[0], l->neck[1], l->neck[2], l->neck[3], l->neck[4], l->neckColour[0], l->neckColour[1], l->neckColour[2], l->font, l->ink);
   return b + (l->ear ? look::earKey(*l) : "") + (l->tag ? l->words.empty() ? name ? name : "" : l->words : "");
 }
-std::string photoKey(uintptr_t u, const Look* l, const char* name) { const skins::Eyes* e = g_portraits && g_view.show ? worgen::eyesOf(u) : nullptr; char b[24] = ""; if (e) snprintf(b, sizeof b, "|%d%06X", e->glow, e->light); const wearears::Set* w = g_view.show ? worgen::earsOf(u) : nullptr; return lookKey(l, name) + b + (w ? "|" + wearears::name(*w) : "") + (g_view.show && worgen::headOf(u) ? "|h" + std::to_string(worgen::headOf(u)) : ""); }
+std::string photoKey(uintptr_t u, const Look* l, const char* name) { const skins::Eyes* e = g_portraits && g_view.show ? worgen::eyesOf(u) : nullptr; char b[24] = ""; if (e) snprintf(b, sizeof b, "|%d%06X", e->glow, e->light); const wearears::Set* w = g_view.show ? worgen::earsOf(u) : nullptr; return lookKey(l, name) + b + (w ? "|" + wearears::name(*w) : "") + (g_view.show && worgen::headOf(u) ? "|h" + std::to_string(worgen::headOf(u)) : "") + (g_portraits && shamed(name) ? "|cone" : ""); }
 const Look* photoLook(uint64_t g, uintptr_t u, uint64_t me) {
   const Look* l = g_portraits && g_view.show && (g == me || g_view.others) ? lookOf(g, u, me) : nullptr;
   return l && worgen::isRow(rd<uintptr_t>(u + worgen::UnitRow)) ? worgen::dress(g, u, l) : l;
@@ -1463,7 +1468,7 @@ void dressPhoto(uintptr_t body) {
   const uintptr_t u = g_sitting.unit; const uint64_t g = rd<uint64_t>(rd<uintptr_t>(u + 8)); const char* name = pPlayerName(u, 0);
   if (g_photos.size() > 500) g_photos.clear();
   const Look* l = photoLook(g, u, pActivePlayer()); g_photos[g] = photoKey(u, l, name); setWornEars(body, g_view.show ? worgen::earsOf(u) : nullptr); dressHead(body, u, true, g_portraits && g_view.show); if (g_portraits && g_view.show && (worgen::eyesOf(u) || worgen::headOf(u))) g_sitting.body = body;
-  if (!l) return;
+  if (!l && !(g_portraits && shamed(name))) return;
   setEars(body, l, nullptr); setCollar(body, l, name, 0); g_sitting.body = body; ++g_photoCount;
   Fit fit; if (portraitFit(body, fit)) g_photoFit = {body, fit}, g_photoPass = 0;
 }
@@ -1822,7 +1827,7 @@ int __fastcall luaView(void* L) {
   for (int i = 1; i <= 5; ++i) if (!pIsNumber(L, i)) return 0;
   g_view = {pToNumber(L, 1) != 0, pToNumber(L, 2) != 0, (int)pToNumber(L, 3), pToNumber(L, 4), pToNumber(L, 5), pIsNumber(L, 6) && pToNumber(L, 6) != 0, !pIsNumber(L, 7) || pToNumber(L, 7) != 0, !pIsNumber(L, 8) || pToNumber(L, 8) != 0};
   g_rings = {!pIsNumber(L, 9) || pToNumber(L, 9) != 0, pIsNumber(L, 10) && pToNumber(L, 10) != 0, !pIsNumber(L, 11) || pToNumber(L, 11) != 0};
-  worgen::shown = !pIsNumber(L, 12) || pToNumber(L, 12) != 0; g_previewsOn = !pIsNumber(L, 13) || pToNumber(L, 13) != 0; g_portraits = !pIsNumber(L, 14) || pToNumber(L, 14) != 0; worgen::furMode = pIsNumber(L, 15) ? std::clamp((int)pToNumber(L, 15), 0, 2) : 2; cata::g_sharp = pIsNumber(L, 16) && pToNumber(L, 16) != 0;
+  worgen::shown = !pIsNumber(L, 12) || pToNumber(L, 12) != 0; g_previewsOn = !pIsNumber(L, 13) || pToNumber(L, 13) != 0; g_portraits = !pIsNumber(L, 14) || pToNumber(L, 14) != 0; worgen::furMode = pIsNumber(L, 15) ? std::clamp((int)pToNumber(L, 15), 0, 2) : 2; cata::g_sharp = pIsNumber(L, 16) && pToNumber(L, 16) != 0; g_coneOn = !pIsNumber(L, 17) || pToNumber(L, 17) != 0;
   return 0;
 }
 // OwOTailLoudness(my bell, other bells, voices, bell distance, voice distance, falloff [, 0 voice | 1 my bell | 2 other bell, yards]): volumes and the voices' distance in percent, the bells' in yards,

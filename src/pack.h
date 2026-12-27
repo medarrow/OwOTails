@@ -56,12 +56,13 @@ inline std::string pack(const look::Look& l) {
   if (ears) { w.put(l.ear, 5); w.opt(l.mark, 3, 0); w.put(l.bare, 1); w.opt(l.earSize, 8, 128); w.opt(l.earSpread, 8, 128); for (int m : l.earMove) w.opt(m, 8, 128); }
   w.put(l.collar != 0, 1);
   if (l.collar) {
-    w.put(l.collar, 4); w.opt(l.bell, 4, 0); w.opt(l.tag, 3, 0); for (int i = 0; i < 3; ++i) w.opt(l.neckColour[i], 24, u.neckColour[i]); for (int m : l.neck) w.opt(m, 8, 128);
+    w.put(l.collar == kCone ? 1 : l.collar, 4); w.opt(l.bell, 4, 0); w.opt(l.tag, 3, 0); for (int i = 0; i < 3; ++i) w.opt(l.neckColour[i], 24, u.neckColour[i]); for (int m : l.neck) w.opt(m, 8, 128);
     w.opt(l.font, 3, 0); w.opt(l.ink, 3, 0); w.put((uint32_t)l.words.size(), 5); for (char c : l.words) w.put(c == 10 ? 0 : c - 31, 7);
   }
   w.opt(l.weight, 8, 128); w.put(l.beast, 1);
   const bool heard = memcmp(l.sounds, kStandard, sizeof kStandard) != 0; w.put(heard, 1); if (heard) for (int k = 0; k < kKinds; ++k) w.opt(l.sounds[k], 24, kStandard[k]);
   uint32_t e[3]; fineEars(l, e); const bool own = e[0] | e[1] | e[2]; w.put(own, 1); if (own) for (uint32_t c : e) w.put(c, 16);
+  w.put(l.collar == kCone, 1);      // versions before 0.9.0 see a plain collar
   return write(w.bits);
 }
 inline bool unpack(const std::string& s, look::Look& o) {
@@ -80,6 +81,7 @@ inline bool unpack(const std::string& s, look::Look& o) {
   if (r.get(1)) for (int k = 0; k < kKinds; ++k) l.sounds[k] = r.opt(24, kStandard[k]) & known(k);
   if (r.get(1)) { uint32_t e[3]; for (uint32_t& c : e) c = r.get(16); wideEars(e, l); }
   if (l.ear > 15 || l.mark >= kMarks || l.collar >= kCollars || l.words.size() > kWords) return false;
+  if (r.get(1) && l.collar) l.collar = kCone;
   return parse(encode(l).c_str(), o);      // the same checks as for every other code
 }
 

@@ -18,9 +18,13 @@ struct Ring {
   double out[kCols] = {};                  // how far the collar's inside is from mid in each direction
   Bind bind[kCols];                        // the bones that carry the skin there
   std::array<double, 3> chest[kCols] = {}; // how far out the body is, .5, 1 and 1.5 r below the collar: bells rest on it
+  double cone[2] = {1, 1};                 // how much wider and longer than drawn the cone of shame is here, to go round the head
   V3 dir(double col) const { double a = col * 2 * 3.14159265358979 / kCols; return ahead * std::cos(a) + cross(up, ahead) * std::sin(a); }
 };
 
+// How far out the cone is at a height, both in half neck widths, as drawn (CONE in dev/tools/make_collar.py); its rim is at 2.48.
+constexpr double kConeTop = 2.48;
+inline double coneAt(double z) { constexpr double at[][2] = {{0, .02}, {.62, .42}, {1.55, 1.02}, {2.48, 1.62}}; for (int i = 1; i < 4; ++i) if (z <= at[i][0]) return at[i - 1][1] + (at[i][1] - at[i - 1][1]) * (z - at[i - 1][0]) / (at[i][0] - at[i - 1][0]); return 1.62; }
 struct Tri { V3 p[3]; uint32_t i[3]; };
 struct Hit { double t = 0, u = 0, v = 0; const Tri* tri = nullptr; };
 // The first surface (or the last one) from a along d.
@@ -138,6 +142,18 @@ inline Ring measure(uintptr_t h, uintptr_t skin, uintptr_t base, double shift = 
     for (; k < 4; ++k) { int m = (int)(std::max_element(sums.begin(), sums.end()) - sums.begin()); if (sums[m] <= 0) break; n.bone[k] = m; n.w[k] = sums[m]; sum += sums[m]; sums[m] = 0; }
     for (double& y : n.w) y /= sum;
     for (Bind& b : o.bind) b = n;
+  }
+  // The cone: long enough to reach most of the way up the head, and wide enough for nearly all of it. Not the nose or the snout, they may look out.
+  std::vector<double> high, over; auto part = [](std::vector<double>& v, double t) { if (v.empty()) return 0.; auto k = v.begin() + (size_t)(t * (v.size() - 1)); std::nth_element(v.begin(), k, v.end()); return *k; };
+  const V3 side = cross(o.up, o.ahead);
+  for (int pass = 0; pass < 2; ++pass) {
+    for (const Tri& t : skinned) for (V3 x : t.p) {
+      const V3 d = x - o.mid; const double z = dot(d, o.up) / r, a = dot(d, o.ahead) / r, s = dot(d, side) / r, from = std::hypot(a, s); if (z < .3 || from > 3.5) continue;
+      if (!pass) { high.push_back(z); continue; }
+      const double at = std::atan2(s, a) / (2 * 3.14159265358979) * kCols; if (std::fabs(at) < 2.5 || z > kConeTop * o.cone[1]) continue;
+      over.push_back((from - o.out[((int)std::lround(at) + kCols) % kCols] / r + .06) / coneAt(z / o.cone[1]));
+    }
+    if (!pass) o.cone[1] = std::clamp(part(high, .97) * .85 / kConeTop, 1., 1.8); else o.cone[0] = std::clamp(part(over, .93), 1., 1.6);
   }
   o.ok = true; return o;
 }

@@ -8,6 +8,7 @@
 // own ears are hidden), size 2, spread 2. Eight more, 54, if the ears were moved: height, position (back to front), turn and tilt, 2 each.
 // With a collar there are always 83 or more: its style 1, bell 1, tag 1, the colours of band, bell and tag 6 each, then height, width,
 // size of what hangs on it and how freely that swings, 2 each. After that the words on the plate, 2 a letter, 0A for a new line; none: the wearer's name.
+// A cone (collar 4) is written as a plain collar with a bit of the cowbells, see kConeBit: versions before 0.9.0 would refuse the whole code.
 // Right before the words, only if not both 0: 80 + font * 8 + finish. The size of the collar is with the sounds: see kSizeKind.
 #pragma once
 
@@ -62,10 +63,11 @@ constexpr Voice kVoices[kKinds][kVoiceCount] = {
 constexpr int kSoundCode = 1 + kKinds * 6;
 constexpr int kSizeKind = 6;     // the top 8 of its 24 bits are the size of the collar, 0 as it fits: so there can be only 16 of these sounds. Versions before 0.6.3 ignore them.
 constexpr uint32_t kBeastBit = 0x8000;   // of the sleigh bells too: the tail also on druid forms. So there can be only 15 of them
+constexpr uint32_t kConeBit = 0x8000;    // of the cowbells: the collar is a cone of shame. So there can be only 15 of them as well
 constexpr int kWeightKind = 7;   // the same place in the cowbells: how heavy the tail is, 0 as usual
 // Ears with colours of their own: three of 16 bits (5 red, 6 green, 5 blue, as fine as the textures are) in the top 8 bits of purr, meow, bark, pant and cat, and in
 // bits 7-14 of the sleigh bells. All 0: the ears have the tail's colours, so three times black is kept as almost black. Versions before 0.7.0 ignore them.
-static_assert(!kVoices[0][16].name && !kVoices[1][16].name && !kVoices[2][16].name && !kVoices[3][16].name && !kVoices[5][16].name && !kVoices[kSizeKind][7].name && !kVoices[kWeightKind][16].name, "a sound where something else is kept");
+static_assert(!kVoices[0][16].name && !kVoices[1][16].name && !kVoices[2][16].name && !kVoices[3][16].name && !kVoices[5][16].name && !kVoices[kSizeKind][7].name && !kVoices[kWeightKind][15].name, "a sound where something else is kept");
 constexpr uint32_t kStandard[kKinds] = {0x3, 0x7, 0xF, 0x7, 0x3F, 0x1FF, 0x1, 0x1FF};      // the recordings, but not the panting as it came, with its noise
 inline uint32_t known(int kind) { uint32_t m = 0; for (int i = 0; i < kVoiceCount; ++i) if (kVoices[kind][i].name) m |= 1u << i; return m; }
 // Everybody's client has to choose the same one, without telling each other: who makes the sound, its kind, the half minute (by the computers' clocks: GetGameTime flips its minute up to a minute late, differently at each login)
@@ -83,7 +85,7 @@ struct Look {
   uint32_t colour[3] = {0xCEC8BE, 0xEEEBE4, 0x343032};   // main, second, markings
   int ear = 0, mark = 0, earSize = 128, earSpread = 128, earMove[4] = {128, 128, 128, 128}; // earMove: height, position, turn, tilt; ear: 0 none; mark: 0 plain, 1 tipped, 2 edged, 3 spotted, 4 fur inside
   bool earOwn = false; uint32_t earColour[3] = {};       // the ears' own colours, not the tail's
-  int collar = 0, bell = 0, tag = 0, neck[5] = {128, 128, 128, 128, 128};      // collar: 0 none, 1 plain, 2 studs, 3 spikes; bell: a round one that sounds like 1 cat bell, 2 sleigh bells, 3 cow bell, 4 not at all, or a cowbell with 5-8 the same sounds; tag: 1 plate, 2 round, 3 heart, 4 bone; neck: height, width, size of bell and tag, swing, size of the whole collar
+  int collar = 0, bell = 0, tag = 0, neck[5] = {128, 128, 128, 128, 128};      // collar: 0 none, 1 plain, 2 studs, 3 spikes, 4 the cone of shame; bell: a round one that sounds like 1 cat bell, 2 sleigh bells, 3 cow bell, 4 not at all, or a cowbell with 5-8 the same sounds; tag: 1 plate, 2 round, 3 heart, 4 bone; neck: height, width, size of bell and tag, swing, size of the whole collar
   uint32_t neckColour[3] = {0x514756, 0xEAD84A, 0xB7B3B3}; std::string words; int font = 0, ink = 0, voice = 0;      // voice: 0 as the tail and ears, 1 cat, 2 dog, 3 none
   uint32_t sounds[kKinds];                              // which of kVoices, one bit each
   Look() { for (int i = 0; i < kKinds; ++i) sounds[i] = kStandard[i]; }
@@ -100,12 +102,12 @@ inline uint32_t wide(uint32_t v) { uint32_t r = v >> 11 & 31, g = v >> 5 & 63, b
 inline void fineEars(const Look& l, uint32_t (&e)[3]) { for (int i = 0; i < 3; ++i) e[i] = l.earOwn && l.ear ? fine(l.earColour[i]) : 0; if (l.earOwn && l.ear && !(e[0] | e[1] | e[2])) e[2] = 1; }
 inline void wideEars(const uint32_t (&e)[3], Look& l) { l.earOwn = e[0] | e[1] | e[2]; for (int i = 0; i < 3; ++i) l.earColour[i] = l.earOwn ? wide(e[i]) : 0; }
 inline uint32_t earColour(const Look& l, int i) { return (l.earOwn ? l.earColour : l.colour)[i]; }
-constexpr int kWords = 24, kCollars = 4, kTags = 5;
+constexpr int kWords = 24, kCollars = 4, kCone = 4, kTags = 5;      // kCollars: those that have a digit
 inline bool parse(const char* s, Look& o) {
-  size_t n = s ? strlen(s) : 0; int around = 128; Look l; auto hex = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
+  size_t n = s ? strlen(s) : 0; int around = 128; bool cone = false; Look l; auto hex = [](char c) { return c >= '0' && c <= '9' ? c - '0' : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1; };
   if (n >= 36 + kSoundCode && s[n - kSoundCode] == 'S') {      // chosen sounds, at the very end: 6 digits for each kind
     uint32_t all[kKinds] = {};
-    for (int k = 0; k < kKinds; ++k) { uint32_t m = 0; for (int i = 0; i < 6; ++i) { int v = hex(s[n - kSoundCode + 1 + k * 6 + i]); if (v < 0) return false; m = m << 4 | v; } all[k] = m; l.sounds[k] = m & known(k); if (k == kSizeKind) around = (m >> 16) + 128 & 255, l.beast = m & kBeastBit; if (k == kWeightKind) l.weight = (m >> 16) + 128 & 255; }      // sounds from a newer version are left out
+    for (int k = 0; k < kKinds; ++k) { uint32_t m = 0; for (int i = 0; i < 6; ++i) { int v = hex(s[n - kSoundCode + 1 + k * 6 + i]); if (v < 0) return false; m = m << 4 | v; } all[k] = m; l.sounds[k] = m & known(k); if (k == kSizeKind) around = (m >> 16) + 128 & 255, l.beast = m & kBeastBit; if (k == kWeightKind) l.weight = (m >> 16) + 128 & 255, cone = m & kConeBit; }      // sounds from a newer version are left out
     const uint32_t e[3] = {all[0] >> 16 << 8 | all[1] >> 16, all[2] >> 16 << 8 | all[3] >> 16, all[5] >> 16 << 8 | (all[kSizeKind] >> 7 & 255)}; wideEars(e, l);
     n -= kSoundCode;
   }
@@ -134,7 +136,7 @@ inline bool parse(const char* s, Look& o) {
     for (int i = 0; i < 4; ++i) l.neck[i] = d[72 + i * 2] * 16 + d[73 + i * 2];
     for (int i = 80; i < (int)n - 3; i += 2) { int c = d[i] * 16 + d[i + 1]; if (i == 80 && c >= 128 && c < 192) { l.font = c >> 3 & 7; l.ink = c & 7; continue; } if (c != 10 && (c < 32 || c > 126)) return false; l.words += (char)c; }
     if (l.words.size() > kWords) return false;
-    l.neck[4] = around;
+    l.neck[4] = around; if (cone) l.collar = kCone;
   }
   o = l; return true;
 }
@@ -172,13 +174,13 @@ inline std::string encode(const Look& l) {
   bool moved = false; for (int m : l.earMove) moved |= m != 128;
   if ((l.ear && moved) || l.collar) for (int m : l.earMove) n += snprintf(b + n, sizeof b - n, "%02X", m);
   if (l.collar) {
-    n += snprintf(b + n, sizeof b - n, "%X%X%X%06X%06X%06X%02X%02X%02X%02X", l.collar, l.bell, l.tag, l.neckColour[0], l.neckColour[1], l.neckColour[2], l.neck[0], l.neck[1], l.neck[2], l.neck[3]);
+    n += snprintf(b + n, sizeof b - n, "%X%X%X%06X%06X%06X%02X%02X%02X%02X", l.collar == kCone ? 1 : l.collar, l.bell, l.tag, l.neckColour[0], l.neckColour[1], l.neckColour[2], l.neck[0], l.neck[1], l.neck[2], l.neck[3]);
     if (l.font || l.ink) n += snprintf(b + n, sizeof b - n, "%02X", 128 + l.font * 8 + l.ink);
     for (size_t i = 0; i < l.words.size() && i < kWords; ++i) n += snprintf(b + n, sizeof b - n, "%02X", (unsigned char)l.words[i]);
   }
   const uint32_t around = l.collar ? (uint32_t)(l.neck[4] + 128 & 255) << 16 : 0, weight = (uint32_t)(l.weight + 128 & 255) << 16;
-  uint32_t e[3]; fineEars(l, e); const bool own = e[0] | e[1] | e[2]; const uint32_t extra[kKinds] = {e[0] >> 8 << 16, (e[0] & 255) << 16, e[1] >> 8 << 16, (e[1] & 255) << 16, 0, e[2] >> 8 << 16, around | (l.beast ? kBeastBit : 0) | (e[2] & 255) << 7, weight};
-  if (around || weight || l.beast || own || memcmp(l.sounds, kStandard, sizeof kStandard)) { n += snprintf(b + n, sizeof b - n, "S"); for (int k = 0; k < kKinds; ++k) n += snprintf(b + n, sizeof b - n, "%06X", l.sounds[k] | extra[k]); }
+  uint32_t e[3]; fineEars(l, e); const bool own = e[0] | e[1] | e[2]; const uint32_t extra[kKinds] = {e[0] >> 8 << 16, (e[0] & 255) << 16, e[1] >> 8 << 16, (e[1] & 255) << 16, 0, e[2] >> 8 << 16, around | (l.beast ? kBeastBit : 0) | (e[2] & 255) << 7, weight | (l.collar == kCone ? kConeBit : 0)};
+  if (around || weight || l.beast || own || l.collar == kCone || memcmp(l.sounds, kStandard, sizeof kStandard)) { n += snprintf(b + n, sizeof b - n, "S"); for (int k = 0; k < kKinds; ++k) n += snprintf(b + n, sizeof b - n, "%06X", l.sounds[k] | extra[k]); }
   return b;
 }
 
@@ -355,6 +357,9 @@ inline std::string collarBlp(const Look& l, const std::vector<uint8_t>& plate, c
       k = 1.0 + .16 * std::cos(a + .8) - .30 * t; white = .6 * std::exp(-(std::pow((a + .7) / .45, 2) + std::pow((t - .26) / .12, 2)));
       if (std::fabs(t - .455) < .03 || std::fabs(t - .60) < .03) k *= .68; else if (t > .46 && t < .6) k *= 1.12;
       double slit = std::max(1 - soft(.05, .09, std::fabs(u)), 1 - soft(.08, .13, std::hypot(u, (t - .72) * .9))); if (t > .66) k *= 1 - .8 * slit;
+    } else if (y < 96 && l.collar == kCone) {      // the cone's plastic: milky, with streaks of light from the neck to the rim; a border in the band's colour at both ends
+      const double t = (y - 32) / 63., u = (x - 224) / 31.; c = 0xDDE8F0; k = .93 + .05 * grain(x, y / 5) + .05 * t; white = .75 * std::exp(-std::pow((u - .30) / .07, 2)) + .4 * std::exp(-std::pow((u - .72) / .04, 2));
+      if (t > .945 || t < .05) c = l.neckColour[0], white *= .3; else if (t > .925 || t < .07) k *= .8;
     } else { c = l.neckColour[2]; double t = (y - 96 + .5) / 32; k = y < 96 ? .9 : 1.12 - .42 * t; if (y >= 96) white = .25 * std::exp(-std::pow((t - .2) / .1, 2)); }
     for (int i = 0; i < 3; ++i) { double v = ((c >> (16 - i * 8) & 255) * (1 - cover) + (paint >> (16 - i * 8) & 255) * cover) * (y >= 96 && x < 128 && k < 1 ? std::pow(k, .55 + .55 * i) : k); px[(y * W + x) * 3 + i] = (uint8_t)std::clamp(v + (255 - v) * white, 0., 255.); }      // gold gets warmer in the shade, not green
   }
