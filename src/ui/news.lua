@@ -8,7 +8,7 @@ local PAGE = "https://github.com/medarrow/OwOTails/releases"
 -- newest first; the first one is this version
 T.news = {
   {"0.9.0", {"The cone of shame! It's one of the collars now, and everybody on your ignore list wears one. Only you see it on them. Options, General: Cone of shame for ignored players.",
-    "Born worgen, a new pattern on the Skin tab: the markings of the worgen's usual furs, in your colours. Every face brings its own.",
+    "Born worgen, new patterns on the Skin tab: the markings of the worgen's usual furs, in your colours, down to the freckles. Every face brings its own, and she has three to choose from. The colours run softly into each other: Edge makes that sharper or softer, Reach sets how far the belly colour goes.",
     "Tauren can colour their own fur now, with the patches the game gives its tauren: Skin tab, no worgen needed.",
     "With pfUI, the minimap button goes into pfUI's panel for addon buttons by itself."}},
   {"0.8.0", {"Furs of your own! The new Skin tab colours the Cataclysm worgen: fur, belly, markings, paws, mane, and patterns such as fox, tiger, snow leopard, husky, Hellhound or sparkle dog. Underwear too, with stripes, hearts or paw prints. Others with this version see it too. Options, General, Show custom skins: all, only the lore-friendly ones, or none.",
