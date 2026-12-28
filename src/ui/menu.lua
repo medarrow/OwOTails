@@ -160,7 +160,7 @@ T.options = {
   {"choice", "glow", "Eye glow", "Light around the eyes that shows in the dark too. Goes with every kind of eyes. Others with this version see it.", tab = 6, fp = 2},
   {"skincolor", 14, "Glow colour", "The light around the eyes.", tab = 6, fp = 2, eyes = 3},
   {"choice", "pshadow", "Eyeshadow", "Soft: a light veil over the lid. Winged: drawn out to the side. Smoky: all around the eye.", tab = 6, fp = 3},
-  {"skincolor", 16, "Eyeshadow colour", "The eyeshadow.", tab = 6, fp = 3, paint = "pshadow"},
+  {"skincolor", 16, "Shadow colour", "The eyeshadow.", tab = 6, fp = 3, paint = "pshadow"},
   {"choice", "pliner", "Eyeliner", "A fine line along the lashes, with a little wing.", tab = 6, fp = 3},
   {"skincolor", 17, "Eyeliner colour", "The line around the eyes.", tab = 6, fp = 3, paint = "pliner"},
   {"choice", "pbrow", "Brows", "Thin, thick or stern ones, or the spots some dogs have above their eyes.", tab = 6, fp = 3},
@@ -411,11 +411,11 @@ function T.SkinList()
   for i, s in ipairs(T.SkinAll()) do if s[2] == T.form.skinkind + 1 and not (T.IsOwn() and T.cow and math.mod(i, 2) == 0) and not (s[6] and T.hasbeard and T.form.pattern ~= i - 1) then table.insert(T.skins, s[1]) table.insert(T.skinids, i - 1) end end
   T.form.skin = 0 for i, n in ipairs(T.skinids) do if n == T.form.pattern then T.form.skin = i end end
 end
-function T.SetSkin(n)      -- a pattern, in the colours it starts with
+function T.SetSkin(n, bare)      -- a pattern, in the colours it starts with; bare: without the eyes some bring along
   local o, had = T.form, T.gifts[T.form.pattern or -1]
   if had and o.pupil == had[1] and o.glow == had[2] and o.hues[11] == had[3] and o.hues[14] == had[6] then o.pupil, o.glow = 0, 0 for i = 1, 4 do o.hues[10 + i] = T.eyehues[i] end end      -- its eyes go with it, unless they were changed
   o.pattern = n
-  local s, gift = T.SkinOf(), T.gifts[n or -1]
+  local s, gift = T.SkinOf(), not bare and T.gifts[n or -1]
   if gift and o.pupil == 0 and o.glow == 0 then o.pupil, o.glow = gift[1], gift[2] for i = 1, 4 do o.hues[10 + i] = gift[2 + i] end end
   if s then T.form.skinkind = s[2] - 1 for i = 1, 6 do T.form.hues[i] = tonumber(string.sub(s[4], i * 6 - 5, i * 6), 16) end if s[5] then T.form.ramp = {s[5][1], s[5][2]} end end
   T.SkinList()
@@ -768,16 +768,70 @@ function T.Drop(opt, anchor)
   f:ClearAllPoints() f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", math.max(4, math.min(sw - fw - 4, x)), y)
   f.opt = opt f.off:Show() f:Show()
 end
-function T.Random()
-  local p = OwOTailsPresets[math.random(table.getn(OwOTailsPresets))]
+-- What Randomize can change, and so has a padlock. It never touches the rest: whether there is a tail, when you turn, your sounds, what the collar says.
+T.random = {rest = 1, beast = 1, wag = 1, voice = 1, wolf = 1, wolftail = 1, coat = 1, chead = 1}      -- of the Habits and Race tabs only these
+function T.Lockable(opt)
+  local kind, tab = opt[1], opt.tab or 1
+  if kind ~= "choice" and kind ~= "color" and kind ~= "slide" and kind ~= "skincolor" then return false end
+  if tab == 4 or tab == 5 then return T.random[opt[2]] == 1 end
+  return opt[2] ~= "whose"
+end
+function T.LockKey(opt) return opt[1] .. opt[2] .. (opt[1] == "slide" and (opt.tab or 1) >= 6 and "t" .. opt.tab or "") end      -- the sliders of Face and Skin have numbers of their own
+function T.Free(opt) return T.Lockable(opt) and not T.locks[T.LockKey(opt)] and T.Offered(opt) and true or false end
+T.first = {ear = 1, collar = 1, ring = 1, wfur = 1, wface = 1, wmane = 1, wbeard = 1, wear = 1, bottom = 1, top = 1}      -- not "None" or "Like me", as nothing would seem to happen
+T.seldom = {glow = .6, pnose = .5, pshadow = .5, pliner = .5, pbrow = .5, plip = .6, pcheek = .6, pmark = .6, wearfur = .4}      -- how often there is none of it: all the makeup at once is a clown
+T.spans = {slide8 = {90, 190}, slide14 = {100, 156}, slide15 = {40, 220}, slide16 = {80, 220}, slide17 = {60, 240}, slide18 = {112, 160}, slide1t7 = {0, 255}, slide2t7 = {40, 200}}      -- the others from 70 to 186
+T.earthy = {16777215, 15920872, 15125936, 14263194, 13551806, 11842238, 9209984, 5591903, 3420210, 1841694, 3810328, 7029800, 10115634, 13138483, 13131818, 14721120, 15782016, 11809322}      -- for the lore-friendly furs: those of the palette that skins.h calls natural
+function T.AnyOf(list) return list[math.random(table.getn(list))] end
+function T.RandomTail()
+  local p = T.AnyOf(OwOTailsPresets)
   local l = T.Decode(p.code)
   T.Keep(T.look, l)
   repeat l.pattern = math.random(0, table.getn(T.patterns) - 1) until T.patterns[l.pattern + 1]
-  for i = 1, 3 do l.color[i] = T.palette[math.random(table.getn(T.palette))] end
+  for i = 1, 3 do l.color[i] = T.AnyOf(T.palette) end
   l.slide[1], l.slide[2], l.slide[7] = math.random(80, 170), math.random(90, 180), math.random(60, 220)
   T.Held(T.look, l)
   T.look = l
   T.Changed()
+end
+function T.RandomSkin(kinds)      -- another pattern, of any category or the one there is; locked colours stay
+  local o, hues, ramp, names = T.form, {}, {T.form.ramp[1], T.form.ramp[2]}, {}
+  for i = 1, 6 do hues[i] = o.hues[i] end
+  for i, s in ipairs(T.SkinAll()) do if (kinds or s[2] == o.skinkind + 1) and not (T.IsOwn() and T.cow and math.mod(i, 2) == 0) and not (s[6] and T.hasbeard) then names[s[2]] = names[s[2]] or {} table.insert(names[s[2]], i - 1) end end
+  local all = {} for _, list in pairs(names) do table.insert(all, list) end
+  if not all[1] then return end
+  T.SetSkin(T.AnyOf(T.AnyOf(all)), true)
+  for _, opt in ipairs(T.options) do if opt.tab == 7 and T.locks[T.LockKey(opt)] then if opt.part then o.hues[opt[2]] = hues[opt[2]] elseif opt.ramp then o.ramp[opt[2]] = ramp[opt[2]] end end end
+end
+-- Only the lines there are to see on this tab, from top to bottom: what a line offers can depend on the ones above it.
+function T.Random()
+  if T.tab == 1 then return T.RandomTail() end
+  local tab, l, o, kinds = T.tab, T.look, T.form, false
+  for _, opt in ipairs(T.options) do
+    local kind, key = opt[1], opt[2]
+    if opt.tab == tab and T.Free(opt) and not (tab == 3 and key ~= "collar" and l.collar == 0) then
+      if key == "skinkind" then kinds = true
+      elseif key == "skin" then T.RandomSkin(kinds or T.IsOwn())
+      elseif key == "wolf" then o.wolf = 1
+      elseif key == "coat" then o.coat = T.AnyOf(T.eras[T.Era()][2])
+      elseif key == "ring" then if l.bell > 0 then l.ring = l.bell == 2 and 3 or math.random(2) end
+      elseif kind == "choice" then
+        local list, to, some = T[key .. "s"], tab >= 5 and o or l, {}
+        for i = (T.first[key] or 0) + 1, table.getn(list) do if list[i] and not (key == "voice" and i == 4) then table.insert(some, i - 1) end end      -- Quiet is for who asks for it
+        to[key] = math.random() < (T.seldom[key] or 0) and 0 or T.AnyOf(some) or 0
+        if to[key] == 4 and key == "collar" then l.collar = T.AnyOf(some) end      -- the cone now and then
+        if key == "eown" and l.eown == 1 and not l.color[7] then for i = 1, 3 do l.color[6 + i] = l.color[i] end end
+        if key == "wearfur" and o.wearfur > 0 then o.earnew = nil end
+        if key == "wfur" then T.PickLists() end
+      elseif kind == "color" then if key < 7 or l.eown == 1 then l.color[key] = T.AnyOf(T.palette) end      -- otherwise they are the tail's
+      elseif kind == "skincolor" then o.hues[key] = T.AnyOf(tab == 7 and key < 7 and not T.IsOwn() and o.skinkind == 1 and T.earthy or T.palette)
+      else local span = T.spans[T.LockKey(opt)] or {70, 186} T.Slides(opt)[key] = math.random(span[1], span[2]) end
+    end
+  end
+  if tab < 5 then return T.Changed() end
+  if tab == 5 then if o.wolf == 1 then T.peek = nil else T.peek = o.shift == 1 end return T.SetPose(T.pose) end
+  if tab == 6 and T.fpart == 4 then T.EarsChanged() end
+  T.SkinChanged()
 end
 -- The same tail in the character's own colours.
 function T.Match()
@@ -785,7 +839,7 @@ function T.Match()
     local l = T.Decode(T.Encode(T.look)) l.shape = 2
     local code = OwOTailAuto("player", T.Encode(l)) l = code and T.Decode(code)
     if not l then return UIErrorsFrame:AddMessage("Can't tell the colours of this body.", 1, .1, .1) end
-    for i = 1, 3 do T.look.color[6 + i] = l.color[i] end
+    for i = 1, 3 do if not T.locks["color" .. 6 + i] then T.look.color[6 + i] = l.color[i] end end
     return T.Changed()
   end
   local code = OwOTailAuto("player", T.Encode(T.look))
@@ -807,11 +861,11 @@ function T.MatchShape()
   T.look = l
   T.Changed()
 end
--- Locks: what Randomize and the match buttons leave alone. Everything on the first tab has one.
+-- Locks: what Randomize and the match buttons leave alone.
 T.locks = {}
 for k in string.gfind(OwOTailLoad("locks") or "", "[^,]+") do T.locks[k] = true end
 function T.Lock(opt)
-  local k, all = opt[1] .. opt[2], ""
+  local k, all = T.LockKey(opt), ""
   T.locks[k] = not T.locks[k] or nil
   for name in pairs(T.locks) do all = all .. name .. "," end
   OwOTailSave("locks", all)
@@ -1271,12 +1325,12 @@ function T.Padlock(r, opt)
   end
   local light = T.Tex(b, "HIGHLIGHT", {1, .82, .3, .25}) light:SetAllPoints(b)
   b.Refresh = function()
-    local on = T.locks[opt[1] .. opt[2]]
+    local on = T.locks[T.LockKey(opt)]
     lock:SetAlpha(on and 1 or .5)
     for _, g in ipairs(glow) do if on then g:Show() else g:Hide() end end
   end
   b:SetScript("OnClick", function() PlaySound("igMainMenuOptionCheckBoxOn") T.Lock(opt) end)
-  T.Tip(b, "Lock", "Randomize and the match buttons leave a locked line as it is.")
+  T.Tip(b, "Lock", (opt.tab or 1) < 3 and "Randomize and the match buttons leave a locked line as it is." or "Randomize leaves a locked line as it is.")
   return b
 end
 
@@ -1319,7 +1373,7 @@ function T.Row(p, opt, st, bkind)
     return r
   end
   local kind, key = opt[1], opt[2]
-  local lock, x = not opt.tab and T.Padlock(r, opt), opt.tab and 0 or 16
+  local lock, x = T.Lockable(opt) and T.Padlock(r, opt), 16
   local prev, next = T.Arrow(r, -1, opt, st.arrows), T.Arrow(r, 1, opt, st.arrows)
   next:SetPoint("RIGHT", r, "RIGHT", 0, 0)
   if st.together then prev:SetPoint("RIGHT", next, "LEFT", 3, 0) else prev:SetPoint("LEFT", r, "LEFT", st.side and st.labelw or x, 0) end
@@ -1440,6 +1494,12 @@ function T.Button(p, text, w, h, kind, click)
   end
   b:SetWidth(w) b:SetHeight(h)
   b:SetScript("OnClick", function() PlaySound("igMainMenuOptionCheckBoxOn") click() end)
+  return b
+end
+
+function T.Dice(p, text, w, h, kind)
+  local b = T.Button(p, text, w, h, kind, T.Random)
+  T.Tip(b, "Randomize", "Changes the lines you see on this tab, and nothing else. Lines with a closed padlock stay as they are.")
   return b
 end
 
@@ -1744,7 +1804,7 @@ T.build.classic = function()
     local c = T.Tex(b, "BACKGROUND", lf, 5, 58, .1953125, .8046875, 0, 1) c:SetPoint("LEFT", l, "RIGHT") c:SetPoint("RIGHT", r, "LEFT")
   end}
   T.Rows(f, p, st, "glue", function(r, i) r:SetPoint("TOP", p, "TOP", 0, -332 - i * 25.2) end)
-  T.Button(p, "Randomize", 146, 32, "glue", T.Random):SetPoint("BOTTOM", p, "BOTTOM", 0, 16)
+  T.Dice(p, "Randomize", 146, 32, "glue"):SetPoint("BOTTOM", p, "BOTTOM", 0, 16)
 
   local s = CreateFrame("Frame", nil, stage)
   s:SetWidth(250) s:SetHeight(170) s:SetPoint("TOPRIGHT", f, "TOPRIGHT", -20, -24)
@@ -1797,7 +1857,7 @@ T.build.modern = function()
   rule(-236)
   T.Rows(f, p, st, "flat", function(r, i) r:SetPoint("TOPLEFT", p, "TOPLEFT", 24, -241 - i * 28.4 - (i > 0 and 8 or 0)) end)
   rule(-273)
-  T.Button(p, "Randomize", 164, 24, "flat", T.Random):SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 60)
+  T.Dice(p, "Randomize", 164, 24, "flat"):SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 60)
   T.NoTail(f, p, 164, 24, "flat"):SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 60)
   local mt, cd, ms = T.Extras(p, 164, 24, "flat") mt:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 88) ms:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 88) cd:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 116)
   T.Button(p, "Cancel", 164, 34, "flat", T.Close):SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 22)
@@ -1833,7 +1893,7 @@ T.build.barber = function()
   local p = board(330, 610) p:SetPoint("RIGHT", f, "RIGHT", -40, -20)
   local st = {w = 208, h = 30, arrows = "book", font = "GameFontHighlightSmall", box = function(b) local t = T.Tex(b, "BACKGROUND", {.12, .07, .02, .55}) t:SetPoint("TOPLEFT", b, "TOPLEFT", 0, -3) t:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 3) end}
   T.Rows(f, p, st, "panel", function(r, i) r:SetPoint("TOP", p, "TOP", 0, -72 - i * 29.4) end)
-  T.Button(p, "Random", 86, 24, "panel", T.Random):SetPoint("BOTTOM", p, "BOTTOM", -46, 106)
+  T.Dice(p, "Random", 86, 24, "panel"):SetPoint("BOTTOM", p, "BOTTOM", -46, 106)
   T.NoTail(f, p, 86, 24, "panel"):SetPoint("BOTTOM", p, "BOTTOM", 46, 106)
   T.Button(p, "Okay", 86, 24, "panel", T.Accept):SetPoint("BOTTOM", p, "BOTTOM", -46, 78)
   T.Button(p, "Exit", 86, 24, "panel", T.Close):SetPoint("BOTTOM", p, "BOTTOM", 46, 78)
@@ -1880,7 +1940,7 @@ T.build.window = function()
   end}
   T.Rows(f, f, st, "panel", function(r, i) r:SetPoint("TOPLEFT", f, "TOPLEFT", 358, -88 - i * 28.8) end)
   T.StyleBar(f, 82, 22, "panel", 2):SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 20, 20)
-  T.Button(f, "Randomize", 82, 22, "panel", T.Random):SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -188, 52)
+  T.Dice(f, "Randomize", 82, 22, "panel"):SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -188, 52)
   T.NoTail(f, f, 82, 22, "panel"):SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -104, 52)
   local mt, cd, ms = T.Extras(f, 100, 22, "panel") mt:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 20, 52) ms:SetPoint("LEFT", mt, "RIGHT", 4, 0) cd:SetPoint("LEFT", ms, "RIGHT", 4, 0)
   T.Button(f, "Accept", 82, 22, "panel", T.Accept):SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -104, 20)

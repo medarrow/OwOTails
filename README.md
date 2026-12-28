@@ -34,7 +34,8 @@ one, and everybody who has the mod sees them.
   The backdrop of the full screens can fade to show the game world.
   Drag to turn your character, right-drag (or Shift and drag) to move it, and use the wheel to zoom.
 - **Match colours** gives the tail your character's own colours, **Match shape** a kind of tail that suits your race and
-  class. Small padlocks keep a line as it is when you press either of them or **Randomize**. **Tail code** lets you copy your design or paste a
+  class. **Randomize** changes the lines you see on the current tab, and nothing else. Small padlocks keep a line as it
+  is when you press one of the three. **Tail code** lets you copy your design or paste a
   friend's.
 - Low-poly tails in the style of the original models, or smooth **HD tails** in the options.
 
