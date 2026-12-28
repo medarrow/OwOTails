@@ -50,6 +50,7 @@ T.paints = {"pnose", "pshadow", "pliner", "pbrow", "plip", "pcheek", "pmark"}
 T.pnoses, T.pshadows, T.pliners, T.pbrows = {"Usual", "Coloured"}, {"None", "Soft", "Winged", "Smoky"}, {"None", "Lined"}, {"Usual", "Thin", "Thick", "Stern", "Spots"}
 T.plips, T.pcheeks, T.pmarks = {"Usual", "Coloured"}, {"None", "Blush", "Freckles", "Hearts"}, {"None", "Whisker dots", "Cheetah lines"}
 T.wearfurs, T.wearhues = {"Like the fur", "Plain", "Tips", "Edges", "Bars", "Spots"}, {14276044, 15771808, 2760740}      -- the worgen's own ears: kinds of makeup.h, and the colours of outside, inside and markings
+T.clawss, T.clawhue = {"As they are", "Own colour"}, 2894370
 T.painthues = {15764128, 12606120, 1315864, 2760740, 13117500, 15757456, 2760740}
 T.fparts, T.fpart = {{"Face", "The face, mane, ears and beard, and the colour of the nose."}, {"Eyes", "Colours and a glow of your own for the eyes."}, {"Makeup", "Eyeshadow, eyeliner, brows, lips, cheeks and markings."}, {"Ears", "The worgen's own ears: which ones, their colours, how big, and where they sit."}}, 1
 T.parts, T.part = {{"Fur", "Patterns and colours of the fur and the mane. The preview takes the armour off, so that you see them."}, {"Underwear", "Bottoms, and a top for the ladies."}}, 1
@@ -197,6 +198,8 @@ T.options = {
   {"slide", 2, "Reach", "How far the belly colour goes: only the palest places, or most of the body.", function(v) return string.format("%d%%", v * 100 / 255 + .5) end, tab = 7, ramp = 1},
   {"skincolor", 4, "Paws", "Hands and feet, or the second kind of patches.", tab = 7, part = "p"},
   {"skincolor", 6, "Accents", "The stars of the sparkle dog, or the ears of the Hellhound.", tab = 7, part = "a"},
+  {"choice", "claws", "Claws", "The claws of hands and feet, as they are or in a colour of your own. Others with this version see it too.", tab = 7, cata = 1},
+  {"skincolor", 25, "Claw colour", "All the claws, of hands and feet.", tab = 7, claw = 1},
   {"choice", "bottom", "Bottoms", "What your worgen wears under the trousers: the leather it has by itself, or cloth in your colours. Others with this version see it too.", tab = 7, under = 0, line = 2},
   {"skincolor", 7, "Colour", "The cloth.", tab = 7, under = 1, of = "bottom"},
   {"skincolor", 8, "Second colour", "The pattern on it.", tab = 7, under = 2, of = "bottom"},
@@ -380,6 +383,7 @@ function T.Offered(opt)
     if (opt.under and 2 or 1) ~= T.part then return false end
     if (opt.lady or opt.of == "top") and T.hasbeard then return false end
     if opt.of then return T.form[opt.of] >= opt.under end
+    if opt.claw then return T.cata and T.form.coat == T.cata and T.form.claws > 0 or false end
   end
   if opt.ramp then local s = T.SkinOf() return s and s[5] and true or false end
   if opt.part then local s = T.SkinOf() return s and string.find(s[3], opt.part) and true or false end if opt.shifter and not T.shifter then return false end if opt.old then return T.form.coat ~= T.cata end return not opt.cata or T.cata and T.form.coat == T.cata and (opt.cata == 1 or T.hasbeard) end
@@ -426,7 +430,7 @@ function T.Letter(n) return string.sub(T.letters, n + 1, n + 1) end
 function T.SkinCode()      -- the worgen's, as skins.h reads it; "" for none
   if T.IsOwn() then T.SetOwn() local c = T.SkinCode() T.SetOwn(1) return c end
   local o = T.form
-  local paint = false for _, k in ipairs(T.paints) do paint = paint or o[k] > 0 end paint = paint or o.wearfur > 0
+  local paint = false for _, k in ipairs(T.paints) do paint = paint or o[k] > 0 end paint = paint or o.wearfur > 0 or o.claws > 0
   local eyes = paint or o.pupil > 0 or o.glow > 0
   if not o.pattern and o.bottom == 0 and o.top == 0 and not eyes then return "" end
   local s, before = o.pattern and T.Letter(o.pattern) or "-", {[7] = o.bottom, [9] = o.top, [11] = o.pupil, [14] = o.glow}
@@ -434,7 +438,8 @@ function T.SkinCode()      -- the worgen's, as skins.h reads it; "" for none
   for i = 1, paint and 21 or eyes and 14 or 10 do local c = o.hues[i] if before[i] then s = s .. T.Letter(before[i]) end s = s .. T.Letter(math.floor(c / 262144)) .. T.Letter(math.floor(math.mod(c, 65536) / 1024)) .. T.Letter(math.floor(math.mod(c, 256) / 4)) end
   if o.pattern and T.skinall[o.pattern + 1][5] then s = string.sub(s, 1, 16) .. T.Letter(math.floor(o.ramp[1] / 4)) .. T.Letter(math.floor(o.ramp[2] / 4)) .. "0" .. string.sub(s, 20) end      -- edge and reach, in the place of the accents
   if paint then for i = 1, table.getn(T.paints) do s = s .. T.Letter(o.strong[i]) end end      -- how strong each of them is, 63 for fully
-  if o.wearfur > 0 then s = s .. T.Letter(o.wearfur) for i = 22, 24 do local c = o.hues[i] s = s .. T.Letter(math.floor(c / 262144)) .. T.Letter(math.floor(math.mod(c, 65536) / 1024)) .. T.Letter(math.floor(math.mod(c, 256) / 4)) end end
+  if o.wearfur > 0 or o.claws > 0 then s = s .. T.Letter(o.wearfur) for i = 22, 24 do local c = o.wearfur > 0 and o.hues[i] or 0 s = s .. T.Letter(math.floor(c / 262144)) .. T.Letter(math.floor(math.mod(c, 65536) / 1024)) .. T.Letter(math.floor(math.mod(c, 256) / 4)) end end
+  if o.claws > 0 then local c = o.hues[25] s = s .. "1" .. T.Letter(math.floor(c / 262144)) .. T.Letter(math.floor(math.mod(c, 65536) / 1024)) .. T.Letter(math.floor(math.mod(c, 256) / 4)) end
   return s
 end
 -- Which numbers a slider moves: of the look, or of the worgen's own ears
@@ -469,7 +474,7 @@ function T.LoadSkin()
   local s, o = T.Read(".skin") or "", T.form
   local function at(i) local a = string.find(T.letters, string.sub(s, i, i), 1, true) return a and a - 1 or 0 end
   o.ramp = {152, 108}
-  o.pattern, o.hues, o.skinkind, o.bottom, o.top = nil, {0, 0, 0, 0, 0, 0, 12073550, 16053490, 12073550, 16053490}, 2, 0, 0 o.pupil, o.glow = 0, 0 for i = 1, 4 do o.hues[10 + i] = T.eyehues[i] end for i, k in ipairs(T.paints) do o[k], o.hues[14 + i] = 0, T.painthues[i] end o.strong = {63, 63, 63, 63, 63, 63, 63} o.wearfur, o.earnew = 0, true for i = 1, 3 do o.hues[21 + i] = T.wearhues[i] end
+  o.pattern, o.hues, o.skinkind, o.bottom, o.top = nil, {0, 0, 0, 0, 0, 0, 12073550, 16053490, 12073550, 16053490}, 2, 0, 0 o.pupil, o.glow = 0, 0 for i = 1, 4 do o.hues[10 + i] = T.eyehues[i] end for i, k in ipairs(T.paints) do o[k], o.hues[14 + i] = 0, T.painthues[i] end o.strong = {63, 63, 63, 63, 63, 63, 63} o.wearfur, o.earnew = 0, true for i = 1, 3 do o.hues[21 + i] = T.wearhues[i] end o.claws, o.hues[25] = 0, T.clawhue
   local function colour(i, from) local c = 0 for k = 0, 2 do local v = at(from + k) c = c * 256 + v * 4 + math.floor(v / 16) end o.hues[i] = c end
   if string.len(s) >= 19 and T.skinall[at(1) + 1] then
     o.pattern = at(1) o.skinkind = T.skinall[o.pattern + 1][2] - 1
@@ -485,7 +490,8 @@ function T.LoadSkin()
     if o.pupil > 0 then for i = 11, 13 do colour(i, 35 + (i - 11) * 3) end end if o.glow > 0 then colour(14, 45) end
   end
   if string.len(s) >= 75 then for i, k in ipairs(T.paints) do o[k] = math.mod(at(44 + i * 4), table.getn(T[k .. "s"])) if o[k] > 0 then colour(14 + i, 45 + i * 4) if string.len(s) >= 82 then o.strong[i] = at(75 + i) end end end end
-  if string.len(s) >= 92 then o.wearfur, o.earnew = math.mod(at(83), table.getn(T.wearfurs)), nil for i = 0, 2 do colour(22 + i, 84 + i * 3) end end
+  if string.len(s) >= 92 then local k = math.mod(at(83), table.getn(T.wearfurs)) if k > 0 then o.wearfur, o.earnew = k, nil for i = 0, 2 do colour(22 + i, 84 + i * 3) end end end
+  if string.len(s) >= 96 and at(93) > 0 then o.claws = 1 colour(25, 94) end
   T.SkinList()
 end
 function T.SaveSkin()      -- "0": they had one, so the others have to hear that it is gone
@@ -780,7 +786,7 @@ end
 function T.LockKey(opt) return opt[1] .. opt[2] .. (opt[1] == "slide" and (opt.tab or 1) >= 6 and "t" .. opt.tab or "") end      -- the sliders of Face and Skin have numbers of their own
 function T.Free(opt) return T.Lockable(opt) and not T.locks[T.LockKey(opt)] and T.Offered(opt) and true or false end
 T.first = {ear = 1, collar = 1, ring = 1, wfur = 1, wface = 1, wmane = 1, wbeard = 1, wear = 1, bottom = 1, top = 1}      -- not "None" or "Like me", as nothing would seem to happen
-T.seldom = {glow = .6, pnose = .5, pshadow = .5, pliner = .5, pbrow = .5, plip = .6, pcheek = .6, pmark = .6, wearfur = .4}      -- how often there is none of it: all the makeup at once is a clown
+T.seldom = {glow = .6, pnose = .5, pshadow = .5, pliner = .5, pbrow = .5, plip = .6, pcheek = .6, pmark = .6, wearfur = .4, claws = .4}      -- how often there is none of it: all the makeup at once is a clown
 T.spans = {slide8 = {90, 190}, slide14 = {100, 156}, slide15 = {40, 220}, slide16 = {80, 220}, slide17 = {60, 240}, slide18 = {112, 160}, slide1t7 = {0, 255}, slide2t7 = {40, 200}}      -- the others from 70 to 186
 T.earthy = {16777215, 15920872, 15125936, 14263194, 13551806, 11842238, 9209984, 5591903, 3420210, 1841694, 3810328, 7029800, 10115634, 13138483, 13131818, 14721120, 15782016, 11809322}      -- for the lore-friendly furs: those of the palette that skins.h calls natural
 function T.AnyOf(list) return list[math.random(table.getn(list))] end
@@ -1117,7 +1123,7 @@ end
 T.mixes = {}
 function T.Under(key, hues)
   local h, c = T.form.hues, T.look.color
-  if hues then return ({7237746, h[1], h[1], h[1], h[1], h[1], 4863016, h[7], 4863016, h[9], 13144128, h[11], 15261904, 0, h[1], h[1], h[1], h[1], h[1], h[1], h[1], h[1], h[1], h[22]})[key] end      -- fur: grey; cloth: leather; glow: none
+  if hues then return ({7237746, h[1], h[1], h[1], h[1], h[1], 4863016, h[7], 4863016, h[9], 13144128, h[11], 15261904, 0, h[1], h[1], h[1], h[1], h[1], h[1], h[1], h[1], h[1], h[22], 2894370})[key] end      -- fur: grey; cloth: leather; glow: none
   if key == 1 then local d = T.Default() return d and d ~= "0" and T.Decode(d).color[1] or 8421504 end      -- the tail: the character's own colour
   return ({nil, c[1], c[1], 5914150, 12039091, 12039091, c[1], c[7], c[7]})[key]
 end
