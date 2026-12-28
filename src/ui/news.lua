@@ -126,9 +126,9 @@ function T.News(newer)   -- newer: a version somebody else has
       local e = CreateFrame("EditBox", nil, w)
       e:SetWidth(390) e:SetHeight(22) e:SetPoint("BOTTOM", w, "BOTTOM", 0, y) e:SetFontObject(ChatFontNormal) e:SetAutoFocus(false)
       local back = T.Tex(w, "ARTWORK", {.25, .22, .16, .9}) back:SetPoint("TOPLEFT", e, "TOPLEFT", -6, 0) back:SetPoint("BOTTOMRIGHT", e, "BOTTOMRIGHT", 6, 0)
-      e:SetScript("OnTextChanged", function() if this:GetText() ~= url then this:SetText(url) this:HighlightText() end end)
-      e:SetScript("OnEditFocusGained", function() this:HighlightText() end)
-      e:SetScript("OnEditFocusLost", function() this:HighlightText(0, 0) end)
+      e:SetScript("OnTextChanged", function() if this:GetText() ~= url then this:SetText(url) if this.on then this:HighlightText() end end end)
+      e:SetScript("OnEditFocusGained", function() this.on = 1 this:HighlightText() end)
+      e:SetScript("OnEditFocusLost", function() this.on = nil this:HighlightText(0, 0) end)
       e:SetScript("OnEscapePressed", function() this:ClearFocus() end)
       function e.Fill() e:SetText(url) e:SetText("") end      -- changing the text fills in the link; set directly, it isn't drawn
       return e, say
