@@ -1481,6 +1481,18 @@ void __fastcall hkPortrait(uintptr_t texture, uintptr_t unit) {
   g_sitting = {valid(ids) && pObjectPtr(kPlayer, nullptr, rd<uint64_t>(ids), 0) == unit ? unit : 0, 0};
   oPortrait(texture, unit); g_sitting = was; g_photoFit.first = 0;      // the copy is gone now; what we know of its ears goes when those are cleaned up, as with every body that leaves
 }
+// The client keeps the pixels of every portrait it drew: blue, green, red and the round edge, top line first. nullptr: none, or it is being drawn anew.
+const uint8_t* photoOf(uint64_t guid, int& side) {
+  __try {
+    const uint32_t mask = rd<uint32_t>(0xC0CE84), lo = (uint32_t)guid; if (mask == ~0u) return nullptr;
+    const uintptr_t slot = rd<uintptr_t>(0xC0CE7C) + (lo & mask) * 12, link = rd<uintptr_t>(slot);
+    int most = 5000; for (uintptr_t n = rd<uintptr_t>(slot + 8); n && !(n & 1) && most--; n = rd<uintptr_t>(n + link + 4)) if (rd<uint32_t>(n) == lo && rd<uint64_t>(n + 0x18) == guid) {
+      const uint32_t count = rd<uint32_t>(n + 0x2C); const uintptr_t px = rd<uintptr_t>(n + 0x30); if (rd<uint8_t>(n + 0x20) || !valid(px)) return nullptr;
+      for (side = 32; side <= 256; side *= 2) if (count == (uint32_t)(side * side)) return reinterpret_cast<const uint8_t*>(px);
+      return nullptr;
+    }
+  } __except (EXCEPTION_EXECUTE_HANDLER) {} return nullptr;
+}
 // Somebody whose picture exists wears something else now?
 void photoCheck(uint64_t g, uintptr_t u, uint64_t me) {
   auto p = g_photos.find(g); if (p == g_photos.end()) return;
@@ -1566,7 +1578,7 @@ void runUi() {
   g_uiRun = true;
   HMODULE self = nullptr;
   GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(&runUi), &self);
-  for (const char* name : {"PRESETS_LUA", "MENU_LUA", "COLORS_LUA", "OPTIONS_LUA", "SYNC_LUA", "NEWS_LUA", "PORTRAITS_LUA", "TESTER_LUA"})
+  for (const char* name : {"PRESETS_LUA", "MENU_LUA", "LOOKS_LUA", "COLORS_LUA", "OPTIONS_LUA", "SYNC_LUA", "NEWS_LUA", "PORTRAITS_LUA", "TESTER_LUA"})
     if (HRSRC res = FindResourceA(self, name, MAKEINTRESOURCEA(10))) {
       std::string code(static_cast<const char*>(LockResource(LoadResource(self, res))), SizeofResource(self, res));
       logf("%s: %u bytes, %s", name, (unsigned)code.size(), pExecute(code.c_str(), name) ? "run" : "FAILED");
@@ -1724,6 +1736,18 @@ int __fastcall luaHead(void* L) {
   if (pIsNumber(L, 2)) { const int w = (int)pToNumber(L, 2); if (w > 0 && w <= (int)g_headDefs.size()) { if (worgen::heads.size() > 5000) worgen::heads.clear(); worgen::heads[who] = w; } else worgen::heads.erase(who); }
   auto it = worgen::heads.find(who); const int w = it == worgen::heads.end() ? 0 : it->second; pPushNumber(L, w); pPushNumber(L, (double)g_headDefs.size()); if (w && headReady(w)) pPushNumber(L, 1); else pPushNil(L); return 3;
 }
+// OwOTailShot("new"): the client takes your portrait anew. (name): writes it to looks\\<name>.blp once it is there, then 1. (name, 1): is there such a file? (name, 0): away with it. For looks.lua
+int __fastcall luaShot(void* L) {
+  const std::string name = str(L, 1); const uint64_t me = pActivePlayer(); if (name.empty() || name.size() > 40 || name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_") != std::string::npos) return 0;
+  if (name == "new") { if (me) pPortraitOld(&me); return 0; }
+  const std::string dir = gamePath(std::string(kDir) + "looks"), file = dir + "\\" + name + ".blp"; bool ok = false;
+  if (pIsNumber(L, 2)) { if (pToNumber(L, 2) != 0) ok = GetFileAttributesA(file.c_str()) != INVALID_FILE_ATTRIBUTES; else ok = DeleteFileA(file.c_str()) != 0; }
+  else if (int n = 0; const uint8_t* p = me ? photoOf(me, n) : nullptr) {
+    std::vector<uint8_t> rgb(n * n * 3), a(n * n); for (int i = 0; i < n * n; ++i) { for (int k = 0; k < 3; ++k) rgb[i * 3 + k] = p[i * 4 + 2 - k]; a[i] = p[i * 4 + 3]; }
+    CreateDirectoryA(dir.c_str(), nullptr); ok = skins::write(file, skins::packPalette(rgb, n, n, a));
+  }
+  if (!ok) return 0; pPushNumber(L, 1); return 1;
+}
 // OwOTailOver(name [, 1 | 0]): does this player stay a worgen in the forms of druids and shamans; and are they in one now
 int __fastcall luaOver(void* L) {
   std::string who = str(L, 1); if (who.empty()) return 0;
@@ -1863,7 +1887,7 @@ int __fastcall luaBuild(void* L) { pPushString(L, BUILD_ID); return 1; }
 // OwOTailSave(key, value) and OwOTailLoad(key): OwOTails.ini next to the DLL
 int __fastcall luaSave(void* L) { std::string k = str(L, 1), v = str(L, 2); if (!k.empty()) WritePrivateProfileStringA("tails", k.c_str(), v.empty() ? nullptr : v.c_str(), gamePath("OwOTails.ini").c_str()); return 0; }
 int __fastcall luaLoad(void* L) {
-  char b[256] = ""; std::string k = str(L, 1); if (!k.empty()) GetPrivateProfileStringA("tails", k.c_str(), "", b, sizeof b, gamePath("OwOTails.ini").c_str());
+  char b[2048] = ""; std::string k = str(L, 1); if (!k.empty()) GetPrivateProfileStringA("tails", k.c_str(), "", b, sizeof b, gamePath("OwOTails.ini").c_str());
   if (*b) pPushString(L, b); else pPushNil(L);
   return 1;
 }
@@ -1927,7 +1951,7 @@ void __fastcall hkLoadScripts() {
   pRegister("OwOTailLoudness", reinterpret_cast<uintptr_t>(&luaLoudness));
   pRegister("OwOTailPaw", reinterpret_cast<uintptr_t>(&luaPaw));
   pRegister("OwOTailCombat", reinterpret_cast<uintptr_t>(&luaCombat));
-  pRegister("OwOTailBuild", reinterpret_cast<uintptr_t>(&luaBuild));
+  pRegister("OwOTailBuild", reinterpret_cast<uintptr_t>(&luaBuild)); pRegister("OwOTailShot", reinterpret_cast<uintptr_t>(&luaShot));
   pRegister("OwOTailVersion", reinterpret_cast<uintptr_t>(&luaVersion));
   pRegister("OwOTailGuild", reinterpret_cast<uintptr_t>(&luaGuild)); pRegister("OwOTailPack", reinterpret_cast<uintptr_t>(&luaPack)); pRegister("OwOTailUnpack", reinterpret_cast<uintptr_t>(&luaUnpack));
   pRegister("OwOTailNear", reinterpret_cast<uintptr_t>(&luaNear)); pRegister("OwOTailIgnore", reinterpret_cast<uintptr_t>(&luaIgnore));

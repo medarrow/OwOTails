@@ -76,6 +76,7 @@ T.me = T.me or UnitName("player")
 function T.Key() return string.gsub(GetRealmName() .. "-" .. UnitName("player"), "[%c=%[%]]", "") end
 T.secret = OwOTailLoad(T.Key() .. ".secret") == "1"
 OwOTailsAllPresets = OwOTailsAllPresets or OwOTailsPresets
+function T.Read(what) if T.source then return T.source[what] end return OwOTailLoad(T.Key() .. what) end      -- source: a preset that is being read, see looks.lua
 function T.Personal()
   OwOTailsPresets = {}
   for _, p in ipairs(OwOTailsAllPresets) do if (not p.owner or p.owner == T.me) and (not p.secret or T.secret) then table.insert(OwOTailsPresets, p) end end
@@ -351,7 +352,7 @@ function T.PickLists()
   T.wfaces = list(faces, function(i) return "Face " .. i .. (i > calm and " (glowing)" or "") end)
   T.wbeards = list(beards, function(i) return i == 1 and "None" or "Beard " .. i - 1 end)
   T.hasbeard = (beards or 0) > 1
-  for _, k in ipairs(T.picks) do o[k] = math.mod(o[k], table.getn(T[k .. "s"])) end
+  for _, k in ipairs(T.picks) do if o[k] >= table.getn(T[k .. "s"]) then o[k] = 0 end end
 end
 function T.PickCode() local s = "" for _, k in ipairs(T.picks) do s = s .. "." .. (T.form[k] or 0) end return string.sub(s, 2) end
 -- 2004 or Cataclysm: the button, the furs behind it, and going to one (the fur you last had there, or the first)
@@ -397,7 +398,7 @@ function T.HideCode()
   local s = T.Letter(h.pattern) for i = 1, 6 do local c = h.hues[i] s = s .. T.Letter(math.floor(c / 262144)) .. T.Letter(math.floor(math.mod(c, 65536) / 1024)) .. T.Letter(math.floor(math.mod(c, 256) / 4)) end return s
 end
 function T.LoadHide()      -- after LoadSkin
-  local s, o = OwOTailLoad(T.Key() .. ".hide") or "", T.form local h = {hues = {}, skinkind = 0} for i, c in ipairs(o.hues) do h.hues[i] = c end o.other = h
+  local s, o = T.Read(".hide") or "", T.form local h = {hues = {}, skinkind = 0} for i, c in ipairs(o.hues) do h.hues[i] = c end o.other = h
   local function at(i) local a = string.find(T.letters, string.sub(s, i, i), 1, true) return a and a - 1 or 0 end
   if string.len(s) == 19 and T.hideall[at(1) + 1] then h.pattern = at(1) for i = 1, 6 do local c = 0 for k = 0, 2 do local v = at(i * 3 - 1 + k) c = c * 256 + v * 4 + math.floor(v / 16) end h.hues[i] = c end end
 end
@@ -451,7 +452,7 @@ function T.EarsChanged()      -- seen right away: only bones move
   OwOTailWorgenEars(UnitName("player"), T.EarsCode()) T.Refresh()
 end
 function T.LoadEars()
-  local s = OwOTailLoad(T.Key() .. ".wears") or "" T.form.wears = {}
+  local s = T.Read(".wears") or "" T.form.wears = {}
   for i = 1, 6 do T.form.wears[i] = string.len(s) == 12 and tonumber(string.sub(s, i * 2 - 1, i * 2), 16) or 128 end
 end
 function T.HeadNow() return T.opened.chimera and T.form.chead or 0 end
@@ -465,7 +466,7 @@ function T.SaveEars()      -- "0": they had some, so the others have to hear tha
   if c ~= was then OwOTailSave(T.Key() .. ".wears", c) if T.sync then T.sync.ShareForm() end end
 end
 function T.LoadSkin()
-  local s, o = OwOTailLoad(T.Key() .. ".skin") or "", T.form
+  local s, o = T.Read(".skin") or "", T.form
   local function at(i) local a = string.find(T.letters, string.sub(s, i, i), 1, true) return a and a - 1 or 0 end
   o.ramp = {152, 108}
   o.pattern, o.hues, o.skinkind, o.bottom, o.top = nil, {0, 0, 0, 0, 0, 0, 12073550, 16053490, 12073550, 16053490}, 2, 0, 0 o.pupil, o.glow = 0, 0 for i = 1, 4 do o.hues[10 + i] = T.eyehues[i] end for i, k in ipairs(T.paints) do o[k], o.hues[14 + i] = 0, T.painthues[i] end o.strong = {63, 63, 63, 63, 63, 63, 63} o.wearfur, o.earnew = 0, true for i = 1, 3 do o.hues[21 + i] = T.wearhues[i] end
@@ -511,16 +512,16 @@ function T.TickSkin()
   T.skinat = nil
   T.SetPose(T.pose)
 end
-function T.SavedWild() local w = OwOTailLoad(T.Key() .. ".wild") return w == "1" and 1 or w == "2" and 2 or 0 end      -- 1 on the mount, 2 also when fast
+function T.SavedWild() local w = T.Read(".wild") return w == "1" and 1 or w == "2" and 2 or 0 end      -- 1 on the mount, 2 also when fast
 function T.LoadForm()
-  local _, _, wolf, coat, tail, shift, pick = string.find(OwOTailLoad(T.Key() .. ".worgen") or "", "^([01]):(%d):([012]):([01]):?([%d%.]*)$")
+  local _, _, wolf, coat, tail, shift, pick = string.find(T.Read(".worgen") or "", "^([01]):(%d):([012]):([01]):?([%d%.]*)$")
   local _, _, a, b, c, d, e = string.find(pick or "", "^(%d+)%.(%d+)%.(%d+)%.(%d+)%.(%d+)$")
   T.cata = OwOTailWorgen(0) and table.getn(T.coats) - 1
   T.form = {wolf = tonumber(wolf or 0), coat = tonumber(coat or T.cata or 0), wolftail = tonumber(tail or 0), shift = tonumber(shift or 0),
     wfur = tonumber(a or 0), wface = tonumber(b or 0), wmane = tonumber(c or 0), wear = tonumber(d or 0), wbeard = tonumber(e or 0)}
-  T.form.over = OwOTailLoad(T.Key() .. ".over") == "1" and 1 or 0
+  T.form.over = T.Read(".over") == "1" and 1 or 0
   T.form.wild = T.SavedWild()
-  T.form.whose = 0 T.LoadSkin() T.LoadHide() T.LoadEars() T.form.chead = math.mod(tonumber(OwOTailLoad(T.Key() .. ".head") or "") or 0, table.getn(T.cheads))
+  T.form.whose = 0 T.LoadSkin() T.LoadHide() T.LoadEars() T.form.chead = math.mod(tonumber(T.Read(".head") or "") or 0, table.getn(T.cheads))
   if not T.HasCoat(T.form.coat) then T.form.coat = 0 end
   T.PickLists()
 end
@@ -882,7 +883,7 @@ function T.Held(old, new)
 end
 -- A little box with the tail's code: copy it, or paste somebody else's.
 function T.Words() T.Code(true) end      -- the same box, for what the collar's plate says; / starts a new line
-function T.Code(words)
+function T.Code(words, code)      -- code: a whole look instead of the tail, "" to paste one
   local b = T.codebox
   if not b then
     b = CreateFrame("Frame", "OwOTailsCode", UIParent)
@@ -894,7 +895,7 @@ function T.Code(words)
     local e = CreateFrame("EditBox", nil, b)
     b.edit = e
     e:SetWidth(410) e:SetHeight(24) e:SetPoint("TOP", b, "TOP", 0, -46)
-    e:SetFontObject(ChatFontNormal) e:SetAutoFocus(false) e:SetMaxLetters(182)
+    e:SetFontObject(ChatFontNormal) e:SetAutoFocus(false) e:SetMaxLetters(1500)
     local back = T.Tex(b, "ARTWORK", {.25, .22, .16, .9}) back:SetPoint("TOPLEFT", e, "TOPLEFT", -6, 0) back:SetPoint("BOTTOMRIGHT", e, "BOTTOMRIGHT", 6, 0)
     e:SetScript("OnEscapePressed", function() b:Hide() end)
     e:SetScript("OnEnterPressed", function() T.UseCode(b.edit:GetText()) end)
@@ -905,14 +906,14 @@ function T.Code(words)
   b.words = words
   for _, p in ipairs(b.picks or {}) do p.list:Hide() if words then p:Show() p.Refresh() else p:Hide() end end
   b:SetHeight(words and 158 or 128)
-  T.Label(b.ok, words and "Done" or "Use this code") b.edit:SetMaxLetters(words and 24 or 182)
+  T.Label(b.ok, words and "Done" or "Use this code") b.edit:SetMaxLetters(words and 24 or 1500)
   local f = T.shown
   b:SetParent(f) b:ClearAllPoints() b:SetPoint(words and "BOTTOM" or "CENTER", words and UIParent or f, words and "BOTTOM" or "CENTER", 0, words and 24 or 0)      -- the collar stays in sight
   b:SetFrameStrata("FULLSCREEN_DIALOG") b:SetFrameLevel(20) for _, c in ipairs({b.edit, b.ok, b.no}) do c:SetFrameStrata("FULLSCREEN_DIALOG") c:SetFrameLevel(24) end
   for _, p in ipairs(b.picks or {}) do p:SetFrameStrata("FULLSCREEN_DIALOG") p:SetFrameLevel(24) p.list:SetFrameStrata("FULLSCREEN_DIALOG") p.list:SetFrameLevel(30) for _, c in ipairs(p.items) do c:SetFrameStrata("FULLSCREEN_DIALOG") c:SetFrameLevel(32) end end
-  b.text:SetText(words and "Up to 24 letters. A / starts a new line. Empty: your name." or "Ctrl+C copies your tail. Ctrl+V pastes a friend's.") b.text:SetTextColor(1, 1, 1)
+  b.text:SetText(words and "Up to 24 letters. A / starts a new line. Empty: your name." or code == "" and "Ctrl+V pastes a friend's look." or code and "Ctrl+C copies the whole look." or "Ctrl+C copies your tail. Ctrl+V pastes a friend's.") b.text:SetTextColor(1, 1, 1)
   b:Show()
-  b.edit:SetText(words and string.gsub(T.look.words, "\n", "/") or T.Encode(T.look))
+  b.edit:SetText(words and string.gsub(T.look.words, "\n", "/") or code or T.Encode(T.look))
   b.edit:SetFocus() b.edit:HighlightText()
   -- The client draws nothing for text set before the box has been laid out, and skips text it already had: so clear it
   -- in one frame and fill it again in a later one.
@@ -1094,7 +1095,9 @@ end
 function T.UseCode(s)
   if T.codebox and T.codebox.words then T.codebox:Hide() return T.SetWords(s) end
   local l = T.Decode((string.gsub(s or "", "%s", "")))
-  if not l then T.codebox.text:SetText("That isn't a tail code.") T.codebox.text:SetTextColor(1, .3, .3) return end
+  local whole = not l and T.ReadLook(s)
+  if whole then T.codebox:Hide() T.TakeLook(whole) if T.looksbox and T.looksbox:IsVisible() then T.LookPick() T.looksbox.name:SetText("") T.LooksSay("It's on. Give it a name and press Save to keep it.") end return end
+  if not l then T.codebox.text:SetText("That isn't a tail code, or not one for this character.") T.codebox.text:SetTextColor(1, .3, .3) return end
   T.look = l
   T.codebox:Hide()
   T.Changed()
@@ -1104,8 +1107,10 @@ function T.Extras(p, w, h, kind)
   local m, c, s = T.Button(p, "Match colours", w, h, kind, T.Match), T.Button(p, "Tail code", w, h, kind, function() T.Code() end), T.Button(p, "Match shape", w, h, kind, T.MatchShape)
   T.Tip(m, "Match colours", "Gives this tail the colours of your hair, or of your skin if the tail has no fur. The shape stays. On the Ears tab it does the ears, if they have their own colours.")
   T.Tip(s, "Match shape", "Picks the kind of tail and markings that suit your race and class. The colours stay.")
-  T.Tip(c, "Tail code", "Copy your tail as a short text, or paste one.")
-  return m, c, s
+  T.Tip(c, "Tail code", "Copy your tail as a short text, or paste one. For the whole look, see Presets.")
+  local l = T.Button(p, "Presets", w, h, kind, function() T.Looks() end)
+  T.Tip(l, "Presets", "Keep whole looks under a name, tail, worgen, face and fur together, and put them on again with any of your characters.")
+  return m, c, s, l
 end
 -- Opacity. Less than full lets through what lies under a colour: the main colour under markings, plain leather under a collar's. So it is mixed here, and
 -- codes hold only the result. T.mixes remembers what it was mixed from, for as long as nothing else changed that colour: "h3" or "c2" -> {the pure colour, 0 to 1, the result}
@@ -1131,7 +1136,7 @@ function T.SaveMixes()
 end
 function T.LoadMixes()
   T.mixes = {}
-  for id, pure, k, is in string.gfind(OwOTailLoad(T.Key() .. ".mixes") or "", "([hc]%d+):(%x+):(%d+):(%x+)") do
+  for id, pure, k, is in string.gfind(T.Read(".mixes") or "", "([hc]%d+):(%x+):(%d+):(%x+)") do
     local key = tonumber(string.sub(id, 2)) local list = string.sub(id, 1, 1) == "h" and T.form.hues or T.look.color
     local r1, g1, b1 = T.RGB(list[key] or 0) local r2, g2, b2 = T.RGB(tonumber(is, 16))      -- a fur's code rounds its colours
     if list[key] and math.max(math.abs(r1 - r2), math.abs(g1 - g2), math.abs(b1 - b2)) < .02 then T.mixes[id] = {tonumber(pure, 16), math.min(tonumber(k), 100) / 100, list[key]} end
@@ -1205,7 +1210,7 @@ end
 -- Escape, for every layout: first closes a box that is open on top, then the menu; asks when there is something to lose.
 function T.Stamp() local o = T.form return (T.off and "0" or T.look.own .. T.Encode(T.look)) .. "|" .. o.wolf .. o.coat .. ":" .. o.wolftail .. o.shift .. o.over .. o.wild .. T.PickCode() .. T.SkinCode() .. "c" .. T.HideCode() .. T.EarsCode() .. "h" .. T.HeadNow() end
 function T.Escape()
-  for _, b in ipairs({T.codebox or false, T.soundbox or false, T.creditsframe or false, T.catabox or false, T.dropbox or false, ColorPickerFrame or false, T.shown.list or false, T.shown.pages or false}) do if b and b:IsVisible() then return b:Hide() end end
+  for _, b in ipairs({T.codebox or false, T.looksbox or false, T.soundbox or false, T.creditsframe or false, T.catabox or false, T.dropbox or false, ColorPickerFrame or false, T.shown.list or false, T.shown.pages or false}) do if b and b:IsVisible() then return b:Hide() end end
   T.Leave()
 end
 -- page: the page of the game's options to go to from here
@@ -1225,7 +1230,7 @@ function T.Close()
   T.shown, T.dirty, T.ticked, T.skinat = nil, false, nil, nil
   T.escape:Hide() StaticPopup_Hide("OWOTAILS_UNSAVED")
   T.Veil()
-  if T.codebox then T.codebox:Hide() end if T.soundbox then T.soundbox:Hide() end if T.creditsframe then T.creditsframe:Hide() end if T.catabox then T.catabox:Hide() end
+  if T.codebox then T.codebox:Hide() end if T.looksbox then T.looksbox:Hide() end if T.soundbox then T.soundbox:Hide() end if T.creditsframe then T.creditsframe:Hide() end if T.catabox then T.catabox:Hide() end
   if f then f:Hide() end
   if ColorPickerFrame then ColorPickerFrame:Hide() end
   for w, strata in pairs(T.lifted) do w:SetFrameStrata(strata) T.lifted[w] = nil end
@@ -1826,7 +1831,7 @@ T.build.classic = function()
   T.Beside(T.OptionsBar(f, stage, 130, 34, "glue"), "RIGHT", back, "LEFT", -14, 0)
   local ok = T.Button(stage, "Accept", 170, 40, "glue", T.Accept) ok:SetPoint("BOTTOM", back, "TOP", 0, 4)
   local none = T.NoTail(f, stage, 130, 34, "glue") none:SetPoint("BOTTOM", ok, "TOP", 0, 4)
-  local mt, cd, ms = T.Extras(stage, 150, 34, "glue") mt:SetPoint("BOTTOM", none, "TOP", 0, 4) ms:SetPoint("BOTTOM", mt, "TOP", 0, 0) cd:SetPoint("BOTTOM", ms, "TOP", 0, 0)
+  local mt, cd, ms, pr = T.Extras(stage, 150, 34, "glue") mt:SetPoint("BOTTOM", none, "TOP", 0, 4) ms:SetPoint("BOTTOM", mt, "TOP", 0, 0) cd:SetPoint("BOTTOM", ms, "TOP", 0, 0) pr:SetPoint("BOTTOM", cd, "TOP", 0, 0)
   return f
 end
 
@@ -1859,7 +1864,7 @@ T.build.modern = function()
   rule(-273)
   T.Dice(p, "Randomize", 164, 24, "flat"):SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 60)
   T.NoTail(f, p, 164, 24, "flat"):SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 60)
-  local mt, cd, ms = T.Extras(p, 164, 24, "flat") mt:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 88) ms:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 88) cd:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 116)
+  local mt, cd, ms, pr = T.Extras(p, 164, 24, "flat") mt:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 88) ms:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 88) cd:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 116) pr:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 116)
   T.Button(p, "Cancel", 164, 34, "flat", T.Close):SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 24, 22)
   T.Button(p, "Accept", 164, 34, "flat", T.Accept):SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -20, 22)
   local pose = T.PoseBar(f, stage, 200, 28, "flat") pose:SetPoint("BOTTOM", f, "BOTTOM", -190, 26)
@@ -1901,7 +1906,7 @@ T.build.barber = function()
   for i = 1, table.getn(OwOTailsPresets) do
     T.Icon(f, q, i, 31):SetPoint("TOPLEFT", q, "TOPLEFT", 65 + math.mod(i - 1, 6) * 34, -78 - math.floor((i - 1) / 6) * 36)
   end
-  local mt, cd, ms = T.Extras(q, 102, 24, "panel") mt:SetPoint("BOTTOM", q, "BOTTOM", -53, 148) ms:SetPoint("BOTTOM", q, "BOTTOM", 53, 148) cd:SetPoint("BOTTOM", q, "BOTTOM", 0, 174)
+  local mt, cd, ms, pr = T.Extras(q, 102, 24, "panel") mt:SetPoint("BOTTOM", q, "BOTTOM", -53, 148) ms:SetPoint("BOTTOM", q, "BOTTOM", 53, 148) cd:SetPoint("BOTTOM", q, "BOTTOM", -53, 174) pr:SetPoint("BOTTOM", q, "BOTTOM", 53, 174)
   f.text = q:CreateFontString(nil, "OVERLAY") f.text:SetFont("Fonts\\FRIZQT__.TTF", 11) f.text:SetTextColor(.16, .09, .02)
   f.text:SetWidth(196) f.text:SetPoint("BOTTOM", q, "BOTTOM", 0, 78) f.text:SetHeight(64)
   local pose = T.PoseBar(f, stage, 200, 24, "panel") pose:SetPoint("BOTTOM", f, "BOTTOM", 0, 18)
@@ -1942,7 +1947,7 @@ T.build.window = function()
   T.StyleBar(f, 82, 22, "panel", 2):SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 20, 20)
   T.Dice(f, "Randomize", 82, 22, "panel"):SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -188, 52)
   T.NoTail(f, f, 82, 22, "panel"):SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -104, 52)
-  local mt, cd, ms = T.Extras(f, 100, 22, "panel") mt:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 20, 52) ms:SetPoint("LEFT", mt, "RIGHT", 4, 0) cd:SetPoint("LEFT", ms, "RIGHT", 4, 0)
+  local mt, cd, ms, pr = T.Extras(f, 100, 22, "panel") mt:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 20, 52) ms:SetPoint("LEFT", mt, "RIGHT", 4, 0) cd:SetPoint("LEFT", ms, "RIGHT", 4, 0) pr:SetPoint("LEFT", cd, "RIGHT", 4, 0)
   T.Button(f, "Accept", 82, 22, "panel", T.Accept):SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -104, 20)
   T.Button(f, "Cancel", 82, 22, "panel", T.Close):SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -20, 20)
   return f
@@ -1963,7 +1968,7 @@ function T.Open(style)
     T.PickLists()      -- the body may be another one than at login
     T.LoadMixes() T.stamp = T.Stamp()
   end
-  if T.codebox then T.codebox:Hide() end if T.soundbox then T.soundbox:Hide() end if T.creditsframe then T.creditsframe:Hide() end if T.catabox then T.catabox:Hide() end
+  if T.codebox then T.codebox:Hide() end if T.looksbox then T.looksbox:Hide() end if T.soundbox then T.soundbox:Hide() end if T.creditsframe then T.creditsframe:Hide() end if T.catabox then T.catabox:Hide() end
   T.shown = nil          -- switching layouts keeps the edits
   if old then old:Hide() end
   if not T.frames[style] then T.frames[style] = T.build[style]() end

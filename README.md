@@ -37,6 +37,8 @@ one, and everybody who has the mod sees them.
   class. **Randomize** changes the lines you see on the current tab, and nothing else. Small padlocks keep a line as it
   is when you press one of the three. **Tail code** lets you copy your design or paste a
   friend's.
+- **Presets** keep whole looks under a name, with a small portrait: tail, ears, collar, habits, worgen, face and fur.
+  They work on all your characters, you can load just some parts of one, and **Copy code** gives a friend the whole look.
 - Low-poly tails in the style of the original models, or smooth **HD tails** in the options.
 
 It only changes what players with the mod see. The game itself is not touched.
