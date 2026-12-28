@@ -1,4 +1,4 @@
-// Furs whose colours run into each other: the patterns "Born worgen". Included by skins.h, inside its namespace.
+// Furs whose colours run into each other: the patterns "Gilnean". Included by skins.h, inside its namespace.
 // Two layers that never mix, both made on the player's computer from their own files (nothing of the game's is in this DLL):
 // the detail, hairs and folds and painted shadow, which is the same whatever the colours; and the pattern, a ramp from dark over the main colour to pale.
 // What all the faces share is detail, what one has of its own is its marking; on the body, which comes in one drawing, broad is pattern and fine is detail.

@@ -36,8 +36,8 @@ T.skinkinds = {"Standard", "Lore-friendly", "Animal", "Fantasy"}
 T.skinall = {{"One colour", 1, "fh", "6A4A32E8D8BC2C2B302A1C183A2418F4F4F2"}, {"Pale belly", 1, "fbh", "8A6A48E8D8BC2C2B302A1C184A3424F4F4F2"}, {"Dark back", 2, "fbmh", "9A948CE4E0D82C2B302A1C182C2B30F4F4F2"},
   {"War paint", 2, "fmh", "5A5048E8D8BCB02A202A1C182A221EF4F4F2"}, {"Hellhound", 2, "fmpha", "F2F3F8FFFFFF66666F24232BC6D0E22A2930"}, {"Fox", 3, "fbph", "D9662AF6EAD62C2B302A1C18B04A1EF4F4F2"},
   {"Tiger", 3, "fbmh", "E58A2CF7ECD8231A162A1C183A241AF4F4F2"}, {"Snow leopard", 3, "fbmh", "CFD2D8F7F7F534353C2A1C18E6E8ECF4F4F2"}, {"Husky", 3, "fbmh", "F1F1EEFFFFFF4A50602A1C184A5060F4F4F2"},
-  {"Calico", 3, "fmph", "F3EEE6FFFFFFD57A342E2422D57A34F4F4F2"}, {"Sparkle dog", 4, "fbmpha", "2F8FFFD8F6FFFF3FAE7A35FFFF5CC0FFF06A"}, {"Born worgen", 2, "fbmh", "5C5850DCD5BC2C2B302A1C18262428F4F4F2", {152, 108}},
-  {"Born worgen, dark", 2, "fbmh", "2A2724B9C6D61210142A1C181A1A1EF4F4F2", {180, 88}, 1}, {"Born worgen, stripes", 2, "fbmh", "6A6B6ED8D2C82A2A2C2A1C18262428F4F4F2", {152, 108}, 1}}      -- edge and reach they start with; 1: hers only
+  {"Calico", 3, "fmph", "F3EEE6FFFFFFD57A342E2422D57A34F4F4F2"}, {"Sparkle dog", 4, "fbmpha", "2F8FFFD8F6FFFF3FAE7A35FFFF5CC0FFF06A"}, {"Gilnean", 2, "fbmh", "5C5850DCD5BC2C2B302A1C18262428F4F4F2", {152, 108}},
+  {"Gilnean, dark", 2, "fbmh", "2A2724B9C6D61210142A1C181A1A1EF4F4F2", {180, 88}, 1}, {"Gilnean, stripes", 2, "fbmh", "6A6B6ED8D2C82A2A2C2A1C18262428F4F4F2", {152, 108}, 1}}      -- edge and reach they start with; 1: hers only
 -- The same for the game's own tauren (hides.h): their patterns are the ones the game paints into its tauren.
 T.hideall = {{"One colour", 1, "fh", "8A5A34F0E8D82C2B302A1C184A2C18F4F4F2"}, {"Pale front", 1, "fbh", "8A5A34F0E8D82C2B302A1C184A2C18F4F4F2"}, {"Patches", 1, "fbh", "26242AF3F0EA2C2B302A1C181C1A20F4F4F2"}, {"Three colours", 1, "fbmh", "D57A34F6F0E63A2A262A1C185A3A2AF4F4F2"}}
 T.whoses = {"Cataclysm worgen", "Tauren"}
@@ -186,7 +186,7 @@ T.options = {
   {"parts", "part", "Part", "", tab = 7},
   {"choice", "whose", "Body", "Whose fur you are colouring: the worgen's, or the one you have as a tauren.", tab = 7, whose = 1},
   {"choice", "skinkind", "Category", "Which patterns are listed below. Others can choose to see only the lore-friendly furs, in natural colours: Options, General, Show custom skins.", tab = 7},
-  {"choice", "skin", "Pattern", "A fur in colours of your own, for the Cataclysm worgen. My own fur: one of those the worgen comes with. Each pattern starts with colours that suit it. The Born worgen ones have the markings of the usual furs in your colours, and each face brings its own.", tab = 7},
+  {"choice", "skin", "Pattern", "A fur in colours of your own, for the Cataclysm worgen. My own fur: one of those the worgen comes with. Each pattern starts with colours that suit it. The Gilnean ones have the markings of the usual furs in your colours, and each face brings its own.", tab = 7},
   {"choice", "wfur", "Colour", "The furs the worgen comes with. Like me: goes by your own skin colour. The ghostly ones are the death knights'.", tab = 7, cata = 1, usual = 1},
   {"choice", "chead", "Head", "The Chimera: another animal's head on the worgen's body, in the colours of your fur. Not finished yet: the neck shows a seam, and helmets don't fit.", tab = 5, cata = 1, lock = "chimera"},
   {"skincolor", 1, "Fur", "Most of the fur. Click the colour to mix your own.", tab = 7, part = "f", same = 1},      -- same: in the line of the one before, only one of them shows
