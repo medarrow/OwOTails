@@ -126,24 +126,26 @@ function T.Shoot(id)
   if not OwOTailShot then return end
   local s = T.shooter
   if not s.pic then s.pic = s:CreateTexture(nil, "ARTWORK") end
+  if s.step == 4 then T.posing = nil end
   s.id, s.stamp, s.tab, s.stop, s.next, s.step = id, T.Stamp(), nil, GetTime() + 12, 0, 1
   s:Show()
 end
 function T.ShootDone(pic)
   local s = T.shooter
   local l = T.LookOf(s.id)
-  s:Hide()
+  if s.turned and T.shown then s.step, s.calm = 4, GetTime() + .6 else s:Hide() end
   if pic and l then
     local old = l.pic l.pic = pic T.KeepLook(l)
     if old ~= "" and old ~= pic then OwOTailShot(old, 0) end
   elseif pic then OwOTailShot(pic, 0) end
-  if s.turned then s.turned = nil T.posing = true T.WearForm(true) T.posing = nil end
+  if s.turned then s.turned = nil T.posing = T.shown and true T.WearForm(true) end      -- the game tells of the new body a moment later: the preview needn't start over for that
   OwOTailShot("new")      -- and the game's windows get theirs again
   T.LooksRefresh()
 end
 T.shooter:SetScript("OnUpdate", function()
   local s, now = this, GetTime()
   if now < s.next then return end
+  if s.step == 4 then if not T.shown or now > s.calm then T.posing = nil s:Hide() end return end
   s.next = now + .1
   if not T.shown or now > s.stop or T.Stamp() ~= s.stamp or not T.LookOf(s.id) then return T.ShootDone() end
   if s.tab ~= T.tab then s.tab, s.step = T.tab, 1 end      -- another tab may show another body

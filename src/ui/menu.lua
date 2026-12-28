@@ -1412,7 +1412,7 @@ function T.Row(p, opt, st, bkind)
     prev:Hide() next:Hide()
     local s = CreateFrame("Slider", nil, r)
     s:SetOrientation("HORIZONTAL")
-    s:SetPoint("LEFT", r, "LEFT", st.labelw + 2, 0) s:SetPoint("RIGHT", r, "RIGHT", -44, 0)
+    s:SetPoint("LEFT", r, "LEFT", st.labelw + 2, 0) s:SetPoint("RIGHT", r, "RIGHT", opt.ramp and -62 or -44, 0)      -- "Gradient" is a long word
     s:SetHeight(16)
     s:SetMinMaxValues(0, 255) s:SetValueStep(1)
     st.slider(s)
