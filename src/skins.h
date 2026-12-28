@@ -291,7 +291,7 @@ inline void sew(Pic& p, const Cloth& c) {
 
 // ---- making them
 struct Job { std::string code; Skin skin; int sex = 0, face = 0, fur = 0; bool big = false; std::function<bool()> work = nullptr; };      // face, fur: numbers of the pictures; work: something else to make (herd.h)
-inline std::string name(const Skin& s, int sex) { char b[64]; int n = snprintf(b, sizeof b, "s1%c%d", sex ? 'f' : 'm', s.pattern); for (uint32_t c : s.colour) n += snprintf(b + n, sizeof b - n, "_%06X", c & 0xFFFFFF); if (s.moved()) snprintf(b + n, sizeof b - n, "_r%02d%02d", s.soft, s.reach); return b; }      // no letters that differ in case only: Windows doesn't tell them apart
+inline std::string name(const Skin& s, int sex) { char b[64]; int n = snprintf(b, sizeof b, "s2%c%d", sex ? 'f' : 'm', s.pattern); for (uint32_t c : s.colour) n += snprintf(b + n, sizeof b - n, "_%06X", c & 0xFFFFFF); if (s.moved()) snprintf(b + n, sizeof b - n, "_r%02d%02d", s.soft, s.reach); return b; }      // no letters that differ in case only: Windows doesn't tell them apart
 struct Files { std::string skin, extra, low, up, big; };
 inline std::string eyeName(const Eyes& e) { char b[40] = ""; if (e.own()) snprintf(b, sizeof b, "_e%d_%06X_%06X_%06X", e.kind, e.iris & 0xFFFFFF, e.pupil & 0xFFFFFF, e.white & 0xFFFFFF); return b; }
 inline std::string paintName(const Skin& s) {      // short, as a path has only so much room
@@ -301,10 +301,10 @@ inline std::string paintName(const Skin& s) {      // short, as a path has only 
   char b[24]; snprintf(b, sizeof b, "_p%016llX", (unsigned long long)h); return b;
 }
 inline Files files(const Skin& s, int sex, int face, int fur = 0) {      // fur: the usual one, for those without a pattern; of those only the face is ours, if something on it is
-  std::string n = name(s, sex); char f[16]; if (s.pattern < 0) snprintf(f, sizeof f, "s1%cu%02d", sex ? 'f' : 'm', fur), n = f;
+  std::string n = name(s, sex); char f[16]; if (s.pattern < 0) snprintf(f, sizeof f, "s2%cu%02d", sex ? 'f' : 'm', fur), n = f;
   // Faces have short names: the client puts them on the body only if the whole path has fewer than 128 letters, and says nothing if it doesn't
   uint64_t h = 14695981039346656037ull; for (char c : (s.pattern < 0 ? n : n + "_h") + eyeName(s.eyes) + paintName(s)) h = (h ^ (uint8_t)c) * 1099511628211ull;
-  char b[32]; snprintf(b, sizeof b, "s1%cf%016llX", sex ? 'f' : 'm', (unsigned long long)h); std::string e = b; snprintf(f, sizeof f, "_%02d", face); return {n + ".blp", n + "_n.blp", e + f + "l.blp", e + f + "u.blp", e + f + "b.blp"};
+  char b[32]; snprintf(b, sizeof b, "s2%cf%016llX", sex ? 'f' : 'm', (unsigned long long)h); std::string e = b; snprintf(f, sizeof f, "_%02d", face); return {n + ".blp", n + "_n.blp", e + f + "l.blp", e + f + "u.blp", e + f + "b.blp"};
 }
 inline bool exists(const std::string& p) { return GetFileAttributesA(p.c_str()) != INVALID_FILE_ATTRIBUTES; }
 inline bool write(const std::string& path, const std::string& d) {      // beside it first: two clients may make the same one
@@ -428,7 +428,7 @@ inline bool make(Maps& maps, const std::string& from, const std::string& to, con
 // ---- the thread that makes them, one after another
 // The client copies underwear as it is, without see-through edges: so each picture has the fur around the cloth in it. fur: the usual one, for those without a pattern
 inline std::string clothName(const Skin& s, int sex, int fur, int top) {
-  char b[64]; const Cloth& c = s.cloth[top]; std::string n; if (s.pattern < 0) { snprintf(b, sizeof b, "%s%cu%02d", c.kind ? "s1" : "u1", sex ? 'f' : 'm', fur); n = b; } else n = name(s, sex);      // "u1": stay for good, see tidy()
+  char b[64]; const Cloth& c = s.cloth[top]; std::string n; if (s.pattern < 0) { snprintf(b, sizeof b, "%s%cu%02d", c.kind ? "s2" : "u1", sex ? 'f' : 'm', fur); n = b; } else n = name(s, sex);      // "u1": stay for good, see tidy()
   if (c.kind) snprintf(b, sizeof b, "_%c%d_%06X_%06X.blp", top ? 't' : 'b', c.kind, c.colour[0] & 0xFFFFFF, c.colour[1] & 0xFFFFFF); else snprintf(b, sizeof b, "_%c0.blp", top ? 't' : 'b');
   return n + b;
 }
@@ -470,9 +470,12 @@ inline std::string glowBlp(uint32_t colour) {
   return packPalette(px, W, W);
 }
 // Those not made anew for two weeks go, at the start of the game: trying colours leaves many behind. Only our own names.
+// "s1" are those of 0.8.0, with its markings: all of them go. Count on when a pattern or the way of drawing changes, or old pictures are shown again
 inline int tidy(const std::string& dir) {
-  WIN32_FIND_DATAA f; HANDLE h = FindFirstFileA((dir + "s1*.blp").c_str(), &f); if (h == INVALID_HANDLE_VALUE) return 0;
-  FILETIME now; GetSystemTimeAsFileTime(&now); auto t = [](const FILETIME& v) { return (uint64_t)v.dwHighDateTime << 32 | v.dwLowDateTime; }; int n = 0;
-  do { if (!(f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && t(now) > t(f.ftLastWriteTime) + 14ull * 864000000000ull) n += DeleteFileA((dir + f.cFileName).c_str()) != 0; } while (FindNextFileA(h, &f)); FindClose(h); return n;
+  int n = 0; for (const char* old : {"s1*.blp", "s2*.blp"}) {
+  WIN32_FIND_DATAA f; HANDLE h = FindFirstFileA((dir + old).c_str(), &f); if (h == INVALID_HANDLE_VALUE) continue;
+  FILETIME now; GetSystemTimeAsFileTime(&now); auto t = [](const FILETIME& v) { return (uint64_t)v.dwHighDateTime << 32 | v.dwLowDateTime; };
+  do { if (!(f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && (old[1] == '1' || t(now) > t(f.ftLastWriteTime) + 14ull * 864000000000ull)) n += DeleteFileA((dir + f.cFileName).c_str()) != 0; } while (FindNextFileA(h, &f)); FindClose(h); }
+  return n;
 }
 }  // namespace skins

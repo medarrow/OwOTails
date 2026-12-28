@@ -12,9 +12,9 @@ inline const Plan& plan(int sex) { static const Plan p[2] = {{{{0, 1, 2}, {3, 4,
 struct Paths { std::map<int, std::string> skin, extra, pelvis, torso; std::map<std::pair<int, int>, std::string> low, up; std::string hair, scalpLow, scalpUp; };      // by colour, or by face and colour
 typedef std::string (*Reader)(const std::string& path);
 struct Files { std::string skin, extra, low, up, pelvis, torso, hair, scalpLow, scalpUp; };
-inline Files files(const skins::Skin& s, int sex, int face) {      // short: see skins::files. "s1" for skins::tidy
+inline Files files(const skins::Skin& s, int sex, int face) {      // short: see skins::files. "s2" for skins::tidy
   uint64_t h = 14695981039346656037ull; auto add = [&](uint32_t v) { for (int i = 0; i < 4; ++i) h = (h ^ (v >> 8 * i & 255)) * 1099511628211ull; }; add(s.pattern); for (uint32_t c : s.colour) add(c & 0xFFFFFF);
-  char b[48]; snprintf(b, sizeof b, "s1t%c%016llX_%02d", sex ? 'f' : 'm', (unsigned long long)h, face); std::string n = b; char m[24]; snprintf(m, sizeof m, "s1t_%06X", s.colour[skins::kMane] & 0xFFFFFF); std::string c = m;
+  char b[48]; snprintf(b, sizeof b, "s2t%c%016llX_%02d", sex ? 'f' : 'm', (unsigned long long)h, face); std::string n = b; char m[24]; snprintf(m, sizeof m, "s2t_%06X", s.colour[skins::kMane] & 0xFFFFFF); std::string c = m;
   return {n + "s.blp", n + "x.blp", n + "l.blp", n + "u.blp", n + "p.blp", n + "t.blp", c + "h.blp", c + "l.blp", c + "u.blp"};
 }
 struct Source { int sex = -1, face = -1; Pic body, extra; std::vector<float> hair, tuft, keep, front, patches; };
