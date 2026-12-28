@@ -4,6 +4,7 @@
 local T = OwOTails
 local S = T.sync
 local PAGE = "https://github.com/medarrow/OwOTails/releases"
+local SITE = "https://medarrow.github.io/OwOCraft/"      -- the updater
 
 -- newest first; the first one is this version
 T.news = {
@@ -92,14 +93,14 @@ function T.News(newer)   -- newer: a version somebody else has
   if not w then
     w = CreateFrame("Frame", "OwOTailsNews", UIParent)
     T.newsframe = w
-    w:SetWidth(460) w:SetHeight(420) w:SetPoint("CENTER", UIParent, "CENTER", 0, 40) w:SetFrameStrata("DIALOG") w:EnableMouse(true)
+    w:SetWidth(460) w:SetHeight(476) w:SetPoint("CENTER", UIParent, "CENTER", 0, 40) w:SetFrameStrata("DIALOG") w:EnableMouse(true)
     w:SetBackdrop({bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = true, tileSize = 32, edgeSize = 32, insets = {left = 11, right = 12, top = 12, bottom = 11}})
     local bg = T.Tex(w, "BORDER", {.04, .04, .05, .85}) bg:SetPoint("TOPLEFT", w, "TOPLEFT", 11, -11) bg:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -11, 11)
     local head = T.Tex(w, "ARTWORK", "Interface\\DialogFrame\\UI-DialogBox-Header", 280, 64) head:SetPoint("TOP", w, "TOP", 0, 12)
     T.Text(w, "GameFontNormal", "OwO Tails"):SetPoint("TOP", head, "TOP", 0, -14)
     w.title = T.Text(w, "GameFontNormalLarge") w.title:SetPoint("TOP", w, "TOP", 0, -36)
     local s = CreateFrame("ScrollFrame", "OwOTailsNewsScroll", w, "UIPanelScrollFrameTemplate")
-    s:SetPoint("TOPLEFT", w, "TOPLEFT", 26, -64) s:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -46, 112)
+    s:SetPoint("TOPLEFT", w, "TOPLEFT", 26, -64) s:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -46, 168)
     local c = CreateFrame("Frame", nil, s) c:SetWidth(386) c:SetHeight(10) s:SetScrollChild(c)
     w.scroll = s
     w.lines = {}
@@ -120,15 +121,21 @@ function T.News(newer)   -- newer: a version somebody else has
       for i = n + 1, table.getn(w.lines) do w.lines[i]:Hide() end
       c:SetHeight(y) s:UpdateScrollChildRect()
     end
-    w.hint = T.Text(w, "GameFontNormalSmall") w.hint:SetPoint("BOTTOM", w, "BOTTOM", 0, 88) w.hint:SetWidth(400)
-    local e = CreateFrame("EditBox", nil, w)
-    w.edit = e
-    e:SetWidth(390) e:SetHeight(22) e:SetPoint("BOTTOM", w, "BOTTOM", 0, 58) e:SetFontObject(ChatFontNormal) e:SetAutoFocus(false)
-    local back = T.Tex(w, "ARTWORK", {.25, .22, .16, .9}) back:SetPoint("TOPLEFT", e, "TOPLEFT", -6, 0) back:SetPoint("BOTTOMRIGHT", e, "BOTTOMRIGHT", 6, 0)
-    e:SetScript("OnTextChanged", function() if this:GetText() ~= PAGE then this:SetText(PAGE) this:HighlightText() end end)
-    e:SetScript("OnEditFocusGained", function() this:HighlightText() end)
-    e:SetScript("OnEditFocusLost", function() this:HighlightText(0, 0) end)
-    e:SetScript("OnEscapePressed", function() this:ClearFocus() end)
+    local function link(url, y)      -- a line above a box to copy the address from
+      local say = T.Text(w, "GameFontNormalSmall") say:SetPoint("BOTTOM", w, "BOTTOM", 0, y + 26) say:SetWidth(400)
+      local e = CreateFrame("EditBox", nil, w)
+      e:SetWidth(390) e:SetHeight(22) e:SetPoint("BOTTOM", w, "BOTTOM", 0, y) e:SetFontObject(ChatFontNormal) e:SetAutoFocus(false)
+      local back = T.Tex(w, "ARTWORK", {.25, .22, .16, .9}) back:SetPoint("TOPLEFT", e, "TOPLEFT", -6, 0) back:SetPoint("BOTTOMRIGHT", e, "BOTTOMRIGHT", 6, 0)
+      e:SetScript("OnTextChanged", function() if this:GetText() ~= url then this:SetText(url) this:HighlightText() end end)
+      e:SetScript("OnEditFocusGained", function() this:HighlightText() end)
+      e:SetScript("OnEditFocusLost", function() this:HighlightText(0, 0) end)
+      e:SetScript("OnEscapePressed", function() this:ClearFocus() end)
+      function e.Fill() e:SetText(url) e:SetText("") end      -- changing the text fills in the link; set directly, it isn't drawn
+      return e, say
+    end
+    w.site, w.hint = link(SITE, 116)
+    w.edit, w.hint2 = link(PAGE, 70) w.hint2:SetText("Or download it yourself from GitHub:")
+    T.Text(w, "GameFontDisableSmall", "Click a link and press Ctrl+C to copy it."):SetPoint("BOTTOM", w, "BOTTOM", 0, 52)
     T.Button(w, "Close", 100, 24, "panel", function() T.newsframe:Hide() end):SetPoint("BOTTOM", w, "BOTTOM", 0, 22)
     table.insert(UISpecialFrames, "OwOTailsNews")      -- Escape closes it
   end
@@ -137,10 +144,10 @@ function T.News(newer)   -- newer: a version somebody else has
   if newer and not known and not T.notes and S.AskNotes then S.AskNotes(0) end
   w.Fill({newer and not known and (T.notes or {{newer, {"Asking the guild what's new in it..."}}}) or {}, T.news})
   w.title:SetText(newer and "Version " .. newer .. " is out" or "What's new")
-  w.hint:SetText(newer and "You have " .. T.version .. T.beta .. ". Click the link and press Ctrl+C to copy it:" or "Downloads. Click the link and press Ctrl+C to copy it:")
+  w.hint:SetText(newer and "You have " .. T.version .. T.beta .. ". OwO Craft can update it for you:" or "OwO Craft installs it and keeps it up to date for you:")
   w.scroll:SetVerticalScroll(0)
   w:Show()
-  w.edit:SetText(PAGE) w.edit:SetText("")      -- changing the text fills in the link; set directly, it isn't drawn
+  w.site.Fill() w.edit.Fill()
 end
 
 -- ------------------------------------------------------------------------------------------------ who made the sounds
@@ -282,7 +289,7 @@ function T.Newer(version, who)
   T.notes, S.part = nil, {}
   if T.Get("news") == 0 then return end
   if OwOTailLoad("told") ~= version and version ~= T.version then S.asked = 0 S.AskNotes(2 + math.random() * 10) end
-  DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: " .. who .. " has a newer version, " .. version .. ". You have " .. T.version .. T.beta .. ". Type /tails news for the link.", .82, .55, .9)
+  DEFAULT_CHAT_FRAME:AddMessage("OwO Tails: " .. who .. " has a newer version, " .. version .. ". You have " .. T.version .. T.beta .. ". Type /tails news to get it.", .82, .55, .9)
 end
 function S.HearVersion(text, sender)
   local theirs, mine = T.VersionNumber(text), T.VersionNumber(T.version)
