@@ -195,7 +195,7 @@ T.options = {
   {"skincolor", 2, "Belly", "The belly, the chest and around the mouth.", tab = 7, part = "b"},
   {"skincolor", 3, "Markings", "Stripes, spots, patches or paint, depending on the pattern.", tab = 7, part = "m"},
   {"slide", 1, "Edge", "Where two colours meet: a sharp border, a soft one, or one long gradient.", function(v) return v < 8 and "Sharp" or v > 247 and "Gradient" or string.format("%d%%", v * 100 / 255 + .5) end, tab = 7, ramp = 1},
-  {"slide", 2, "Reach", "How far the belly colour goes: only the palest places, or most of the body.", function(v) return string.format("%d%%", v * 100 / 255 + .5) end, tab = 7, ramp = 1},
+  {"slide", 2, "Reach", "How far the colours of the pattern go: less of them, or more. Halfway is how the pattern usually looks; on the Gilnean ones it moves the belly colour.", function(v) return string.format("%d%%", v * 100 / 255 + .5) end, tab = 7, ramp = 1},
   {"skincolor", 4, "Paws", "Hands and feet, or the second kind of patches.", tab = 7, part = "p"},
   {"skincolor", 6, "Accents", "The stars of the sparkle dog, or the ears of the Hellhound.", tab = 7, part = "a"},
   {"choice", "claws", "Claws", "The claws of hands and feet, as they are or in a colour of your own. Others with this version see it too.", tab = 7, cata = 1},
@@ -385,7 +385,7 @@ function T.Offered(opt)
     if opt.of then return T.form[opt.of] >= opt.under end
     if opt.claw then return T.cata and T.form.coat == T.cata and T.form.claws > 0 or false end
   end
-  if opt.ramp then local s = T.SkinOf() return s and s[5] and true or false end
+  if opt.ramp then return T.SkinOf() and T.form.pattern > 0 or false end      -- one colour has no edges
   if opt.part then local s = T.SkinOf() return s and string.find(s[3], opt.part) and true or false end if opt.shifter and not T.shifter then return false end if opt.old then return T.form.coat ~= T.cata end return not opt.cata or T.cata and T.form.coat == T.cata and (opt.cata == 1 or T.hasbeard) end
 -- Your own fur: T.form.pattern is its number, nil for none; T.form.hues its colours. skinkind and skin are places in the lists shown.
 -- A tauren has a second one, for the body they have anyway. While that is on the Skin tab (IsOwn) the two are swapped, so all the lines and colours go to it.
@@ -416,13 +416,14 @@ function T.SkinList()
   for i, s in ipairs(T.SkinAll()) do if s[2] == T.form.skinkind + 1 and not (T.IsOwn() and T.cow and math.mod(i, 2) == 0) and not (s[6] and T.hasbeard and T.form.pattern ~= i - 1) then table.insert(T.skins, s[1]) table.insert(T.skinids, i - 1) end end
   T.form.skin = 0 for i, n in ipairs(T.skinids) do if n == T.form.pattern then T.form.skin = i end end
 end
+function T.Alike(a, b) for i = 1, 3 do if math.floor(math.mod(a, 256) / 4) ~= math.floor(math.mod(b, 256) / 4) then return false end a, b = math.floor(a / 256), math.floor(b / 256) end return true end      -- the same colour once it has been in a code
 function T.SetSkin(n, bare)      -- a pattern, in the colours it starts with; bare: without the eyes some bring along
   local o, had = T.form, T.gifts[T.form.pattern or -1]
-  if had and o.pupil == had[1] and o.glow == had[2] and o.hues[11] == had[3] and o.hues[14] == had[6] then o.pupil, o.glow = 0, 0 for i = 1, 4 do o.hues[10 + i] = T.eyehues[i] end end      -- its eyes go with it, unless they were changed
+  if had and o.pupil == had[1] and o.glow == had[2] and T.Alike(o.hues[11], had[3]) and T.Alike(o.hues[14], had[6]) then o.pupil, o.glow = 0, 0 for i = 1, 4 do o.hues[10 + i] = T.eyehues[i] end end      -- its eyes go with it, unless they were changed
   o.pattern = n
   local s, gift = T.SkinOf(), not bare and T.gifts[n or -1]
   if gift and o.pupil == 0 and o.glow == 0 then o.pupil, o.glow = gift[1], gift[2] for i = 1, 4 do o.hues[10 + i] = gift[2 + i] end end
-  if s then T.form.skinkind = s[2] - 1 for i = 1, 6 do T.form.hues[i] = tonumber(string.sub(s[4], i * 6 - 5, i * 6), 16) end if s[5] then T.form.ramp = {s[5][1], s[5][2]} end end
+  if s then T.form.skinkind = s[2] - 1 for i = 1, 6 do T.form.hues[i] = tonumber(string.sub(s[4], i * 6 - 5, i * 6), 16) end T.form.ramp = s[5] and {s[5][1], s[5][2]} or {0, 128} end
   T.SkinList()
 end
 T.letters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_"
@@ -430,7 +431,8 @@ function T.Letter(n) return string.sub(T.letters, n + 1, n + 1) end
 function T.SkinCode()      -- the worgen's, as skins.h reads it; "" for none
   if T.IsOwn() then T.SetOwn() local c = T.SkinCode() T.SetOwn(1) return c end
   local o = T.form
-  local paint = false for _, k in ipairs(T.paints) do paint = paint or o[k] > 0 end paint = paint or o.wearfur > 0 or o.claws > 0
+  local paint = false for _, k in ipairs(T.paints) do paint = paint or o[k] > 0 end local ramp = o.pattern and o.pattern > 0 and not T.skinall[o.pattern + 1][5] and T.Letter(math.floor(o.ramp[1] / 4)) .. T.Letter(math.floor(o.ramp[2] / 4)) or "" if ramp == "0W" then ramp = "" end      -- edge and reach, if they were moved
+  paint = paint or o.wearfur > 0 or o.claws > 0 or ramp ~= ""
   local eyes = paint or o.pupil > 0 or o.glow > 0
   if not o.pattern and o.bottom == 0 and o.top == 0 and not eyes then return "" end
   local s, before = o.pattern and T.Letter(o.pattern) or "-", {[7] = o.bottom, [9] = o.top, [11] = o.pupil, [14] = o.glow}
@@ -438,9 +440,9 @@ function T.SkinCode()      -- the worgen's, as skins.h reads it; "" for none
   for i = 1, paint and 21 or eyes and 14 or 10 do local c = o.hues[i] if before[i] then s = s .. T.Letter(before[i]) end s = s .. T.Letter(math.floor(c / 262144)) .. T.Letter(math.floor(math.mod(c, 65536) / 1024)) .. T.Letter(math.floor(math.mod(c, 256) / 4)) end
   if o.pattern and T.skinall[o.pattern + 1][5] then s = string.sub(s, 1, 16) .. T.Letter(math.floor(o.ramp[1] / 4)) .. T.Letter(math.floor(o.ramp[2] / 4)) .. "0" .. string.sub(s, 20) end      -- edge and reach, in the place of the accents
   if paint then for i = 1, table.getn(T.paints) do s = s .. T.Letter(o.strong[i]) end end      -- how strong each of them is, 63 for fully
-  if o.wearfur > 0 or o.claws > 0 then s = s .. T.Letter(o.wearfur) for i = 22, 24 do local c = o.wearfur > 0 and o.hues[i] or 0 s = s .. T.Letter(math.floor(c / 262144)) .. T.Letter(math.floor(math.mod(c, 65536) / 1024)) .. T.Letter(math.floor(math.mod(c, 256) / 4)) end end
-  if o.claws > 0 then local c = o.hues[25] s = s .. "1" .. T.Letter(math.floor(c / 262144)) .. T.Letter(math.floor(math.mod(c, 65536) / 1024)) .. T.Letter(math.floor(math.mod(c, 256) / 4)) end
-  return s
+  if o.wearfur > 0 or o.claws > 0 or ramp ~= "" then s = s .. T.Letter(o.wearfur) for i = 22, 24 do local c = o.wearfur > 0 and o.hues[i] or 0 s = s .. T.Letter(math.floor(c / 262144)) .. T.Letter(math.floor(math.mod(c, 65536) / 1024)) .. T.Letter(math.floor(math.mod(c, 256) / 4)) end end
+  if o.claws > 0 then local c = o.hues[25] s = s .. "1" .. T.Letter(math.floor(c / 262144)) .. T.Letter(math.floor(math.mod(c, 65536) / 1024)) .. T.Letter(math.floor(math.mod(c, 256) / 4)) elseif ramp ~= "" then s = s .. "0000" end
+  return s .. ramp
 end
 -- Which numbers a slider moves: of the look, or of the worgen's own ears
 function T.Slides(opt) return opt.tab == 7 and T.form.ramp or opt.tab == 6 and T.form.wears or T.look.slide end
@@ -473,7 +475,7 @@ end
 function T.LoadSkin()
   local s, o = T.Read(".skin") or "", T.form
   local function at(i) local a = string.find(T.letters, string.sub(s, i, i), 1, true) return a and a - 1 or 0 end
-  o.ramp = {152, 108}
+  o.ramp = {0, 128}
   o.pattern, o.hues, o.skinkind, o.bottom, o.top = nil, {0, 0, 0, 0, 0, 0, 12073550, 16053490, 12073550, 16053490}, 2, 0, 0 o.pupil, o.glow = 0, 0 for i = 1, 4 do o.hues[10 + i] = T.eyehues[i] end for i, k in ipairs(T.paints) do o[k], o.hues[14 + i] = 0, T.painthues[i] end o.strong = {63, 63, 63, 63, 63, 63, 63} o.wearfur, o.earnew = 0, true for i = 1, 3 do o.hues[21 + i] = T.wearhues[i] end o.claws, o.hues[25] = 0, T.clawhue
   local function colour(i, from) local c = 0 for k = 0, 2 do local v = at(from + k) c = c * 256 + v * 4 + math.floor(v / 16) end o.hues[i] = c end
   if string.len(s) >= 19 and T.skinall[at(1) + 1] then
@@ -492,6 +494,7 @@ function T.LoadSkin()
   if string.len(s) >= 75 then for i, k in ipairs(T.paints) do o[k] = math.mod(at(44 + i * 4), table.getn(T[k .. "s"])) if o[k] > 0 then colour(14 + i, 45 + i * 4) if string.len(s) >= 82 then o.strong[i] = at(75 + i) end end end end
   if string.len(s) >= 92 then local k = math.mod(at(83), table.getn(T.wearfurs)) if k > 0 then o.wearfur, o.earnew = k, nil for i = 0, 2 do colour(22 + i, 84 + i * 3) end end end
   if string.len(s) >= 96 and at(93) > 0 then o.claws = 1 colour(25, 94) end
+  if string.len(s) >= 98 and o.pattern and not T.skinall[o.pattern + 1][5] then for i = 1, 2 do local v = at(96 + i) o.ramp[i] = i == 2 and v == 32 and 128 or v * 4 + math.floor(v / 16) end end
   T.SkinList()
 end
 function T.SaveSkin()      -- "0": they had one, so the others have to hear that it is gone
@@ -1253,6 +1256,7 @@ function T.SetPose(i)
   f.model:SetPosition(0, 0, 0)      -- or the client puts its camera further back by as much as the model was moved, each time
   f.model:SetUnit("player")
   if T.tab == 7 then f.model:Undress() end      -- armour hides most of the fur
+  if f.at and f.at.tab == T.tab then T.Place(f) f.fresh = .3 end
   f.poseAt = GetTime()
   f.poseIn = .1       -- the model has to load before it can play anything
   T.Push()
@@ -1549,6 +1553,11 @@ function T.Focus(f, dt, px, pz)      -- glides there and stays with it while the
   if not n then if f.at then f.at, f.px, f.pz = nil, 0, 0 T.Place(f) end return end
   local x, up, far, r = OwOTailFeet(m, n[1])
   if not x then return end
+  if f.fresh then      -- the body was copied anew: straight to where the last one stood, no gliding there again
+    f.fresh = f.fresh - dt
+    if f.fresh <= 0 then f.fresh = nil end
+    if f.at and f.at.tab == T.tab and f.poseIn then return end      -- measured where it was put to be copied, not where it goes
+  end
   if far < .02 then      -- another body stands behind the camera, where the last one was in front of it: from the middle again
     if f.at then f.at.x, f.at.y, f.at.z = 0, 0, 0 T.Place(f) end
     return
@@ -1559,7 +1568,7 @@ function T.Focus(f, dt, px, pz)      -- glides there and stays with it while the
   end
   local wd, ht = T.Size(m) local aspect = wd / ht
   local want = n[2] * f.at.near * r / math.min(1, aspect) / T.Tall(T.Cam(), aspect)
-  local k, a = 1 - math.exp(-math.min(dt, .1) * 7), f.at
+  local k, a = f.fresh and not f.poseIn and 1 or 1 - math.exp(-math.min(dt, .1) * 7), f.at
   a.x = math.max(-3, math.min(12, a.x + (far - want) * k)) a.y = math.max(-3, math.min(3, a.y - (x - px) * k)) a.z = math.max(-5, math.min(3, a.z - (up - pz + n[3] * r) * k))
   T.Place(f)
 end

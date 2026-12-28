@@ -9,8 +9,9 @@ local PAGE = "https://github.com/medarrow/OwOTails/releases"
 T.news = {
   {"0.9.0", {"The cone of shame! It's one of the collars now, and everybody on your ignore list wears one. Only you see it on them. Options, General: Cone of shame for ignored players.",
     "Claws in a colour of your own, hands and feet together: on the Skin tab, under Claws.",
-    "Cleaner markings: no more hard edges at the shoulders, hips and upper back, best seen on the husky.",
-    "Gilnean, new patterns on the Skin tab: the markings of the worgen's usual furs, in your colours, down to the freckles. Every face brings its own, and she has three to choose from. The colours run softly into each other: Edge makes that sharper or softer, Reach sets how far the belly colour goes.",
+    "Cleaner markings: no more hard edges at the shoulders, hips and upper back, best seen on the husky. And the Hellhound got a new coat: grey back, shoulders and cheeks, dark arms and legs, pale chest and feet.",
+    "Edge and Reach, two sliders for every fur with a pattern: from sharp borders to one long gradient, and from a few small markings to nearly all of the body.",
+    "Gilnean, new patterns on the Skin tab: the markings of the worgen's usual furs, in your colours, down to the freckles. Every face brings its own, and she has three to choose from. The colours run softly into each other.",
     "Tauren can colour their own fur now, with the patches the game gives its tauren: Skin tab, no worgen needed.",
     "Randomize works on every tab now, and only changes the lines you see there. Each line it can change has a padlock: close it to keep that line as it is.",
     "Presets! Keep your whole look under a name, with a little portrait: tail, ears, collar, worgen, face and fur. All your characters can use them, you can load just parts of one, and Copy code gives a friend the whole look as one text.",

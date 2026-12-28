@@ -38,9 +38,10 @@ constexpr int kCloths = 8;                              // leather as it is, pla
 struct Cloth { int kind = 0; uint32_t colour[2] = {}; };
 constexpr int kPupils = 5, kGlows = 4;                  // eyes: as they are, round, slit, wide, all one colour: T.pupils in menu.lua; glow: none, faint, soft, bright
 struct Eyes { int kind = 0; uint32_t iris = 0, pupil = 0, white = 0; int glow = 0; uint32_t light = 0; bool own() const { return kind > 0; } bool any() const { return kind || glow; } };
-struct Skin { int pattern = -1; uint32_t colour[kColours] = {}; Cloth cloth[2]; Eyes eyes; Paint paint[kPaints]; EarFur ear; bool claws = false; uint32_t claw = 0; bool made() const { for (const Paint& p : paint) if (p.kind) return true; return ear.kind > 0 || claws; } bool face() const { return eyes.own() || made(); } };      // pattern -1: the usual fur, only other underwear; cloth: bottoms and top
+constexpr int kUsual = 32;                              // the reach patterns are drawn with
+struct Skin { int pattern = -1; uint32_t colour[kColours] = {}; Cloth cloth[2]; Eyes eyes; Paint paint[kPaints]; EarFur ear; bool claws = false; uint32_t claw = 0; int soft = 0, reach = kUsual; bool moved() const { return pattern > 0 && pattern < 11 && (soft || reach != kUsual); } bool made() const { for (const Paint& p : paint) if (p.kind) return true; return ear.kind > 0 || claws; } bool face() const { return eyes.own() || made(); } };      // pattern -1: the usual fur, only other underwear; cloth: bottoms and top; soft, reach: 0 to 63, of those in skins.bin (the later ones keep theirs in the accent's place)
 
-// "4" and three letters for each colour, six bits for each of red, green and blue; "-" and any colours is the usual fur. Then the same for bottoms and top, with two colours each, if they aren't of leather. Then the eyes: pupil, colours of iris, pupil and white, glow and its colour. Then the paint on the face, a kind and a colour for each of makeup.h, and after them a letter each for how strong it is (without: fully). Then the worgen's own ears: what kind, and the colours of outside, inside and markings. Then the claws: 1 for a colour of their own, and it. More letters are from a newer version and ignored.
+// "4" and three letters for each colour, six bits for each of red, green and blue; "-" and any colours is the usual fur. Then the same for bottoms and top, with two colours each, if they aren't of leather. Then the eyes: pupil, colours of iris, pupil and white, glow and its colour. Then the paint on the face, a kind and a colour for each of makeup.h, and after them a letter each for how strong it is (without: fully). Then the worgen's own ears: what kind, and the colours of outside, inside and markings. Then the claws: 1 for a colour of their own, and it. Then a letter each for how soft the pattern's edges are and how far it reaches. More letters are from a newer version and ignored.
 constexpr char kLetters[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_";
 inline int letter(char c) { const char* p = c ? strchr(kLetters, c) : nullptr; return p ? (int)(p - kLetters) : -1; }
 inline bool parse(const std::string& s, Skin& out) {
@@ -57,6 +58,7 @@ inline bool parse(const std::string& s, Skin& out) {
   if (constexpr size_t at = 47 + kPaints * 4; s.size() >= at + kPaints) for (int k = 0; k < kPaints; ++k) if ((r.paint[k].strength = letter(s[at + k])) < 0) return false;
   if (constexpr size_t at = 47 + kPaints * 5; s.size() >= at + 10) { EarFur& e = r.ear; e.kind = letter(s[at]); if (e.kind < 0) return false; for (int i = 0; i < 3; ++i) if (!colour(at + 1 + i * 3, e.colour[i])) return false; if (e.kind >= kEarKinds) e.kind = 1; }
   if (constexpr size_t at = 57 + kPaints * 5; s.size() >= at + 4) { const int k = letter(s[at]); if (k < 0 || !colour(at + 1, r.claw)) return false; r.claws = k > 0; }
+  if (constexpr size_t at = 61 + kPaints * 5; s.size() >= at + 2) if ((r.soft = letter(s[at])) < 0 || (r.reach = letter(s[at + 1])) < 0) return false;
   if (r.pattern < 0 && !r.cloth[0].kind && !r.cloth[1].kind && !r.eyes.any() && !r.made()) return false;
   out = r; return true;
 }
@@ -80,6 +82,17 @@ struct Maps {
     size_t a = u32(12 + k * 4), b = u32(16 + k * 4); v.reserve(N * N);
     for (; a + 3 <= b && b <= data.size(); a += 3) { uint16_t x; memcpy(&x, &data[a], 2); v.insert(v.end(), (uint8_t)data[a + 2], x); }
     v.resize(N * N); return v;
+  }
+  // reach.bin: how far each spot is from the edge of a layer, above 0 inside, along the body and in parts of its height; made by .scratch/skins/fields.py
+  struct Far { std::vector<float> d; float inner = 0, outer = 0; };      // empty: this layer stays as it is; inner: about half as thick as it is, outer: the room around it
+  std::string reach; std::map<int, Far> away;
+  bool reaches() const { uint32_t v[3] = {}, end = 0; const size_t at = 12 + 16 * 2 * kMapped; if (reach.size() < at + 4 || memcmp(reach.data(), "OWOR", 4)) return false; memcpy(v, reach.data(), 12); memcpy(&end, &reach[at], 4); return v[1] == kMapped && v[2] == N && end == reach.size(); }
+  const Far& far_(int sex, int pattern, int layer) {
+    const int k = (sex * kMapped + pattern) * 4 + layer; if (auto it = away.find(k); it != away.end()) return it->second; Far& f = away[k]; if (pattern < 0 || pattern >= kMapped || !reaches()) return f;
+    uint32_t a, b; memcpy(&a, &reach[12 + k * 4], 4); memcpy(&b, &reach[16 + k * 4], 4); if (b > reach.size() || a + 8 > b) return f;
+    memcpy(&f.inner, &reach[a], 4); memcpy(&f.outer, &reach[a + 4], 4); size_t at = (size_t)(a + 8) * 2; const size_t end = (size_t)b * 2; auto half = [&] { if (at >= end) return 0; const int v = (uint8_t)reach[at / 2] >> at % 2 * 4 & 15; ++at; return v; };
+    int v = 0; while (at < end && f.d.size() < N * N) { const int h = half(); if (h == 14) { f.d.insert(f.d.end(), half() + 1, v * .002f); continue; } if (h) v += h - 7; else { v = half() << 4; v = (v | half()) - 128; } f.d.push_back(v * .002f); }
+    f.d.resize(N * N, v * .002f); return f;
   }
 };
 
@@ -178,7 +191,26 @@ inline void tint(const double* map, float hair, float keep, const Skin& s, uint8
 inline void paint(Pic& p, const Layers& l, const std::vector<uint16_t>& map, const Skin& s) {
   for (int i = 0; i < N * N; ++i) { const int m = map[i]; const double v[4] = {(double)(m & 15), (double)(m >> 4 & 15), (double)(m >> 8 & 15), (double)(m >> 12)}; tint(v, l.hair[i], l.keep[i], s, &p.px[i * 3]); }
 }
-
+struct Lab { double v[3]; }; inline Lab toLab(const double* c); inline void fromLab(const double* q, double* c);      // soft.h
+// The sliders Edge and Reach on such a pattern: its edges further out or in, by how thick each layer is and how much room it has, and sharp up to one long gradient
+struct Moved {
+  bool on[4] = {}; double by[4] = {}, wide[4] = {}, soft; Lab c[5];      // the fur, then the layers
+  Moved(const Skin& s, const Maps::Far* const* f) : soft(s.soft / 63.) {
+    const double r = s.reach < kUsual ? (s.reach - kUsual) / 32. : (s.reach - kUsual) / 31.; static const int which[5] = {kFur, kBelly, kMark, kPaw, kAccent}; for (int i = 0; i < 5; ++i) { double q[3]; rgb(s.colour[which[i]], q); c[i] = toLab(q); }
+    for (int a = 0; a < 4; ++a) if ((on[a] = !f[a]->d.empty())) by[a] = r < 0 ? r * .9 * f[a]->inner : r * std::min({.12, .6 * f[a]->outer, .75 * f[a]->inner + 3 * std::max(0., f[a]->inner - .02)}), wide[a] = .006 + soft * std::min(.35, 3. * f[a]->inner);
+  }
+  double at(int a, double d, float hair) const { const double k = std::clamp((d + by[a]) / wide[a] + .5 + hair * (.45 - .30 * soft), 0., 1.); return k + (k * k * (3 - 2 * k) - k) * soft; }
+};
+inline void tint(const double* map, const double* d, const Moved& m, float hair, float keep, const Skin& s, uint8_t* out) {      // d: how far from each edge
+  Lab c = m.c[0]; double dim = 1;
+  for (int a = 0; a < 4; ++a) { const double k = m.on[a] ? m.at(a, d[a], hair) : edge(map[a], hair); if (k <= 0) continue; if (a == 3 && s.pattern == kLeopard) { dim -= .16 * k; continue; } for (int j = 0; j < 3; ++j) c.v[j] += (m.c[a + 1].v[j] - c.v[j]) * k; }
+  double q[3]; fromLab(c.v, q); for (double& v : q) v *= dim; shade(q, hair, out, keep);
+}
+inline void paint(Pic& p, const Layers& l, Maps& maps, int sex, const Skin& s) {
+  const auto& map = maps.of(sex, s.pattern); if (!s.moved() || !maps.reaches()) return paint(p, l, map, s);
+  const Maps::Far* f[4]; for (int a = 0; a < 4; ++a) f[a] = &maps.far_(sex, s.pattern, a); const Moved m(s, f);
+  for (int i = 0; i < N * N; ++i) { double v[4], d[4]; for (int a = 0; a < 4; ++a) v[a] = map[i] >> 4 * a & 15, d[a] = m.on[a] ? f[a]->d[i] : 0; tint(v, d, m, l.hair[i], l.keep[i], s, &p.px[i * 3]); }
+}
 // The worgen's own ears in colours of their own, with the hairs of the fur; on any canvas
 inline void earFur(uint8_t* px, const float* hair, const Canvas& c, int sex, const EarFur& e) {
   if (!e.kind) return; double col[3][3]; for (int i = 0; i < 3; ++i) rgb(e.colour[i], col[i]); const double least = 1.3 / c.sx;
@@ -259,7 +291,7 @@ inline void sew(Pic& p, const Cloth& c) {
 
 // ---- making them
 struct Job { std::string code; Skin skin; int sex = 0, face = 0, fur = 0; bool big = false; std::function<bool()> work = nullptr; };      // face, fur: numbers of the pictures; work: something else to make (herd.h)
-inline std::string name(const Skin& s, int sex) { char b[64]; int n = snprintf(b, sizeof b, "s1%c%d", sex ? 'f' : 'm', s.pattern); for (uint32_t c : s.colour) n += snprintf(b + n, sizeof b - n, "_%06X", c & 0xFFFFFF); return b; }      // no letters that differ in case only: Windows doesn't tell them apart
+inline std::string name(const Skin& s, int sex) { char b[64]; int n = snprintf(b, sizeof b, "s1%c%d", sex ? 'f' : 'm', s.pattern); for (uint32_t c : s.colour) n += snprintf(b + n, sizeof b - n, "_%06X", c & 0xFFFFFF); if (s.moved()) snprintf(b + n, sizeof b - n, "_r%02d%02d", s.soft, s.reach); return b; }      // no letters that differ in case only: Windows doesn't tell them apart
 struct Files { std::string skin, extra, low, up, big; };
 inline std::string eyeName(const Eyes& e) { char b[40] = ""; if (e.own()) snprintf(b, sizeof b, "_e%d_%06X_%06X_%06X", e.kind, e.iris & 0xFFFFFF, e.pupil & 0xFFFFFF, e.white & 0xFFFFFF); return b; }
 inline std::string paintName(const Skin& s) {      // short, as a path has only so much room
@@ -321,7 +353,10 @@ inline Pic sharp(Maps& maps, const Source& src, const Skin& s, int sex) {
       for (int i = 0; i < kBig * kBig; ++i) b.at(at[i], std::max(0.f, light[i]), std::clamp(small_[i], -1.f, 1.f), std::clamp(hair[i], -1.f, 1.f), keep[i], &p.px[i * 3]);
     } else {
     const auto& map = maps.of(sex, s.pattern); std::vector<float> m[4]; for (int a = 0; a < 4; ++a) m[a] = enlarge([&](int x, int y) { return (double)(map[y * N + x] >> 4 * a & 15); });
-    for (int i = 0; i < kBig * kBig; ++i) { const double v[4] = {m[0][i], m[1][i], m[2][i], m[3][i]}; tint(v, std::clamp(hair[i], -1.f, 1.f), keep[i], s, &p.px[i * 3]); }
+    if (s.moved() && maps.reaches()) {
+      const Maps::Far* f[4]; std::vector<float> d[4]; for (int a = 0; a < 4; ++a) if (f[a] = &maps.far_(sex, s.pattern, a); !f[a]->d.empty()) d[a] = enlarge([&](int x, int y) { return (double)f[a]->d[y * N + x]; });
+      const Moved w(s, f); for (int i = 0; i < kBig * kBig; ++i) { double v[4], e[4]; for (int a = 0; a < 4; ++a) v[a] = m[a][i], e[a] = w.on[a] ? d[a][i] : 0; tint(v, e, w, std::clamp(hair[i], -1.f, 1.f), keep[i], s, &p.px[i * 3]); }
+    } else for (int i = 0; i < kBig * kBig; ++i) { const double v[4] = {m[0][i], m[1][i], m[2][i], m[3][i]}; tint(v, std::clamp(hair[i], -1.f, 1.f), keep[i], s, &p.px[i * 3]); }
     }
     hairline(p.px.data(), hair.data(), keep.data(), bigCanvas(), sex, s);
   }
@@ -379,7 +414,7 @@ inline bool make(Maps& maps, const std::string& from, const std::string& to, con
   Pic a = src.skin; if (isSoft(s.pattern)) {
     Ramp& r = src.soft[s.pattern - kBorn]; if (!r.ok()) r = ramp(d, sex, face, s.pattern - kBorn); if (!r.ok()) return false;
     const Blend b(s); for (int i = 0; i < N * N; ++i) b.at(r.at[i], r.light[i], r.tiny[i], src.a.hair[i], src.a.keep[i], &a.px[i * 3]);
-  } else if (!usual) paint(a, src.a, maps.of(sex, s.pattern), s);
+  } else if (!usual) paint(a, src.a, maps, sex, s);
   auto cut = [&](const Pic& a, int y0, int h) { std::vector<uint8_t> q(128 * h * 3); for (int y = 0; y < h; ++y) memcpy(&q[y * 128 * 3], &a.px[(y0 + y) * N * 3], 128 * 3); return packPalette(q, 128, h); };
   const Canvas small_{N, N, 1, 1, 0}; Pic seen = a; if (!usual) hairline(seen.px.data(), src.a.hair.data(), src.a.keep.data(), small_, sex, s); earFur(seen.px.data(), src.a.hair.data(), small_, sex, s.ear); claws(seen.px.data(), src.a.hair.data(), small_, sex, s); makeup(seen.px.data(), small_, sex, s.paint); if (s.eyes.own()) look(seen, src.a.keep, small_, sex, s.eyes);
   if ((big && !write(to + f.big, ::look::packBlp(sharp(maps, src, s, sex).px, kBig, kBig, {}))) || !write(to + f.low, cut(seen, 192, 64)) || !write(to + f.up, cut(seen, 160, 32))) return false;

@@ -834,8 +834,9 @@ void unpack(HMODULE m) {
   for (const char* d : {"\\models", "\\icons", "\\sounds", "\\fur"}) CreateDirectoryA(gamePath(dir + d).c_str(), nullptr);
   EnumResourceNamesA(m, "OWO_MODEL", &unpackOne, 0); EnumResourceNamesA(m, "OWO_ICON", &unpackOne, 0); EnumResourceNamesA(m, "OWO_SOUND", &unpackOne, 0);
   std::string c = resource(m, "COATS", "OWO_DATA"); g_masks.assign(c.begin(), c.end());
-  skins::maker.maps.data = resource(m, "SKINS", "OWO_DATA"); skins::maker.from = gamePath(std::string(kDir) + "worgen\\"); skins::maker.to = gamePath(std::string(kDir) + "skins\\"); CreateDirectoryA(skins::maker.to.c_str(), nullptr); if (int n = skins::tidy(skins::maker.to)) logf("%d old furs removed", n);
+  skins::maker.maps.data = resource(m, "SKINS", "OWO_DATA"); skins::maker.maps.reach = resource(m, "REACH", "OWO_DATA"); skins::maker.from = gamePath(std::string(kDir) + "worgen\\"); skins::maker.to = gamePath(std::string(kDir) + "skins\\"); CreateDirectoryA(skins::maker.to.c_str(), nullptr); if (int n = skins::tidy(skins::maker.to)) logf("%d old furs removed", n);
   if (!skins::maker.maps.ok()) logf("skins.bin: unusable");
+  if (!skins::maker.maps.reaches()) logf("reach.bin: unusable");
   g_headDefs = chimera::parse(resource(m, "HEADS", "OWO_DATA")); if (g_headDefs.empty()) logf("heads.bin: unusable");
   if (g_masks.size() != (size_t)(look::kPatterns + 2) * look::kW * look::kH * 3) logf("coats.bin: %u bytes, unusable", (unsigned)g_masks.size()), g_masks.clear();
   logf("files: %d written, %d failed", g_unpacked, g_unpackFailed);

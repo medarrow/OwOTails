@@ -35,7 +35,6 @@ inline Ramp ramp(const std::string& d, int sex, int face, int layout) {
   return r;
 }
 // Colours are mixed in Oklab (Björn Ottosson's), where the middle between two colours stays clean
-struct Lab { double v[3]; };
 inline Lab toLab(const double* c) { double l[3]; for (int i = 0; i < 3; ++i) l[i] = std::pow(c[i] / 255, 2.2); return {{std::cbrt(.4122214708 * l[0] + .5363325363 * l[1] + .0514459929 * l[2]), std::cbrt(.2119034982 * l[0] + .6806995451 * l[1] + .1073969566 * l[2]), std::cbrt(.0883024619 * l[0] + .2817188376 * l[1] + .6299787005 * l[2])}}; }      // mixing is linear, so the last step to L, a, b can stay out
 inline void fromLab(const double* q, double* c) {
   const double a = q[0] * q[0] * q[0], b = q[1] * q[1] * q[1], d = q[2] * q[2] * q[2], l[3] = {4.0767416621 * a - 3.3077115913 * b + .2309699292 * d, -1.2684380046 * a + 2.6097574011 * b - .3413193965 * d, -.0041960863 * a - .7034186147 * b + 1.7076147010 * d};
