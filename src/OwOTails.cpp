@@ -834,7 +834,7 @@ void unpack(HMODULE m) {
   for (const char* d : {"\\models", "\\icons", "\\sounds", "\\fur"}) CreateDirectoryA(gamePath(dir + d).c_str(), nullptr);
   EnumResourceNamesA(m, "OWO_MODEL", &unpackOne, 0); EnumResourceNamesA(m, "OWO_ICON", &unpackOne, 0); EnumResourceNamesA(m, "OWO_SOUND", &unpackOne, 0);
   std::string c = resource(m, "COATS", "OWO_DATA"); g_masks.assign(c.begin(), c.end());
-  skins::maker.maps.data = resource(m, "SKINS", "OWO_DATA"); skins::maker.maps.reach = resource(m, "REACH", "OWO_DATA"); skins::maker.from = gamePath(std::string(kDir) + "worgen\\"); skins::maker.to = gamePath(std::string(kDir) + "skins\\"); CreateDirectoryA(skins::maker.to.c_str(), nullptr); if (int n = skins::tidy(skins::maker.to)) logf("%d old furs removed", n);
+  skins::maker.maps.data = resource(m, "SKINS", "OWO_DATA"); skins::maker.maps.reach = resource(m, "REACH", "OWO_DATA"); skins::maker.from = gamePath(std::string(kDir) + "worgen\\"); skins::g_deep = skins::exists(skins::maker.from + "male\\large\\skin00.blp") && skins::exists(skins::maker.from + "female\\large\\skin00.blp"); skins::maker.to = gamePath(std::string(kDir) + "skins\\"); CreateDirectoryA(skins::maker.to.c_str(), nullptr); if (int n = skins::tidy(skins::maker.to)) logf("%d old furs removed", n);
   if (!skins::maker.maps.ok()) logf("skins.bin: unusable");
   if (!skins::maker.maps.reaches()) logf("reach.bin: unusable");
   g_headDefs = chimera::parse(resource(m, "HEADS", "OWO_DATA")); if (g_headDefs.empty()) logf("heads.bin: unusable");
@@ -1393,6 +1393,7 @@ const Look* lookOf(uint64_t g, uintptr_t u, uint64_t me) {
 
 bool nearby(uintptr_t a, uintptr_t b) { double d2 = 0; for (int k = 0; k < 3; ++k) { double d = rd<float>(a + UnitPos + k * 4) - rd<float>(b + UnitPos + k * 4); d2 += d * d; } return d2 < 60 * 60; }
 #include "cata.h"
+#include "sheet.h"
 #include "worgen.h"
 #include "herd.h"
 void dressHead(uintptr_t body, uintptr_t unit, bool close, bool glow) {      // face, eyes and head together: with another head the worgen's own face and glow are gone
@@ -1874,6 +1875,8 @@ int __fastcall luaLoudness(void* L) {
   if (!pIsNumber(L, 7) || !pIsNumber(L, 8)) return 0;
   int kind = (int)pToNumber(L, 7); pPushNumber(L, loudness(kind ? Cue{"", {}, 0, 4, 20, false, .5, 0, 0, kind} : Cue{"", {}, 0, 8, 45, false}, pToNumber(L, 8))); return 1;
 }
+// OwOTailLarge([1 | 2 | 4]): how large furs of a worgen's own are drawn, in times 256. Returns the largest there can be: 1 none, 2 without the higher limit of VanillaHelpers, 4 with it
+int __fastcall luaLarge(void* L) { if (pIsNumber(L, 1)) { const int v = (int)pToNumber(L, 1); cata::g_size = std::min(v >= 4 ? 4 : v >= 2 ? 2 : 1, sheet::most()); } pPushNumber(L, sheet::most()); return 1; }
 // OwOTailPaw(1-3 | 0): that paw as the cursor for as long as the mouse stays over the player it is over now
 int __fastcall luaPaw(void* L) {
   int n = pIsNumber(L, 1) ? (int)pToNumber(L, 1) : 0; g_paw.over = n ? rd<uint64_t>(kMouseover) : 0; if (n == g_paw.icon || n < 1 || n > 3) return 0;
@@ -1950,6 +1953,7 @@ void __fastcall hkLoadScripts() {
   pRegister("OwOTailPlay", reinterpret_cast<uintptr_t>(&luaPlay));
   pRegister("OwOTailView", reinterpret_cast<uintptr_t>(&luaView));
   pRegister("OwOTailLoudness", reinterpret_cast<uintptr_t>(&luaLoudness));
+  pRegister("OwOTailLarge", reinterpret_cast<uintptr_t>(&luaLarge));
   pRegister("OwOTailPaw", reinterpret_cast<uintptr_t>(&luaPaw));
   pRegister("OwOTailCombat", reinterpret_cast<uintptr_t>(&luaCombat));
   pRegister("OwOTailBuild", reinterpret_cast<uintptr_t>(&luaBuild)); pRegister("OwOTailShot", reinterpret_cast<uintptr_t>(&luaShot));
@@ -2008,6 +2012,7 @@ BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
   if (ok && !(mine(0x623C80, 0x83DC8B53) && mine(0x459270, 0x3BEC8B55) && mine(0x458250, 0xF18B5653) && hook(0x459270, &worgen::hkSoundOf, worgen::oSoundOf) && hook(0x623C80, &worgen::hkEmoteSound, worgen::oEmoteSound) && hook(0x458250, &worgen::hkErrorSound, worgen::oErrorSound))) logf("no worgen voices");
   cata::moreRaces = herd::addRace; cata::dressing = herd::dressing; cata::asOurs = herd::data;
   if (!ok || !mine(cata::kTables, 0x83EC8B55) || !mine(cata::kBuild, 0x83DC8B53) || !mine(cata::kInit, 0x53EC8B55) || !mine(cata::kHelmet, 0x81EC8B55) || !(hook(cata::kTables, &cata::hkTables, cata::oTables) && hook(cata::kBuild, &cata::hkBuild, cata::oBuild) && hook(cata::kInit, &cata::hkInit, cata::oInit) && hook(cata::kHelmet, &cata::hkHelmet, cata::oHelmet))) logf("no newer worgen");
+  if (!ok || !mine(sheet::kPaste, 0x56EC8B55) || !mine(sheet::kBlit, 0x83EC8B55) || !mine(sheet::kFill, 0x83EC8B55) || !sheet::usable() || !(hook(sheet::kPaste, &sheet::hkPaste, sheet::oPaste) && hook(sheet::kBlit, &sheet::hkBlit, sheet::oBlit) && hook(sheet::kFill, &sheet::hkFill, sheet::oFill))) logf("no larger furs"); else sheet::ready = true;
   srand(GetTickCount());
   logf("OwOTails " VERSION BETA " build " BUILD_ID ": hooks %s", ok ? "ok" : "FAILED");
   return TRUE;

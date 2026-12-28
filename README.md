@@ -106,7 +106,7 @@ delete the folder `Interface\AddOns\OwOTails\worgen`, and `Worgen_M.m2` and `Wor
 - `/tails debug` (`on`, `off`) shows the hidden messages to and from your guild in your own chat window, and `/tails debug sound` where
   each sound comes from: its type, distance and volume, with a mark in the world if AVR's `avr.dll` is loaded. Off again after a reload.
 - `/tails guild` lists the guild members, and the players outside your guild, whose tails you have received.
-- Escape > Options (or the **Options** button in the tail screens) has an **OwO Tails** category: **General** (what to show, the paw, buttons), **Performance** (sharp textures, how many tails, how
+- Escape > Options (or the **Options** button in the tail screens) has an **OwO Tails** category: **General** (what to show, the paw, buttons), **Performance** (sharp textures, the size of worgen skins, how many tails, how
   far, physics, HD tails) and **Sounds** (whose bells and voices you hear, how loud, how far, and how quickly they fade with distance).
 
 **Sharing:** your tail code goes out as a hidden addon message on the guild channel when you log in, press Accept, or

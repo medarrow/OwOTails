@@ -4,12 +4,14 @@ local T = OwOTails
 
 -- ------------------------------------------------------------------------------------------------ settings
 -- key = {default, lowest, highest}; the last two only for sliders
-T.view = {cone = {1}, sharp = {0}, skins = {0, 0, 2}, previews = {1}, portraits = {1, 0, 2}, who = {1, 1, 3}, words = {1}, worgen = {1}, show = {1}, others = {1}, move = {1}, inraid = {1}, hd = {0}, wag = {1}, autos = {1}, bell = {1}, bells = {1}, bellvol = {100, 0, 200}, bellsvol = {100, 0, 200}, voicevol = {100, 0, 200}, bellsrange = {20, 5, 60}, voicerange = {100, 25, 200}, falloff = {2, 0, 3}, news = {1}, voices = {1}, paw = {1, 0, 2}, pawicon = {1, 1, 3}, most = {15, 1, 40}, range = {40, 10, 100}, moverange = {40, 10, 60}, minimap = {1}, sheet = {1}, angle = {232, 0, 360}}
+T.view = {size = {1, 1, 3}, cone = {1}, sharp = {0}, skins = {0, 0, 2}, previews = {1}, portraits = {1, 0, 2}, who = {1, 1, 3}, words = {1}, worgen = {1}, show = {1}, others = {1}, move = {1}, inraid = {1}, hd = {0}, wag = {1}, autos = {1}, bell = {1}, bells = {1}, bellvol = {100, 0, 200}, bellsvol = {100, 0, 200}, voicevol = {100, 0, 200}, bellsrange = {20, 5, 60}, voicerange = {100, 25, 200}, falloff = {2, 0, 3}, news = {1}, voices = {1}, paw = {1, 0, 2}, pawicon = {1, 1, 3}, most = {15, 1, 40}, range = {40, 10, 100}, moverange = {40, 10, 60}, minimap = {1}, sheet = {1}, angle = {232, 0, 360}}
+T.sizes = {"256 x 256", "512 x 512", "1024 x 1024"}      -- furs of a worgen's own. 1024 is more than the game can do without VanillaHelpers
+function T.MostSize() local n = OwOTailLarge() return n > 2 and 3 or n end
 function T.Get(key)
   local d, v = T.view[key], tonumber(OwOTailLoad("view." .. key) or "")
   if not v then return d[1] end
   if not d[2] then return v ~= 0 and 1 or 0 end
-  return math.max(d[2], math.min(d[3], v))
+  return math.max(d[2], math.min(key == "size" and T.MostSize() or d[3], v))
 end
 function T.Set(key, v)
   OwOTailSave("view." .. key, string.format("%d", math.floor((tonumber(v) or T.view[key][1]) + .5)))
@@ -19,6 +21,7 @@ function T.Apply()
   local others = T.Get("others")
   if T.Get("inraid") == 0 and GetNumRaidMembers() > 0 then others = 0 end
   OwOTailView(T.Get("show"), others, T.Get("most"), T.Get("range"), T.Get("moverange"), T.Get("hd"), T.Get("wag"), T.Get("autos"), T.Get("bell"), T.Get("bells"), T.Get("voices"), T.Get("worgen"), T.Get("previews"), T.Get("portraits"), 2 - T.Get("skins"), T.Get("sharp"), T.Get("cone"))
+  OwOTailLarge(({1, 2, 4})[T.Get("size")])
   if T.portraits then T.portraits.All() end
   OwOTailLoudness(T.Get("bellvol"), T.Get("bellsvol"), T.Get("voicevol"), T.Get("bellsrange"), T.Get("voicerange"), T.Get("falloff"))
   OwOTailPhysics(T.Get("move"))
@@ -116,7 +119,7 @@ if GameOptions then
   local page
   local function add(kind, key, label, desc, depends, unit, choices, step)
     local id, d = "OWOTAILS_" .. string.upper(key), T.view[key]
-    local function name() setglobal(id, unit and string.format("%s: %d%s", label, T.Get(key), unit) or label) end
+    local function name() setglobal(id, unit and string.format("%s: %s%s", label, key == "size" and T.sizes[T.Get(key)] or T.Get(key), unit) or label) end
     name()
     setglobal("OwOTailsGet_" .. key, function() return tostring(T.Get(key)) end)
     setglobal("OwOTailsSet_" .. key, function(v)
@@ -126,7 +129,10 @@ if GameOptions then
       -- a slider only shows its ends, so the label has the value
       for i = 1, 20 do
         local r = getglobal("OptionsFrameSlider" .. i)
-        if r and r.option and r.option.name == id then r.label:SetText(getglobal(id)) end
+        if r and r.option and r.option.name == id then
+          r.label:SetText(getglobal(id))
+          local s = getglobal("OptionsFrameSlider" .. i .. "Control") if key == "size" and s and tonumber(v) and tonumber(v) > T.Get(key) then s:SetValue(T.Get(key)) end      -- not that far
+        end
       end
     end)
     if choices then
@@ -184,6 +190,21 @@ if GameOptions then
   add("slider", "most", "Most tails at once", "How many other players can have a tail at the same time. The nearest ones win. Lower is faster.", "show", "")
   add("slider", "range", "Tail distance", "How far away other players' tails are shown. Lower is faster.", "show", " yards")
   add("checkbutton", "sharp", "Sharp textures", "For now this is the face: Cataclysm worgen with a fur, eyes or makeup of their own get a face picture with about 20 times as many pixels, up to 60 yards away. Uses a little more memory for each of them. Off shows the same makeup, less sharp. Needs no other mod.", "show")
+  local most = T.MostSize()
+  add("slider", "size", "Worgen skin size", "How finely the body of a Cataclysm worgen with a fur of their own is drawn, so that stripes and spots have smooth edges. For now this is only for worgen: tauren and the game's usual furs stay at 256. Larger sizes use more memory for each worgen, at most 12 at a time." .. (most > 2 and "" or most == 2 and "\n\n|cffff80801024 x 1024 is greyed out because it needs the mod VanillaHelpers, which isn't loaded. 512 x 512 works without it.|r" or "\n\n|cffff8080Only 256 for now: another mod already changed the size of all skins.|r"), "show", "")
+  -- the client writes 1 and 3 at its ends
+  local ends = CreateFrame("Frame", nil, OptionsFrame) ends:SetScript("OnUpdate", function()
+    for i = 1, 20 do
+      local r = getglobal("OptionsFrameSlider" .. i)
+      if not r then return end
+      if r.option and r:IsVisible() and r.minval and r.maxval then
+        if r.option.name == "OWOTAILS_SIZE" then
+          r.minval:SetText("256") r.maxval:SetText("1024") r.owosize = true
+          if T.MostSize() < 3 then r.maxval:SetTextColor(.5, .5, .5) end
+        elseif r.owosize then r.owosize = nil r.minval:SetText(r.option.minval) r.maxval:SetText(r.option.maxval) r.maxval:SetTextColor(r.minval:GetTextColor()) end
+      end
+    end
+  end)
   add("checkbutton", "move", "Tail physics", "Tails swing, hang and curl up with the body. Off leaves a simple sway, which is faster.", "show")
   add("slider", "moverange", "Physics distance", "Tails further from the camera only sway. Lower is faster.", "move", " yards")
 
