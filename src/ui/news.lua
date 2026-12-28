@@ -10,7 +10,7 @@ local SITE = "https://medarrow.github.io/OwOCraft/"      -- the updater
 T.news = {
   {"0.9.0", {"The cone of shame! It's one of the collars now, and everybody on your ignore list wears one. Only you see it on them. Options, General: Cone of shame for ignored players.",
     "Claws in a colour of your own, hands and feet together: on the Skin tab, under Claws.",
-    "Cleaner markings: no more hard edges at the shoulders, hips and upper back, best seen on the husky. And the Hellhound got a new coat: grey back, shoulders and cheeks, dark arms and legs, pale chest and feet.",
+    "Cleaner markings: no more hard edges at the shoulders, hips and upper back, best seen on the husky, and stripes and spots have smooth borders without little steps. And the Hellhound got a new coat: grey back, shoulders and cheeks, dark arms and legs, pale chest and feet.",
     "Edge and Reach, two sliders for every fur with a pattern: from sharp borders to one long gradient, and from a few small markings to nearly all of the body.",
     "Worgen skin size: furs of your own can be drawn at 512 x 512 or 1024 x 1024 instead of 256 x 256, for smooth stripes and spots. For now only on worgen. 1024 needs VanillaHelpers. Options, Performance.",
     "Gilnean, new patterns on the Skin tab: the markings of the worgen's usual furs, in your colours, down to the freckles. Every face brings its own, and she has three to choose from. The colours run softly into each other.",
