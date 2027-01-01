@@ -83,7 +83,7 @@ struct Maps {
     for (; a + 3 <= b && b <= data.size(); a += 3) { uint16_t x; memcpy(&x, &data[a], 2); v.insert(v.end(), (uint8_t)data[a + 2], x); }
     v.resize(N * N); return v;
   }
-  // reach.bin: how far each spot is from the edge of a layer, above 0 inside, along the body and in parts of its height; made by .scratch/skins/fields.py
+  // reach.bin: how far each spot is from the edge of a layer, above 0 inside, along the body and in parts of its height
   struct Far { std::vector<float> d; float inner = 0, outer = 0; };      // empty: this layer stays as it is; inner: about half as thick as it is, outer: the room around it
   std::string reach; std::map<int, Far> away;
   bool reaches() const { uint32_t v[3] = {}, end = 0; const size_t at = 12 + 16 * 2 * kMapped; if (reach.size() < at + 4 || memcmp(reach.data(), "OWOR", 4)) return false; memcpy(v, reach.data(), 12); memcpy(&end, &reach[at], 4); return v[1] == kMapped && v[2] == N && end == reach.size(); }

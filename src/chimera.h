@@ -1,7 +1,7 @@
 #pragma once
 // The Chimera: the head of another of the game's own models on the newer worgen's body. Everything of the game comes from the player's own client: its model is
 // read, all but the head is cut away, and what is left is written to our models folder as one of ours (Head_*.m2). assets/heads.bin only says which points are
-// the head, and how large and where it sits; .scratch/skins/heads.py makes it. The picture is painted in the colours of the player's fur.
+// the head, and how large and where it sits. The picture is painted in the colours of the player's fur.
 #include <cmath>
 #include <cstdint>
 #include <cstring>

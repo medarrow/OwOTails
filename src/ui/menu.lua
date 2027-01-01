@@ -87,7 +87,7 @@ function T.Personal()
 end
 T.Personal()
 -- Things that aren't finished, for those who know the passphrase: /tails unlock <passphrase>. It only opens the choice. Like the secret word it stands
--- nowhere, only what it adds up to; .scratch/passphrase.py writes that. {0, 0}: nothing opens it.
+-- nowhere, only what it adds up to. {0, 0}: nothing opens it.
 T.passes = {chimera = {1261805496, 1334681257}}
 T.opened = {} for n in string.gfind(OwOTailLoad("unlocked") or "", "%a+") do T.opened[n] = true end
 -- kind, key, label, tooltip; tab: 1 unless said otherwise. Sliders are 0-255 in the code.
