@@ -29,17 +29,18 @@ inline std::vector<float> blur(const std::vector<float>& a, int w, int h, double
 #include "makeup.h"
 #include "ruff.h"
 #include "hairline.h"
-constexpr int N = 256, kMapped = 11, kPatterns = 14, kColours = 6;      // the order of the patterns: dev/tools/make_skins.py and menu.lua. Only ever add at the end
+constexpr int N = 256, kOwn = 11, kMapped = 12, kPatterns = 15, kColours = 6;      // the order of the patterns: dev/tools/make_skins.py and menu.lua. Only ever add at the end
 enum Colour { kFur, kBelly, kMark, kPaw, kMane, kAccent };
-constexpr int kLeopard = 7, kBorn = 11;                 // kBorn and later: the markings of the game's own worgen furs, see soft.h (her other two bodies: dark, and with striped legs); the ones before it (kMapped) are in skins.bin
-inline bool isSoft(int pattern) { return pattern >= kBorn; }      // they have no accents: that colour's place holds the edge and the reach
-constexpr bool kLore[kPatterns] = {true, true, true, true, true, true, true, true, true, true, false, true, true, true};      // for "Lore-friendly": natural animals count for a worgen
+constexpr int kLeopard = 7, kBorn = 11, kPainted = 14;  // kBorn to kPainted: the markings of the game's own worgen furs, see soft.h (her other two bodies: dark, and with striped legs); the others (kMapped) are in skins.bin: kOwn of ours, then from kPainted on the ones people made in the OwOTails Painter
+inline bool isSoft(int pattern) { return pattern >= kBorn && pattern < kPainted; }
+inline int mapOf(int pattern) { return pattern < kOwn ? pattern : pattern >= kPainted && pattern < kPatterns ? pattern - kPainted + kOwn : -1; }      // its place in skins.bin and reach.bin, -1: none      // they have no accents: that colour's place holds the edge and the reach
+constexpr bool kLore[kPatterns] = {true, true, true, true, true, true, true, true, true, true, false, true, true, true, true};      // for "Lore-friendly": natural animals count for a worgen
 constexpr int kCloths = 8;                              // leather as it is, plain, striped, dotted, checked, hearts, paw prints, edged: T.bottoms in menu.lua
 struct Cloth { int kind = 0; uint32_t colour[2] = {}; };
 constexpr int kPupils = 5, kGlows = 4;                  // eyes: as they are, round, slit, wide, all one colour: T.pupils in menu.lua; glow: none, faint, soft, bright
 struct Eyes { int kind = 0; uint32_t iris = 0, pupil = 0, white = 0; int glow = 0; uint32_t light = 0; bool own() const { return kind > 0; } bool any() const { return kind || glow; } };
 constexpr int kUsual = 32;                              // the reach patterns are drawn with
-struct Skin { int pattern = -1; uint32_t colour[kColours] = {}; Cloth cloth[2]; Eyes eyes; Paint paint[kPaints]; EarFur ear; bool claws = false; uint32_t claw = 0; int soft = 0, reach = kUsual; int size = 1; bool moved() const { return pattern > 0 && pattern < 11 && (soft || reach != kUsual); } bool made() const { for (const Paint& p : paint) if (p.kind) return true; return ear.kind > 0 || claws; } bool face() const { return eyes.own() || made(); } };      // pattern -1: the usual fur, only other underwear; cloth: bottoms and top; soft, reach: 0 to 63, of those in skins.bin (the later ones keep theirs in the accent's place)
+struct Skin { int pattern = -1; uint32_t colour[kColours] = {}; Cloth cloth[2]; Eyes eyes; Paint paint[kPaints]; EarFur ear; bool claws = false; uint32_t claw = 0; int soft = 0, reach = kUsual; int size = 1; bool moved() const { return mapOf(pattern) > 0 && (soft || reach != kUsual); } bool made() const { for (const Paint& p : paint) if (p.kind) return true; return ear.kind > 0 || claws; } bool face() const { return eyes.own() || made(); } };      // pattern -1: the usual fur, only other underwear; cloth: bottoms and top; soft, reach: 0 to 63, of those in skins.bin (the later ones keep theirs in the accent's place)
 
 // "4" and three letters for each colour, six bits for each of red, green and blue; "-" and any colours is the usual fur. Then the same for bottoms and top, with two colours each, if they aren't of leather. Then the eyes: pupil, colours of iris, pupil and white, glow and its colour. Then the paint on the face, a kind and a colour for each of makeup.h, and after them a letter each for how strong it is (without: fully). Then the worgen's own ears: what kind, and the colours of outside, inside and markings. Then the claws: 1 for a colour of their own, and it. Then a letter each for how soft the pattern's edges are and how far it reaches. More letters are from a newer version and ignored.
 constexpr char kLetters[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_";
@@ -77,8 +78,8 @@ struct Maps {
   uint32_t u32(size_t at) const { uint32_t v = 0; memcpy(&v, data.data() + at, 4); return v; }
   bool ok() const { return data.size() > 12 + 4 * (2 * kMapped + 1) && !memcmp(data.data(), "OWOS", 4) && u32(4) == kMapped && u32(8) == N && u32(12 + 8 * kMapped) == data.size(); }
   const std::vector<uint16_t>& of(int sex, int pattern) {
-    int k = sex * kMapped + pattern; auto& v = open[k]; if (!v.empty()) return v;
-    if (pattern < 0 || pattern >= kMapped) { v.resize(N * N); return v; }
+    const int slot = mapOf(pattern), k = sex * kMapped + slot; auto& v = open[slot < 0 ? -1 : k]; if (!v.empty()) return v;
+    if (slot < 0) { v.resize(N * N); return v; }
     size_t a = u32(12 + k * 4), b = u32(16 + k * 4); v.reserve(N * N);
     for (; a + 3 <= b && b <= data.size(); a += 3) { uint16_t x; memcpy(&x, &data[a], 2); v.insert(v.end(), (uint8_t)data[a + 2], x); }
     v.resize(N * N); return v;
@@ -88,7 +89,7 @@ struct Maps {
   std::string reach; std::map<int, Far> away;
   bool reaches() const { uint32_t v[3] = {}, end = 0; const size_t at = 12 + 16 * 2 * kMapped; if (reach.size() < at + 4 || memcmp(reach.data(), "OWOR", 4)) return false; memcpy(v, reach.data(), 12); memcpy(&end, &reach[at], 4); return v[1] == kMapped && v[2] == N && end == reach.size(); }
   const Far& far_(int sex, int pattern, int layer) {
-    const int k = (sex * kMapped + pattern) * 4 + layer; if (auto it = away.find(k); it != away.end()) return it->second; Far& f = away[k]; if (pattern < 0 || pattern >= kMapped || !reaches()) return f;
+    const int slot = mapOf(pattern), k = slot < 0 ? -1 : (sex * kMapped + slot) * 4 + layer; if (auto it = away.find(k); it != away.end()) return it->second; Far& f = away[k]; if (slot < 0 || !reaches()) return f;
     uint32_t a, b; memcpy(&a, &reach[12 + k * 4], 4); memcpy(&b, &reach[16 + k * 4], 4); if (b > reach.size() || a + 8 > b) return f;
     memcpy(&f.inner, &reach[a], 4); memcpy(&f.outer, &reach[a + 4], 4); size_t at = (size_t)(a + 8) * 2; const size_t end = (size_t)b * 2; auto half = [&] { if (at >= end) return 0; const int v = (uint8_t)reach[at / 2] >> at % 2 * 4 & 15; ++at; return v; };
     int v = 0; while (at < end && f.d.size() < N * N) { const int h = half(); if (h == 14) { f.d.insert(f.d.end(), half() + 1, v * .002f); continue; } if (h) v += h - 7; else { v = half() << 4; v = (v | half()) - 128; } f.d.push_back(v * .002f); }

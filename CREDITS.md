@@ -38,6 +38,14 @@ faded out, and three of the four variations were cleaned of noise, two of them c
 The sounds listed as "Generated" were made for this mod. The ones listed under "From the game" belong to World of Warcraft (Blizzard
 Entertainment). They are not part of this mod: it plays them from your own game files.
 
+## Skins
+
+Furs painted by players in the [OwOTails Painter](https://medarrow.github.io/OwOTails-Painter/), added with their permission.
+
+| Skin | For | Artist |
+| --- | --- | --- |
+| Luny's Loona | Worgen, female | Luny (Lunyssa, OwO's Guild Mommy ♥) |
+
 ## Code
 
 [MinHook](https://github.com/TsudaKageyu/minhook), copyright (C) 2009-2017 Tsuda Kageyu, with parts (Hacker Disassembler Engine)

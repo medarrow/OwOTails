@@ -150,7 +150,7 @@ function T.News(newer)   -- newer: a version somebody else has
   w.site.Fill() w.edit.Fill()
 end
 
--- ------------------------------------------------------------------------------------------------ who made the sounds
+-- ------------------------------------------------------------------------------------------------ who made the sounds and the skins
 -- The same list as in CREDITS.md (dev/tests/credits.py compares them): kind, sound, title of the recording, author, number on freesound.org, licence.
 T.credits = {
   {"Purr", "Buddha purr", "Buddha Purr.WAV", "Department64", 64004, "CC0"},
@@ -177,20 +177,25 @@ T.credits = {
   {"Cowbell", "Sheep bells", "sheepsnbells.wav", "aerror", 350743, "CC0"},
   {"Cowbell", "Mountain pasture", "cowbell mountain pastures", "nawerwohl02", 184477, "CC0"},
 }
+-- Patterns somebody painted in the OwOTails Painter: name, for whom, artist as they want to be named. The same as under Skins in CREDITS.md.
+T.artists = {
+  {"Luny's Loona", "Worgen, female", "Luny (Lunyssa, OwO's Guild Mommy \226\153\165)"},
+}
 function T.Credits()
   local w = T.creditsframe
   if w and w:IsVisible() then return w:Hide() end
   if not w then
     w = CreateFrame("Frame", "OwOTailsCredits", UIParent)
     T.creditsframe, w.rows = w, {}
-    w:SetWidth(500) w:SetHeight(470) w:EnableMouse(true)
+    w:SetWidth(500) w:SetHeight(498) w:EnableMouse(true)
     w:SetBackdrop({bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = true, tileSize = 32, edgeSize = 32, insets = {left = 11, right = 12, top = 12, bottom = 11}})
     local bg = T.Tex(w, "BORDER", {.04, .04, .05, .94}) bg:SetPoint("TOPLEFT", w, "TOPLEFT", 11, -11) bg:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -11, 11)
-    T.Text(w, "GameFontNormalLarge", "Sound credits"):SetPoint("TOP", w, "TOP", 0, -22)
+    T.Text(w, "GameFontNormalLarge", "Credits"):SetPoint("TOP", w, "TOP", 0, -22)
+    w.tabs = {} for i, name in ipairs({"Sounds", "Skins"}) do local i = i w.tabs[i] = T.Button(w, name, 100, 22, "panel", function() w.Page(i) end) w.tabs[i]:SetPoint("TOP", w, "TOP", i * 104 - 156, -42) end
     local thanks = T.Text(w, "GameFontHighlightSmall", "Recordings from freesound.org. Thank you to everybody who made them! They were cut, cleaned and brought to the same loudness; some were looped or changed in pitch.")
-    thanks:SetWidth(430) thanks:SetPoint("TOP", w, "TOP", 0, -46)
+    thanks:SetWidth(430) thanks:SetPoint("TOP", w, "TOP", 0, -74)
     local s = CreateFrame("ScrollFrame", "OwOTailsCreditsScroll", w, "UIPanelScrollFrameTemplate")
-    s:SetPoint("TOPLEFT", w, "TOPLEFT", 24, -84) s:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -46, 118)
+    s:SetPoint("TOPLEFT", w, "TOPLEFT", 24, -112) s:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -46, 118)
     local c = CreateFrame("Frame", nil, s) c:SetWidth(428) c:SetHeight(10) s:SetScrollChild(c)
     w.scroll = s
     local y, kind = 0, nil
@@ -215,6 +220,19 @@ function T.Credits()
     local t = T.Text(c, "GameFontDisableSmall", "CC0: free for any use.  creativecommons.org/publicdomain/zero/1.0\nCC BY-NC 4.0: with credit, not commercially.  creativecommons.org/licenses/by-nc/4.0\n\nThe sounds under Generated were made for this mod. Those under From the game belong to Blizzard Entertainment and are played from your own game files.")
     t:SetWidth(416) t:SetJustifyH("LEFT") t:SetPoint("TOPLEFT", c, "TOPLEFT", 4, -y - 10)
     c:SetHeight(y + 24 + t:GetHeight())
+    local k = CreateFrame("Frame", nil, w) k:SetPoint("TOPLEFT", w, "TOPLEFT", 24, -74) k:SetPoint("BOTTOMRIGHT", w, "BOTTOMRIGHT", -24, 118) w.skins = k
+    local told = T.Text(k, "GameFontHighlightSmall", "Furs painted by players in the OwOTails Painter, and here with their OK. Thank you for your art! They are on the Skin tab, under By artists.")
+    told:SetWidth(430) told:SetPoint("TOP", k, "TOP", 0, 0)
+    for i, v in ipairs(T.artists) do
+      T.Text(k, "GameFontNormal", v[1]):SetPoint("TOPLEFT", k, "TOPLEFT", 8, -i * 42 - 4) T.Text(k, "GameFontDisableSmall", v[2]):SetPoint("TOPRIGHT", k, "TOPRIGHT", -8, -i * 42 - 6)
+      local by = T.Text(k, "GameFontHighlight") by:SetFont("Fonts\\ARIALN.TTF", 14) by:SetText("by " .. v[3]) by:SetPoint("TOPLEFT", k, "TOPLEFT", 8, -i * 42 - 20)      -- this font has the heart
+    end
+    function w.Page(n)
+      for i, b in ipairs(w.tabs) do if i == n then b:LockHighlight() else b:UnlockHighlight() end end
+      if n == 1 then thanks:Show() s:Show() k:Hide() return w.Pick(1) end
+      thanks:Hide() s:Hide() k:Show()
+      w.url = "https://medarrow.github.io/OwOTails-Painter/" w.hint:SetText("Paint one yourself, in your browser. Ctrl+C copies the link:") w.edit:SetText(w.url) w.edit:SetText("") w.edit:SetFocus()
+    end
     w.hint = T.Text(w, "GameFontNormalSmall") w.hint:SetPoint("BOTTOM", w, "BOTTOM", 0, 88) w.hint:SetWidth(440)
     local e = CreateFrame("EditBox", nil, w)
     w.edit = e
@@ -236,7 +254,7 @@ function T.Credits()
   end
   local function lift(f, n) f:SetFrameStrata("FULLSCREEN_DIALOG") f:SetFrameLevel(n) for _, q in ipairs({f:GetChildren()}) do lift(q, n + 2) end end
   w:SetParent(T.shown or UIParent) w:ClearAllPoints() w:SetPoint("CENTER", T.shown or UIParent, "CENTER", 0, 0)
-  lift(w, 50) w.scroll:SetVerticalScroll(0) w:Show() w.Pick(1) w.edit:ClearFocus()
+  lift(w, 50) w.scroll:SetVerticalScroll(0) w:Show() w.Page(1) w.edit:ClearFocus()
 end
 
 -- The Cataclysm worgen isn't installed: how to get it, with the link to copy.

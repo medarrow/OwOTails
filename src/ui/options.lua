@@ -218,7 +218,7 @@ if GameOptions then
   add("slider", "voicevol", "Voices' volume", "How loud purring, meowing, barking, panting, howling and the worgen are.", "voices", "%", nil, 5)
   add("slider", "voicerange", "Voices' distance", "How far voices carry. At 100% you hear a purr up to 30 yards away, a meow 45, a bark 60 and a howl 100.", "voices", "%", nil, 5)
   add("dropdown", "falloff", "Quieter with distance", "How quickly bells and voices get quieter the further away they are. With None they stay nearly as loud until the distance set above, where they fade out.", nil, nil, {"None", "A little", "Normal", "A lot"})
-  button("OwOTailsShowCredits", "OWOTAILS_SHOWCREDITS", "Sound credits", function() if T.creditsframe then T.creditsframe:Hide() end T.Credits() end)
+  button("OwOTailsShowCredits", "OWOTAILS_SHOWCREDITS", "Credits", function() if T.creditsframe then T.creditsframe:Hide() end T.Credits() end)
   for _, p in ipairs(T.pages) do table.insert(GameOptions, p) end
   if OptionsFrame_UpdateCategories then OptionsFrame_UpdateCategories() end
 end

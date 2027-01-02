@@ -32,12 +32,13 @@ T.furnames = {{"Grey", "Brown", "Black", "White", "Dark brown", "Ghostly grey", 
 T.picks = {"wfur", "wface", "wmane", "wear", "wbeard"}      -- of the Cataclysm worgen; 0: like the character's own
 -- Furs in colours of your own (skins.h), for the Cataclysm worgen: name, category, the colours it uses (f fur, b belly, m markings, p paws, h mane, a accents), and what they
 -- start with, in that order. The place in the list is the pattern's number, so new ones only go at the end.
-T.skinkinds = {"Standard", "Lore-friendly", "Animal", "Fantasy"}
+T.skinkinds = {"Standard", "Lore-friendly", "Animal", "Fantasy"}      -- and a fifth, see T.SkinList
 T.skinall = {{"One colour", 1, "fh", "6A4A32E8D8BC2C2B302A1C183A2418F4F4F2"}, {"Pale belly", 1, "fbh", "8A6A48E8D8BC2C2B302A1C184A3424F4F4F2"}, {"Dark back", 2, "fbmh", "9A948CE4E0D82C2B302A1C182C2B30F4F4F2"},
   {"War paint", 2, "fmh", "5A5048E8D8BCB02A202A1C182A221EF4F4F2"}, {"Hellhound", 2, "fmpha", "F2F3F8FFFFFF66666F24232BC6D0E22A2930"}, {"Fox", 3, "fbph", "D9662AF6EAD62C2B302A1C18B04A1EF4F4F2"},
   {"Tiger", 3, "fbmh", "E58A2CF7ECD8231A162A1C183A241AF4F4F2"}, {"Snow leopard", 3, "fbmh", "CFD2D8F7F7F534353C2A1C18E6E8ECF4F4F2"}, {"Husky", 3, "fbmh", "F1F1EEFFFFFF4A50602A1C184A5060F4F4F2"},
   {"Calico", 3, "fmph", "F3EEE6FFFFFFD57A342E2422D57A34F4F4F2"}, {"Sparkle dog", 4, "fbmpha", "2F8FFFD8F6FFFF3FAE7A35FFFF5CC0FFF06A"}, {"Gilnean", 2, "fbmh", "5C5850DCD5BC2C2B302A1C18262428F4F4F2", {152, 108}},
-  {"Gilnean, dark", 2, "fbmh", "2A2724B9C6D61210142A1C181A1A1EF4F4F2", {180, 88}, 1}, {"Gilnean, stripes", 2, "fbmh", "6A6B6ED8D2C82A2A2C2A1C18262428F4F4F2", {152, 108}, 1}}      -- edge and reach they start with; 1: hers only
+  {"Gilnean, dark", 2, "fbmh", "2A2724B9C6D61210142A1C181A1A1EF4F4F2", {180, 88}, 1}, {"Gilnean, stripes", 2, "fbmh", "6A6B6ED8D2C82A2A2C2A1C18262428F4F4F2", {152, 108}, 1},
+  {"Luny's Loona", 5, "fmph", "E0E0E0EFE6DA5951562C272BF2FBFFB3261E", nil, 1, lock = {0, 128}}}      -- edge and reach they start with; 1: hers only; lock: painted by somebody, with the edge and reach they chose
 -- The same for the game's own tauren (hides.h): their patterns are the ones the game paints into its tauren.
 T.hideall = {{"One colour", 1, "fh", "8A5A34F0E8D82C2B302A1C184A2C18F4F4F2"}, {"Pale front", 1, "fbh", "8A5A34F0E8D82C2B302A1C184A2C18F4F4F2"}, {"Patches", 1, "fbh", "26242AF3F0EA2C2B302A1C181C1A20F4F4F2"}, {"Three colours", 1, "fbmh", "D57A34F6F0E63A2A262A1C185A3A2AF4F4F2"}}
 T.whoses = {"Cataclysm worgen", "Tauren"}
@@ -194,6 +195,7 @@ T.options = {
   {"skincolor", 5, "Mane", "The mane and the beard.", tab = 7, part = "h"},
   {"skincolor", 2, "Belly", "The belly, the chest and around the mouth.", tab = 7, part = "b"},
   {"skincolor", 3, "Markings", "Stripes, spots, patches or paint, depending on the pattern.", tab = 7, part = "m"},
+  {"choice", "free", "Edge, Reach", "An artist painted this fur. Locked: its edges and markings are exactly as they made them. Unlocked: the sliders Edge and Reach are yours to move. Locking it again brings the artist's own back.", tab = 7, free = 1},
   {"slide", 1, "Edge", "Where two colours meet: a sharp border, a soft one, or one long gradient.", function(v) return v < 8 and "Sharp" or v > 247 and "Gradient" or string.format("%d%%", v * 100 / 255 + .5) end, tab = 7, ramp = 1},
   {"slide", 2, "Reach", "How far the colours of the pattern go: less of them, or more. Halfway is how the pattern usually looks; on the Gilnean ones it moves the belly colour.", function(v) return string.format("%d%%", v * 100 / 255 + .5) end, tab = 7, ramp = 1},
   {"skincolor", 4, "Paws", "Hands and feet, or the second kind of patches.", tab = 7, part = "p"},
@@ -385,7 +387,8 @@ function T.Offered(opt)
     if opt.of then return T.form[opt.of] >= opt.under end
     if opt.claw then return T.cata and T.form.coat == T.cata and T.form.claws > 0 or false end
   end
-  if opt.ramp then return T.SkinOf() and T.form.pattern > 0 or false end      -- one colour has no edges
+  if opt.free then local s = T.SkinOf() return s and s.lock and true or false end
+  if opt.ramp then local s = T.SkinOf() return s and T.form.pattern > 0 and not (s.lock and T.form.free == 0) or false end      -- one colour has no edges
   if opt.part then local s = T.SkinOf() return s and string.find(s[3], opt.part) and true or false end if opt.shifter and not T.shifter then return false end if opt.old then return T.form.coat ~= T.cata end return not opt.cata or T.cata and T.form.coat == T.cata and (opt.cata == 1 or T.hasbeard) end
 -- Your own fur: T.form.pattern is its number, nil for none; T.form.hues its colours. skinkind and skin are places in the lists shown.
 -- A tauren has a second one, for the body they have anyway. While that is on the Skin tab (IsOwn) the two are swapped, so all the lines and colours go to it.
@@ -411,7 +414,9 @@ function T.SaveHide()
   if c ~= was then OwOTailSave(T.Key() .. ".hide", c) if T.sync then T.sync.ShareForm() end end
 end
 function T.SkinOf() return T.form.pattern and T.SkinAll()[T.form.pattern + 1] end
+T.frees = {"Locked", "Unlocked"}
 function T.SkinList()
+  T.skinkinds[5] = (not T.hasbeard or T.form.skinkind == 4) and "By artists" or nil      -- none for him yet
   T.skins, T.skinids = {"My own fur"}, {}
   for i, s in ipairs(T.SkinAll()) do if s[2] == T.form.skinkind + 1 and not (T.IsOwn() and T.cow and math.mod(i, 2) == 0) and not (s[6] and T.hasbeard and T.form.pattern ~= i - 1) then table.insert(T.skins, s[1]) table.insert(T.skinids, i - 1) end end
   T.form.skin = 0 for i, n in ipairs(T.skinids) do if n == T.form.pattern then T.form.skin = i end end
@@ -423,7 +428,7 @@ function T.SetSkin(n, bare)      -- a pattern, in the colours it starts with; ba
   o.pattern = n
   local s, gift = T.SkinOf(), not bare and T.gifts[n or -1]
   if gift and o.pupil == 0 and o.glow == 0 then o.pupil, o.glow = gift[1], gift[2] for i = 1, 4 do o.hues[10 + i] = gift[2 + i] end end
-  if s then T.form.skinkind = s[2] - 1 for i = 1, 6 do T.form.hues[i] = tonumber(string.sub(s[4], i * 6 - 5, i * 6), 16) end T.form.ramp = s[5] and {s[5][1], s[5][2]} or {0, 128} end
+  if s then T.form.skinkind = s[2] - 1 for i = 1, 6 do T.form.hues[i] = tonumber(string.sub(s[4], i * 6 - 5, i * 6), 16) end if not T.IsOwn() then local r = s[5] or s.lock or {0, 128} T.form.ramp, T.form.free = {r[1], r[2]}, s.open or 0 end end
   T.SkinList()
 end
 T.letters = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_"
@@ -475,7 +480,7 @@ end
 function T.LoadSkin()
   local s, o = T.Read(".skin") or "", T.form
   local function at(i) local a = string.find(T.letters, string.sub(s, i, i), 1, true) return a and a - 1 or 0 end
-  o.ramp = {0, 128}
+  o.ramp, o.free = {0, 128}, 0
   o.pattern, o.hues, o.skinkind, o.bottom, o.top = nil, {0, 0, 0, 0, 0, 0, 12073550, 16053490, 12073550, 16053490}, 2, 0, 0 o.pupil, o.glow = 0, 0 for i = 1, 4 do o.hues[10 + i] = T.eyehues[i] end for i, k in ipairs(T.paints) do o[k], o.hues[14 + i] = 0, T.painthues[i] end o.strong = {63, 63, 63, 63, 63, 63, 63} o.wearfur, o.earnew = 0, true for i = 1, 3 do o.hues[21 + i] = T.wearhues[i] end o.claws, o.hues[25] = 0, T.clawhue
   local function colour(i, from) local c = 0 for k = 0, 2 do local v = at(from + k) c = c * 256 + v * 4 + math.floor(v / 16) end o.hues[i] = c end
   if string.len(s) >= 19 and T.skinall[at(1) + 1] then
@@ -495,6 +500,7 @@ function T.LoadSkin()
   if string.len(s) >= 92 then local k = math.mod(at(83), table.getn(T.wearfurs)) if k > 0 then o.wearfur, o.earnew = k, nil for i = 0, 2 do colour(22 + i, 84 + i * 3) end end end
   if string.len(s) >= 96 and at(93) > 0 then o.claws = 1 colour(25, 94) end
   if string.len(s) >= 98 and o.pattern and not T.skinall[o.pattern + 1][5] then for i = 1, 2 do local v = at(96 + i) o.ramp[i] = i == 2 and v == 32 and 128 or v * 4 + math.floor(v / 16) end end
+  local s = o.pattern and T.skinall[o.pattern + 1] local r = s and s.lock if r and (s.open or math.floor(o.ramp[1] / 4) ~= math.floor(r[1] / 4) or math.floor(o.ramp[2] / 4) ~= math.floor(r[2] / 4)) then o.free = 1 end      -- other than the artist's: it was unlocked
   T.SkinList()
 end
 function T.SaveSkin()      -- "0": they had one, so the others have to hear that it is gone
@@ -688,6 +694,7 @@ function T.Step(opt, d)
       o[key] = math.mod(o[key] + d + n, n)
       if key == "wearfur" and o.earnew and o.wearfur > 0 then o.earnew = nil if o.pattern then o.hues[22], o.hues[24] = o.hues[1], o.hues[3] end end      -- they start in the colours of the fur
       if key == "wfur" then T.PickLists() end
+      if key == "free" and o.free == 0 then local r = T.SkinOf().lock o.ramp = {r[1], r[2]} end
     elseif key == "skinkind" then o.skinkind = math.mod(o.skinkind + d + table.getn(T.skinkinds), table.getn(T.skinkinds)) T.SkinList() T.SetSkin(T.skinids[1])
     else T.SetSkin(T.skinids[math.mod(o.skin + d + table.getn(T.skins), table.getn(T.skins))]) end
     return T.SkinChanged()
@@ -784,7 +791,7 @@ function T.Lockable(opt)
   local kind, tab = opt[1], opt.tab or 1
   if kind ~= "choice" and kind ~= "color" and kind ~= "slide" and kind ~= "skincolor" then return false end
   if tab == 4 or tab == 5 then return T.random[opt[2]] == 1 end
-  return opt[2] ~= "whose"
+  return opt[2] ~= "whose" and opt[2] ~= "free"
 end
 function T.LockKey(opt) return opt[1] .. opt[2] .. (opt[1] == "slide" and (opt.tab or 1) >= 6 and "t" .. opt.tab or "") end      -- the sliders of Face and Skin have numbers of their own
 function T.Free(opt) return T.Lockable(opt) and not T.locks[T.LockKey(opt)] and T.Offered(opt) and true or false end
@@ -811,7 +818,7 @@ function T.RandomSkin(kinds)      -- another pattern, of any category or the one
   local all = {} for _, list in pairs(names) do table.insert(all, list) end
   if not all[1] then return end
   T.SetSkin(T.AnyOf(T.AnyOf(all)), true)
-  for _, opt in ipairs(T.options) do if opt.tab == 7 and T.locks[T.LockKey(opt)] then if opt.part then o.hues[opt[2]] = hues[opt[2]] elseif opt.ramp then o.ramp[opt[2]] = ramp[opt[2]] end end end
+  for _, opt in ipairs(T.options) do if opt.tab == 7 and T.locks[T.LockKey(opt)] then if opt.part then o.hues[opt[2]] = hues[opt[2]] elseif opt.ramp and o.ramp[opt[2]] ~= ramp[opt[2]] then o.ramp[opt[2]] = ramp[opt[2]] o.free = 1 end end end
 end
 -- Only the lines there are to see on this tab, from top to bottom: what a line offers can depend on the ones above it.
 function T.Random()
@@ -1043,7 +1050,7 @@ function T.Sounds()
     end
     function b.Open(k) b.kind = k b.list:Show() b.Refresh() end
     b.no = T.Button(b, "Done", 120, 22, "panel", function() b:Hide() end) b.no:SetPoint("BOTTOM", b, "BOTTOM", -66, 18)
-    b.credits = T.Button(b, "Sound credits", 120, 22, "panel", function() T.Credits() end) b.credits:SetPoint("BOTTOM", b, "BOTTOM", 66, 18)
+    b.credits = T.Button(b, "Credits", 120, 22, "panel", function() T.Credits() end) b.credits:SetPoint("BOTTOM", b, "BOTTOM", 66, 18)
     lift(l, 30) l:Hide()
     b.lift = lift
   end
@@ -1435,7 +1442,7 @@ function T.Row(p, opt, st, bkind)
     T.Tip(s, opt[3], opt[4])
     r.Refresh = function() r.busy = true s:SetValue(T.Slides(opt)[key]) r.busy = nil value:SetText(opt[5](T.Slides(opt)[key])) end
   else
-    mid:SetScript("OnClick", function() T.Slides(opt)[key] = 128 if key < 3 and not opt.tab then T.look.slide[key] = 116 end if opt.tab == 7 then local s = T.SkinOf() T.Slid(opt, s and s[5] and s[5][key] or 128) elseif opt.tab == 6 then T.EarsChanged() else T.Changed() end end)
+    mid:SetScript("OnClick", function() T.Slides(opt)[key] = 128 if key < 3 and not opt.tab then T.look.slide[key] = 116 end if opt.tab == 7 then local s = T.SkinOf() local r = s and (s[5] or s.lock) T.Slid(opt, r and r[key] or 128) elseif opt.tab == 6 then T.EarsChanged() else T.Changed() end end)
     r.Refresh = function() local n = opt[5](T.Slides(opt)[key]) value:SetText(st.side and n or opt[3] .. ": " .. n) end
   end
   T.Tip(mid, opt[3], opt[4])

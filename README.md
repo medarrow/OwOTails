@@ -138,4 +138,4 @@ Hooks use [MinHook](https://github.com/TsudaKageyu/minhook) (BSD licence, in `ex
 ## Credits
 
 Who made the sounds and code used here: [CREDITS.md](CREDITS.md). One recording, the dog panting, may not be used commercially. In the game, `/tails credits` or
-"Sound credits" in the Sounds box and the options shows who made the sounds.
+"Credits" in the Sounds box and the options shows who made the sounds and painted the skins.

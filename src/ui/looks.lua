@@ -62,7 +62,7 @@ function T.TakeLook(p, only)
       keys(o, b, "wface", "wmane", "wbeard", "wear", "pupil", "glow", "wearfur", "earnew", "strong", "wears") for _, k in ipairs(T.paints) do o[k] = b[k] end
       some("h", o.hues, b.hues, 11, 24)
     end
-    if on(7) and T.cata then keys(o, b, "wfur", "pattern", "skinkind", "ramp", "bottom", "top", "claws") some("h", o.hues, b.hues, 1, 10) some("h", o.hues, b.hues, 25, 25) if T.hasbeard then o.top = 0 end end
+    if on(7) and T.cata then keys(o, b, "wfur", "pattern", "skinkind", "ramp", "free", "bottom", "top", "claws") some("h", o.hues, b.hues, 1, 10) some("h", o.hues, b.hues, 25, 25) if T.hasbeard then o.top = 0 end end
     if on(7) and T.tauren and p.has.H then o.other = b.other end
   end
   T.SkinList() T.PickLists()
