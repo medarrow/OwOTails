@@ -39,6 +39,7 @@ namespace { void logf(const char* f, ...); }
 #include "body.h"
 #include "keephook.h"
 #include "neck.h"
+#include "conefit.h"
 #include "look.h"
 #include "pack.h"
 #include "skins.h"
@@ -596,7 +597,7 @@ bool headSafe(uintptr_t ears, float* out) { __try { return headMatrix(ears, out)
 enum Part { kBand, kStuds, kSpikes, kFrontStuds, kFrontSpikes, kBell, kPlate, kPlateAside, kRound, kHeart, kBone, kCowbell, kConePart, kParts };
 struct Bob { tail::V3 d{0, 0, -1}, v{}, lag{}; };      // something hanging: which way, how fast that turns, and the same a moment ago
 struct Collar {
-  Look look; std::string name, shown; const neck::Ring* ring = nullptr; int who = 0;     // who: 0 in a frame, 1 you, 2 somebody else
+  Look look; std::string name, shown; const neck::Ring* ring = nullptr; conefit::Cone cone; uint64_t coneKey = 0; int who = 0;     // who: 0 in a frame, 1 you, 2 somebody else
   Bob bob[2]; tail::V3 at[2], speed[2]; uint32_t ms = 0; DWORD seen = 0, rang = 0, gap = 450;
 };
 std::unordered_map<uintptr_t, Collar> g_collars;      // by collar model
@@ -616,6 +617,27 @@ const neck::Ring* neckOf(uintptr_t body, int height) {
     if (height == 128) logf("neck of %s: %s %.3f at %.3f %.3f", pathOf(body), r.ok ? "ok" : "none", r.r, r.mid.x, r.mid.z);
   }
   return it->second.ok ? &it->second : nullptr;
+}
+// The cone of shame around what this body shows on its head now. key: of what the cone in `to` was made for. Main thread.
+void fitCone(uintptr_t body, const neck::Ring& ring, int height, uint64_t& key, conefit::Cone& to) {
+  uintptr_t sh = rd<uintptr_t>(body + MShared), h = rd<uintptr_t>(sh + SHeader), skin = rd<uintptr_t>(sh + SSkin); const int* on = rd<const int*>(body + 0x98); if (!valid(h) || !valid(skin)) return;
+  const bool known = valid(reinterpret_cast<uintptr_t>(on)); const uint32_t ns = rd<uint32_t>(skin + 0x18); const uintptr_t sub = rd<uintptr_t>(skin + 0x1C);
+  uint64_t k = 14695981039346656037ull + height; auto mix = [&](uint64_t v) { k = (k ^ v) * 1099511628211ull; };
+  for (const char* p = pathOf(body); *p; ++p) mix((uint8_t)*p);
+  for (uint32_t s = 0; s < ns && s < 512 && known; ++s) { const int id = rd<uint16_t>(sub + s * 0x20); if (id < 400 || id / 100 == 7) mix(on[s] != 0 ? s + 1 : 0); }      // the face, hair, beards and ears: nothing else is on the head
+  uintptr_t helmet = 0;
+  for (uintptr_t c = rd<uintptr_t>(body + MFirstChild), n = 0; valid(c) && n < 64; c = rd<uintptr_t>(c + MNextSibling), ++n) if (rd<int>(c + MAttachId) == 11 && rd<uint32_t>(c + MLoaded)) helmet = c;
+  const uintptr_t hh = helmet ? rd<uintptr_t>(rd<uintptr_t>(helmet + MShared) + SHeader) : 0, hs = helmet ? rd<uintptr_t>(rd<uintptr_t>(helmet + MShared) + SSkin) : 0; const bool worn = valid(hh) && valid(hs);
+  if (worn) for (const char* p = pathOf(helmet); *p; ++p) mix((uint8_t)*p);
+  if (k == key) return;
+  static std::unordered_map<uint64_t, conefit::Cone> made; auto it = made.find(k);
+  if (it == made.end()) {
+    if (made.size() > 400) made.clear();
+    std::vector<tail::V3> more; if (worn) { const body::Head d = body::readHead(h, skin, 0); if (d.bone >= 0) more = conefit::pointsOf(hh, hs, 0, {d.top.x, d.top.y, d.top.z}); }
+    it = made.emplace(k, conefit::fit(h, skin, 0, ring, [&](int s, int id) { return known ? on[s] != 0 : id == 0; }, more)).first; const conefit::Cone& c = it->second;
+    logf("cone on %s%s%s: %s, leans %.0f, %.3f high, %.3f by %.3f", pathOf(body), worn ? " with " : "", worn ? pathOf(helmet) : "", c.ok ? "ok" : "none", c.tilt, c.high, c.a, c.b);
+  }
+  EnterCriticalSection(&g_cs); key = k; to = it->second; LeaveCriticalSection(&g_cs);
 }
 // The matrix that carries the skin at this point of the neck, evened out with its neighbours: a band is stiff.
 void neckMatrix(const neck::Ring& r, int col, const float* bones, float* out) {
@@ -648,7 +670,10 @@ void poseCollar(uintptr_t c) {
   V3 s[neck::kCols]; float m[neck::kCols][16]; for (int k = 0; k < neck::kCols; ++k) s[k] = r.mid + r.dir(k) * (r.out[k] * around + .04 * R), neckMatrix(r, k, bones, m[k]);
   auto out = [&](int k) { return cross(unit(s[(k + 1) % neck::kCols] - s[(k + neck::kCols - 1) % neck::kCols], {0, 1, 0}), r.up); };
   for (int k = 0; k < neck::kCols; ++k) { V3 x = out(k), y = cross(r.up, x); put(k + 1, turn(x * R, m[k]), turn(y * R, m[k]), turn(r.up * (R * wide), m[k]), apply(s[k], m[k]));
-    if (l.collar == look::kCone) put(k + neck::kCols + 3, turn(x * (R * r.cone[0] * (.5 + .5 * wide)), m[k]), turn(y * R, m[k]), turn(r.up * (R * wide * r.cone[1]), m[k]), apply(s[k], m[k])); }
+    if (l.collar == look::kCone && e.cone.ok) {      // from the band, which goes with the neck, to the rim, which goes with the head
+      const float* H = bones + e.cone.head * 16; V3 X, Z, from = apply(s[k], m[k]); conefit::strip(from, apply(e.cone.rim[k] + r.dir(k) * (r.out[k] * std::max(0., around - 1)), H), unit(turn(x, m[k]), {1, 0, 0}), wide, X, Z);
+      put(k + neck::kCols + 3, X, turn(y * R, m[k]), Z, from);
+    } else if (l.collar == look::kCone) put(k + neck::kCols + 3, turn(x * (R * r.cone[0] * (.5 + .5 * wide)), m[k]), turn(y * R, m[k]), turn(r.up * (R * wide * r.cone[1]), m[k]), apply(s[k], m[k])); }
 
   uint32_t ms = rd<uint32_t>(scene + SceneTime); double dt = (int32_t)(ms - e.ms) * .001; DWORD now = GetTickCount(); bool fresh = now - e.seen > 500 || dt < 0 || dt > .5; e.ms = ms; e.seen = now;
   const bool plate = l.tag == 1, hangs = l.tag > 1; const double cols[2] = {plate ? 2.5 : hangs ? 1.5 : 0, l.bell ? -1.5 : 0}, reach[2] = {.36, .32}, rad[2] = {.26, .03};
@@ -1142,6 +1167,7 @@ void setCollar(uintptr_t body, const Look* want, const char* name, int who) {
   std::string text = want->tag ? g_ignored.count(e.name) ? "IGNORED" : want->words.empty() ? e.name : want->words : "", key; uint32_t hash = 2166136261u; for (char x : text) hash = (hash ^ (uint8_t)x) * 16777619u;
   char b[96]; snprintf(b, sizeof b, "neck2%s%s_%06X_%06X_%06X_%08X", want->bell > 4 ? "c" : "", want->collar == look::kCone ? "k" : "", want->neckColour[0], want->neckColour[1], want->neckColour[2], text.empty() ? 0 : hash ^ (want->font * 8 + want->ink) * 0x9E3779B1u); key = b; bool same = e.shown == key; e.shown = key;
   LeaveCriticalSection(&g_cs);
+  if (want->collar == look::kCone) fitCone(body, *ring, want->neck[0], e.coneKey, e.cone);
   if (!same) {
     std::string rel = std::string(kDir) + "fur\\" + key + ".blp", full = gamePath(rel);
     if (GetFileAttributesA(full.c_str()) == INVALID_FILE_ATTRIBUTES) {
